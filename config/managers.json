@@ -10,7 +10,7 @@
     "aliases": ["ksu"],
     "display": "KernelSU",
     "repo": "tiann/KernelSU",
-    "apk": "https://github.com/tiann/KernelSU/releases/latest",
+    "apk": "https://t.me/KernelSU_group/3234",
     "ref": "main",
     "setup": "kernel/setup.sh",
     "susfs": true,
