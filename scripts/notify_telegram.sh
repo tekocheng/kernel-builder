@@ -8,6 +8,20 @@ if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
   exit 0
 fi
 
+# TELEGRAM_CHAT_ID may hold several chats, separated by commas (for example "123456789,@mychannel").
+# The script then runs once per chat. Ids are not printed, because the job log can be public.
+if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" == *,* ]]; then
+  IFS=', ' read -r -a chat_ids <<< "${TELEGRAM_CHAT_ID}"
+  n=0
+  for id in "${chat_ids[@]}"; do
+    [[ -n "${id}" ]] || continue
+    n=$((n + 1))
+    echo "Telegram chat ${n}"
+    NOTIFY_ONE_CHAT=1 TELEGRAM_CHAT_ID="${id}" bash "${BASH_SOURCE[0]}" || true
+  done
+  exit 0
+fi
+
 case "${JOB_STATUS:-unknown}" in
   success) icon="✅"; word="Build succeeded" ;;
   cancelled) icon="⚠️"; word="Build cancelled" ;;

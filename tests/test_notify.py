@@ -323,6 +323,26 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             self.assertIn("::warning::", result.stdout)
 
+    def test_several_chat_ids_each_get_the_message(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            result = self.run_script(
+                tmp, JOB_STATUS="failure", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="111, @mychannel",
+                MANAGERS_JSON=self.managers_file(tmp),
+            )
+            self.assertEqual(result.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("chat_id=111", args)
+            self.assertIn("chat_id=@mychannel", args)
+            self.assertEqual((tmp / "stdin.txt").read_text().count("sendMessage"), 2)
+            self.assertNotIn("111", result.stdout)
+
+    def test_one_chat_id_is_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.run_script(tmp, JOB_STATUS="failure", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="111", MANAGERS_JSON=self.managers_file(tmp))
+            self.assertEqual((tmp / "stdin.txt").read_text().count("sendMessage"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
