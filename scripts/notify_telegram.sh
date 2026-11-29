@@ -24,11 +24,13 @@ max_zip_bytes="${MAX_ZIP_BYTES:-51380224}"
 text="${icon} ${word}: ${DEVICE:-?} / ${SOURCE:-?} / ${MANAGER:-?} (r${RUN_NUMBER:-?})"
 [[ -n "${uname_line}" ]] && text+=$'\n'"uname: ${uname_line}"
 [[ -n "${zip_name}" ]] && text+=$'\n'"zip: ${zip_name}"
-[[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
+# A successful build needs no run link; a failed or cancelled one keeps it for the logs.
+if [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
+  [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
+fi
 
-# On success, add the uploaded artifact and the app download page of each selected manager.
+# On success, add the app download page of each selected manager.
 if [[ "${JOB_STATUS:-unknown}" == "success" ]]; then
-  [[ -n "${ARTIFACT_URL:-}" ]] && text+=$'\n'"artifact: ${ARTIFACT_URL}"
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   app_lines="$(python3 - "${MANAGERS_JSON:-${root}/config/managers.json}" "${MANAGER:-}" "${release}/manager-commit.txt" 2>/dev/null <<'PY' || true
 import json

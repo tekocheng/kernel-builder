@@ -81,15 +81,16 @@ class NotifyTelegramTests(unittest.TestCase):
         }))
         return str(path)
 
-    def test_success_message_links_the_artifact_and_manager_apps(self) -> None:
+    def test_success_message_links_the_manager_apps(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             self.run_script(
-                tmp, JOB_STATUS="success", MANAGER="ksu,sukisu-nova", ARTIFACT_URL="https://example.invalid/artifact/9",
+                tmp, JOB_STATUS="success", MANAGER="ksu,sukisu-nova",
                 MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
             )
             args = (tmp / "args.txt").read_text()
-            self.assertIn("artifact: https://example.invalid/artifact/9", args)
+            self.assertNotIn("artifact:", args)
+            self.assertNotIn("example.invalid/run/1", args)
             self.assertIn("KernelSU app: https://example.invalid/ksu", args)
             self.assertIn("SukiSU Nova app: https://github.com/owner/nova/releases", args)
 
@@ -129,15 +130,15 @@ class NotifyTelegramTests(unittest.TestCase):
             )
             self.assertIn("KernelSU app: https://example.invalid/ksu\n", (tmp / "args.txt").read_text())
 
-    def test_failure_message_has_no_app_links(self) -> None:
+    def test_failure_message_keeps_the_run_link_and_has_no_app_links(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             self.run_script(
-                tmp, JOB_STATUS="failure", ARTIFACT_URL="https://example.invalid/artifact/9",
+                tmp, JOB_STATUS="failure",
                 MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
             )
             args = (tmp / "args.txt").read_text()
-            self.assertNotIn("artifact:", args)
+            self.assertIn("example.invalid/run/1", args)
             self.assertNotIn(" app: ", args)
 
     def make_release(self, tmp: Path, size: int = 10) -> Path:
