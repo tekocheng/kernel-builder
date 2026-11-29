@@ -133,7 +133,7 @@ For an archive entry, the builder downloads and safely extracts the selected arc
 
 ## Root managers
 
-Manager definitions are stored in [`config/managers.json`](config/managers.json). An optional `apk` field holds the HTTPS page where the manager app can be downloaded; without it the Telegram message links the manager's `repo` releases page. `none` builds without a root manager. The other configured choices are:
+Manager definitions are stored in [`config/managers.json`](config/managers.json). An optional `apk` field holds the HTTPS page where the manager app can be downloaded; without it the Telegram message links the manager's `repo` releases page. When the build recorded the manager commit, the message adds it as `(g<8 hex>)`, the same short form that manager APK file names carry. Any HTTPS link works in `apk`, for example a Telegram channel post. `none` builds without a root manager. The other configured choices are:
 
 | Key | Manager | Configured source |
 |---|---|---|

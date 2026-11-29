@@ -30,7 +30,7 @@ text="${icon} ${word}: ${DEVICE:-?} / ${SOURCE:-?} / ${MANAGER:-?} (r${RUN_NUMBE
 if [[ "${JOB_STATUS:-unknown}" == "success" ]]; then
   [[ -n "${ARTIFACT_URL:-}" ]] && text+=$'\n'"artifact: ${ARTIFACT_URL}"
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  app_lines="$(python3 - "${root}/config/managers.json" "${MANAGER:-}" 2>/dev/null <<'PY' || true
+  app_lines="$(python3 - "${root}/config/managers.json" "${MANAGER:-}" "${release}/manager-commit.txt" 2>/dev/null <<'PY' || true
 import json
 import sys
 
@@ -38,15 +38,31 @@ try:
     managers = json.load(open(sys.argv[1]))
 except Exception:
     sys.exit(0)
-for name in sys.argv[2].split(","):
+# manager-commit.txt holds one commit, or key=commit pairs separated by commas for several managers.
+try:
+    raw = open(sys.argv[3]).read().strip()
+except OSError:
+    raw = ""
+commits = {}
+for part in raw.split(","):
+    key, _, value = part.partition("=")
+    if value:
+        commits[key.strip()] = value.strip()
+names = [n.strip() for n in sys.argv[2].split(",") if n.strip()]
+if raw and "=" not in raw and len(names) == 1:
+    commits[names[0]] = raw
+for name in names:
     name = name.strip()
     key = next((k for k, v in managers.items() if k == name or name in v.get("aliases", [])), None)
     if not key or key == "none":
         continue
     entry = managers[key]
     url = entry.get("apk") or (f"https://github.com/{entry['repo']}/releases" if entry.get("repo") else "")
+    commit = commits.get(name) or commits.get(key) or ""
+    # Manager APK names carry the short commit as g<8 hex>, so print it the same way.
+    tag = f" (g{commit[:8]})" if len(commit) >= 8 and all(c in "0123456789abcdef" for c in commit) else ""
     if url:
-        print(f"{entry.get('display', key)} app: {url}")
+        print(f"{entry.get('display', key)} app: {url}{tag}")
 PY
 )"
   [[ -n "${app_lines}" ]] && text+=$'\n'"${app_lines}"

@@ -81,6 +81,37 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("KernelSU app: https://github.com/tiann/KernelSU/releases/latest", args)
             self.assertIn("SukiSU Nova app: https://github.com/SukiSU-Nova/SukiSU-Nova/releases", args)
 
+    def test_app_links_show_the_manager_commit(self) -> None:
+        sha_a, sha_b = "9041b540" + "a" * 32, "448405a1" + "b" * 32
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            (tmp / "release" / "manager-commit.txt").write_text(f"kernelsu={sha_a},kernelsu-next={sha_b}\n")
+            self.run_script(
+                tmp, JOB_STATUS="success", MANAGER="kernelsu,kernelsu-next", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
+                SEND_ZIP="false",
+            )
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("KernelSU app: https://github.com/tiann/KernelSU/releases/latest (g9041b540)", args)
+            self.assertIn("KernelSU-Next app: https://github.com/KernelSU-Next/KernelSU-Next/releases/latest (g448405a1)", args)
+
+    def test_single_manager_commit_is_shown(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            (tmp / "release" / "manager-commit.txt").write_text("339c2ac7" + "c" * 32 + "\n")
+            self.run_script(tmp, JOB_STATUS="success", MANAGER="kernelsu", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
+            self.assertIn("releases/latest (g339c2ac7)", (tmp / "args.txt").read_text())
+
+    def test_unknown_manager_commit_adds_no_suffix(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            (tmp / "release" / "manager-commit.txt").write_text("unknown\n")
+            self.run_script(tmp, JOB_STATUS="success", MANAGER="kernelsu", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("KernelSU app: https://github.com/tiann/KernelSU/releases/latest\n", args)
+
     def test_failure_message_has_no_app_links(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
