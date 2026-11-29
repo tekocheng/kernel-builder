@@ -1,3 +1,4 @@
+import json
 import os
 import stat
 import subprocess
@@ -69,17 +70,28 @@ class NotifyTelegramTests(unittest.TestCase):
                 self.run_script(tmp, JOB_STATUS=status, TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
                 self.assertIn(expected, (tmp / "args.txt").read_text())
 
+    def managers_file(self, tmp: Path) -> str:
+        # A fixture, so these tests do not change when config/managers.json is edited.
+        path = tmp / "managers.json"
+        path.write_text(json.dumps({
+            "none": {"display": "No manager", "repo": ""},
+            "kernelsu": {"display": "KernelSU", "repo": "owner/ksu", "apk": "https://example.invalid/ksu", "aliases": ["ksu"]},
+            "kernelsu-next": {"display": "KernelSU-Next", "repo": "owner/next", "apk": "https://example.invalid/next"},
+            "sukisu-nova": {"display": "SukiSU Nova", "repo": "owner/nova"},
+        }))
+        return str(path)
+
     def test_success_message_links_the_artifact_and_manager_apps(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             self.run_script(
-                tmp, JOB_STATUS="success", MANAGER="kernelsu,sukisu-nova", ARTIFACT_URL="https://example.invalid/artifact/9",
-                TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
+                tmp, JOB_STATUS="success", MANAGER="ksu,sukisu-nova", ARTIFACT_URL="https://example.invalid/artifact/9",
+                MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
             )
             args = (tmp / "args.txt").read_text()
             self.assertIn("artifact: https://example.invalid/artifact/9", args)
-            self.assertIn("KernelSU app: https://github.com/tiann/KernelSU/releases/latest", args)
-            self.assertIn("SukiSU Nova app: https://github.com/SukiSU-Nova/SukiSU-Nova/releases", args)
+            self.assertIn("KernelSU app: https://example.invalid/ksu", args)
+            self.assertIn("SukiSU Nova app: https://github.com/owner/nova/releases", args)
 
     def test_app_links_show_the_manager_commit(self) -> None:
         sha_a, sha_b = "9041b540" + "a" * 32, "448405a1" + "b" * 32
@@ -88,34 +100,42 @@ class NotifyTelegramTests(unittest.TestCase):
             self.make_release(tmp)
             (tmp / "release" / "manager-commit.txt").write_text(f"kernelsu={sha_a},kernelsu-next={sha_b}\n")
             self.run_script(
-                tmp, JOB_STATUS="success", MANAGER="kernelsu,kernelsu-next", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
-                SEND_ZIP="false",
+                tmp, JOB_STATUS="success", MANAGER="kernelsu,kernelsu-next", MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false",
             )
             args = (tmp / "args.txt").read_text()
-            self.assertIn("KernelSU app: https://github.com/tiann/KernelSU/releases/latest (g9041b540)", args)
-            self.assertIn("KernelSU-Next app: https://github.com/KernelSU-Next/KernelSU-Next/releases/latest (g448405a1)", args)
+            self.assertIn("KernelSU app: https://example.invalid/ksu (g9041b540)", args)
+            self.assertIn("KernelSU-Next app: https://example.invalid/next (g448405a1)", args)
 
     def test_single_manager_commit_is_shown(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             self.make_release(tmp)
             (tmp / "release" / "manager-commit.txt").write_text("339c2ac7" + "c" * 32 + "\n")
-            self.run_script(tmp, JOB_STATUS="success", MANAGER="kernelsu", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
-            self.assertIn("releases/latest (g339c2ac7)", (tmp / "args.txt").read_text())
+            self.run_script(
+                tmp, JOB_STATUS="success", MANAGER="kernelsu", MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false",
+            )
+            self.assertIn("https://example.invalid/ksu (g339c2ac7)", (tmp / "args.txt").read_text())
 
     def test_unknown_manager_commit_adds_no_suffix(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             self.make_release(tmp)
             (tmp / "release" / "manager-commit.txt").write_text("unknown\n")
-            self.run_script(tmp, JOB_STATUS="success", MANAGER="kernelsu", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
-            args = (tmp / "args.txt").read_text()
-            self.assertIn("KernelSU app: https://github.com/tiann/KernelSU/releases/latest\n", args)
+            self.run_script(
+                tmp, JOB_STATUS="success", MANAGER="kernelsu", MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false",
+            )
+            self.assertIn("KernelSU app: https://example.invalid/ksu\n", (tmp / "args.txt").read_text())
 
     def test_failure_message_has_no_app_links(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
-            self.run_script(tmp, JOB_STATUS="failure", ARTIFACT_URL="https://example.invalid/artifact/9", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
+            self.run_script(
+                tmp, JOB_STATUS="failure", ARTIFACT_URL="https://example.invalid/artifact/9",
+                MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
+            )
             args = (tmp / "args.txt").read_text()
             self.assertNotIn("artifact:", args)
             self.assertNotIn(" app: ", args)

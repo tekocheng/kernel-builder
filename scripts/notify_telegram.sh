@@ -30,7 +30,7 @@ text="${icon} ${word}: ${DEVICE:-?} / ${SOURCE:-?} / ${MANAGER:-?} (r${RUN_NUMBE
 if [[ "${JOB_STATUS:-unknown}" == "success" ]]; then
   [[ -n "${ARTIFACT_URL:-}" ]] && text+=$'\n'"artifact: ${ARTIFACT_URL}"
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  app_lines="$(python3 - "${root}/config/managers.json" "${MANAGER:-}" "${release}/manager-commit.txt" 2>/dev/null <<'PY' || true
+  app_lines="$(python3 - "${MANAGERS_JSON:-${root}/config/managers.json}" "${MANAGER:-}" "${release}/manager-commit.txt" 2>/dev/null <<'PY' || true
 import json
 import sys
 
