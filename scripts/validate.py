@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MANAGER_FIELDS = {"aliases", "display", "repo", "ref", "setup", "susfs", "susfs_ref", "notes"}
+MANAGER_FIELDS = {"aliases", "display", "repo", "ref", "setup", "susfs", "susfs_ref", "notes", "apk"}
 
 
 class ValidationError(Exception):
@@ -119,6 +119,8 @@ def validate() -> list[str]:
         require(bool(manager.get("display")), f"Manager '{key}' needs display")
         unknown_fields = sorted(set(manager) - MANAGER_FIELDS)
         require(not unknown_fields, f"Manager '{key}' has unknown fields {unknown_fields}; known fields are {sorted(MANAGER_FIELDS)}")
+        if manager.get("apk"):
+            require(str(manager["apk"]).startswith("https://"), f"Manager '{key}' apk must be an HTTPS URL")
         if key == "none":
             continue
         for field in ("repo", "ref", "setup"):

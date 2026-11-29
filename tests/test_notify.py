@@ -69,6 +69,26 @@ class NotifyTelegramTests(unittest.TestCase):
                 self.run_script(tmp, JOB_STATUS=status, TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
                 self.assertIn(expected, (tmp / "args.txt").read_text())
 
+    def test_success_message_links_the_artifact_and_manager_apps(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.run_script(
+                tmp, JOB_STATUS="success", MANAGER="kernelsu,sukisu-nova", ARTIFACT_URL="https://example.invalid/artifact/9",
+                TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
+            )
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("artifact: https://example.invalid/artifact/9", args)
+            self.assertIn("KernelSU app: https://github.com/tiann/KernelSU/releases/latest", args)
+            self.assertIn("SukiSU Nova app: https://github.com/SukiSU-Nova/SukiSU-Nova/releases", args)
+
+    def test_failure_message_has_no_app_links(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.run_script(tmp, JOB_STATUS="failure", ARTIFACT_URL="https://example.invalid/artifact/9", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
+            args = (tmp / "args.txt").read_text()
+            self.assertNotIn("artifact:", args)
+            self.assertNotIn(" app: ", args)
+
     def make_release(self, tmp: Path, size: int = 10) -> Path:
         release = tmp / "release"
         release.mkdir()

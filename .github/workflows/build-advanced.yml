@@ -325,6 +325,7 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Upload build outputs
+        id: upload
         if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -346,6 +347,7 @@ jobs:
           MANAGER: ${{ matrix.manager }}
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: bash scripts/notify_telegram.sh
 
   release:

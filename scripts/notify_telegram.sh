@@ -26,6 +26,32 @@ text="${icon} ${word}: ${DEVICE:-?} / ${SOURCE:-?} / ${MANAGER:-?} (r${RUN_NUMBE
 [[ -n "${zip_name}" ]] && text+=$'\n'"zip: ${zip_name}"
 [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
 
+# On success, add the uploaded artifact and the app download page of each selected manager.
+if [[ "${JOB_STATUS:-unknown}" == "success" ]]; then
+  [[ -n "${ARTIFACT_URL:-}" ]] && text+=$'\n'"artifact: ${ARTIFACT_URL}"
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  app_lines="$(python3 - "${root}/config/managers.json" "${MANAGER:-}" 2>/dev/null <<'PY' || true
+import json
+import sys
+
+try:
+    managers = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(0)
+for name in sys.argv[2].split(","):
+    name = name.strip()
+    key = next((k for k, v in managers.items() if k == name or name in v.get("aliases", [])), None)
+    if not key or key == "none":
+        continue
+    entry = managers[key]
+    url = entry.get("apk") or (f"https://github.com/{entry['repo']}/releases" if entry.get("repo") else "")
+    if url:
+        print(f"{entry.get('display', key)} app: {url}")
+PY
+)"
+  [[ -n "${app_lines}" ]] && text+=$'\n'"${app_lines}"
+fi
+
 # The token goes through curl's config on stdin so it never appears in the process list.
 api() {
   printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"
