@@ -26,7 +26,7 @@
     }
   },
   "swap": {
-    "size_gb": 16,
+    "size_gb": 20,
     "enabled_when_lto_not": "none",
     "swappiness": 100
   }

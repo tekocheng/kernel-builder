@@ -25,9 +25,9 @@ The AnyKernel3 installer has `do.modules=0`, so the flashable ZIP installs the k
 4. Open the completed workflow run and download the artifact: one per source in `image-menu` mode, or one per source/manager pair in the other modes.
 5. Check `build-info.txt` and the ZIP name before flashing. Only flash a build that matches the device and ROM/kernel base it was built for.
 
-The build job runs on `ubuntu-24.04`, has a 300-minute timeout, frees some preinstalled runner disk space, and creates a 16 GB swap file. The matrix uses `fail-fast: false` and `max-parallel: 2`: a failed combination does not cancel the others, and no more than two matrix builds run concurrently. The `Validate Builder` workflow also runs configuration checks, unit tests, and syntax checks on pushes and pull requests.
+The build job runs on `ubuntu-24.04`, has a 300-minute timeout, frees some preinstalled runner disk space, and creates a 20 GB swap file. The matrix uses `fail-fast: false` and `max-parallel: 2`: a failed combination does not cancel the others, and no more than two matrix builds run concurrently. The `Validate Builder` workflow also runs configuration checks, unit tests, and syntax checks on pushes and pull requests.
 
-Runner disk cleanup and swap setup are implemented in the reusable composite action at `.github/actions/runner-setup/action.yml`. Its policy is configured in `config/runner.json` (40 GiB disk threshold, aggressive/light cleanup profiles, 16 GiB swap for LTO builds, and swappiness 100). The workflow calls this action in the same build job, so cleanup and swap apply to the actual kernel build runner. No additional `workflow_dispatch` inputs are required.
+Runner disk cleanup and swap setup are implemented in the reusable composite action at `.github/actions/runner-setup/action.yml`. Its policy is configured in `config/runner.json` (40 GiB disk threshold, aggressive/light cleanup profiles, 20 GiB swap for LTO builds, and swappiness 100). The workflow calls this action in the same build job, so cleanup and swap apply to the actual kernel build runner. No additional `workflow_dispatch` inputs are required.
 
 ### Simple workflow inputs
 
@@ -129,7 +129,7 @@ For an archive entry, the builder downloads and safely extracts the selected arc
 
 - `thin` enables Clang ThinLTO and uses a wrapper that limits ThinLTO linker jobs (default: 2). It is the workflow default and also uses a persistent ThinLTO cache directory through Actions cache.
 - `none` disables the supported Clang LTO options and enables the kernel's no-LTO option where available.
-- `full` enables full Clang LTO. The workflow creates a 16 GB swap file. The build checks **RAM + swap**; if the total is below approximately 30 GiB, it prints a warning and automatically switches to `thin` to avoid an out-of-memory failure. Full LTO can be slow when the runner relies heavily on swap.
+- `full` enables full Clang LTO. The workflow creates a 20 GB swap file. The build checks **RAM + swap**; if the total is below approximately 30 GiB, it prints a warning and automatically switches to `thin` to avoid an out-of-memory failure. Full LTO can be slow when the runner relies heavily on swap.
 
 ## Root managers
 
@@ -348,7 +348,7 @@ To add a reusable named toolchain, add an entry to [`config/toolchains.json`](co
 }
 ```
 
-`max_jobs` is optional and caps the normal `make -j` job count for that toolchain. An optional `sha256` field can pin the archive checksum; do not add a guessed checksum. `default: true` marks a global fallback toolchain for sources without their own `toolchain` field. `toolchain=auto` prefers a source-specific toolchain first. To change a source's automatic compiler, update its `toolchain` field in `config/sources.json`. Toolchain versions are pinned; a newer upstream release does not change existing builds automatically.
+`max_jobs` is optional and caps the normal `make -j` job count for that toolchain. The workflow sets `JOBS_FORCE=1`, which ignores this cap and runs `make` with every processor (`nproc --all`); remove that line from the build step of `build-advanced.yml` to bring the cap back. An optional `sha256` field can pin the archive checksum; do not add a guessed checksum. `default: true` marks a global fallback toolchain for sources without their own `toolchain` field. `toolchain=auto` prefers a source-specific toolchain first. To change a source's automatic compiler, update its `toolchain` field in `config/sources.json`. Toolchain versions are pinned; a newer upstream release does not change existing builds automatically.
 
 ## Local validation and plan check
 

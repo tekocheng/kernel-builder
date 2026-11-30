@@ -534,7 +534,7 @@ make_kernel() {
   fi
 
   local jobs
-  jobs="${JOBS:-$(nproc)}"
+  jobs="${JOBS:-$(nproc --all)}"
   if [[ -z "${JOBS_FORCE:-}" && -n "${TOOLCHAIN_MAX_JOBS}" && "${jobs}" -gt "${TOOLCHAIN_MAX_JOBS}" ]]; then
     log "Capping jobs from ${jobs} to ${TOOLCHAIN_MAX_JOBS} for ${TOOLCHAIN}"
     jobs="${TOOLCHAIN_MAX_JOBS}"
