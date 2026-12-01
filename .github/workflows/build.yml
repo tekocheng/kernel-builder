@@ -75,6 +75,10 @@ on:
           - thin
           - none
           - full
+      uname_match_source:
+        description: "Keep the kernel uname exactly as the source builds it (no -g<commit> or -ab<run id>)"
+        type: boolean
+        default: false
       build_scope:
         description: "Output/package mode"
         type: choice
@@ -116,6 +120,6 @@ jobs:
       lto: ${{ inputs.lto }}
       build_scope: ${{ inputs.build_scope }}
       ccache: true
-      uname_hash: true
-      uname_run_id: auto
+      uname_hash: ${{ !inputs.uname_match_source }}
+      uname_run_id: ${{ inputs.uname_match_source && 'off' || 'auto' }}
       draft_release: ${{ inputs.draft_release }}

@@ -31,7 +31,7 @@ Runner disk cleanup and swap setup are implemented in the reusable composite act
 
 ### Simple workflow inputs
 
-`Build Kernel` intentionally exposes only 12 inputs: device, kernel source, four manager checkboxes, SUSFS, NoMount, toolchain, LTO, build scope, and draft release. Compiler cache and uname suffixes use their safe defaults automatically. At least one manager checkbox must be selected.
+`Build Kernel` keeps a short menu: device, kernel source, four manager checkboxes, SUSFS and NoMount (each with an optional ref), toolchain, LTO, a uname switch, build scope, and draft release. The compiler cache uses its safe default automatically. By default the uname gets `-g<commit>` and `-ab<run id>`; tick `uname_match_source` to keep it exactly as the source builds it, which is the same as `uname_hash=false` and `uname_run_id=off` in Build Kernel Advanced. At least one manager checkbox must be selected.
 
 ### Advanced workflow
 
