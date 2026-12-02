@@ -141,6 +141,52 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("example.invalid/run/1", args)
             self.assertNotIn(" app: ", args)
 
+    def make_manager_repo(self, tmp: Path, commits: int) -> str:
+        # owner/ksu.git served from a local folder, so the test needs no network.
+        repo = tmp / "git" / "owner" / "ksu.git"
+        repo.parent.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "--bare", str(repo)], check=True)
+        work = tmp / "work"
+        subprocess.run(["git", "clone", "-q", str(repo), str(work)], check=True, stderr=subprocess.DEVNULL)
+        for number in range(commits):
+            subprocess.run(["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", f"c{number}"], check=True)
+        subprocess.run(["git", "-C", str(work), "push", "-q", "origin", "HEAD"], check=True, stderr=subprocess.DEVNULL)
+        return subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+    def versioned_managers_file(self, tmp: Path) -> str:
+        path = tmp / "managers.json"
+        path.write_text(json.dumps({
+            "kernelsu": {"display": "KernelSU", "repo": "owner/ksu", "apk": "https://example.invalid/ksu", "version_code_base": 30000},
+            "kernelsu-next": {"display": "KernelSU-Next", "repo": "owner/next", "apk": "https://example.invalid/next"},
+        }))
+        return str(path)
+
+    def test_version_code_replaces_the_short_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            sha = self.make_manager_repo(tmp, 5)
+            self.make_release(tmp)
+            (tmp / "release" / "manager-commit.txt").write_text(f"kernelsu={sha},kernelsu-next={sha}\n")
+            self.run_script(
+                tmp, JOB_STATUS="success", MANAGER="kernelsu,kernelsu-next", MANAGERS_JSON=self.versioned_managers_file(tmp),
+                MANAGER_GIT_BASE=f"file://{tmp / 'git'}", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false",
+            )
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("KernelSU app: https://example.invalid/ksu (30005)", args)
+            self.assertIn(f"KernelSU-Next app: https://example.invalid/next (g{sha[:8]})", args)
+
+    def test_version_code_falls_back_to_the_short_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            sha = "9041b540" + "a" * 32
+            (tmp / "release" / "manager-commit.txt").write_text(f"{sha}\n")
+            self.run_script(
+                tmp, JOB_STATUS="success", MANAGER="kernelsu", MANAGERS_JSON=self.versioned_managers_file(tmp),
+                MANAGER_GIT_BASE=f"file://{tmp / 'missing'}", TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false",
+            )
+            self.assertIn("KernelSU app: https://example.invalid/ksu (g9041b540)", (tmp / "args.txt").read_text())
+
     def make_release(self, tmp: Path, size: int = 10) -> Path:
         release = tmp / "release"
         release.mkdir()

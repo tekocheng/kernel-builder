@@ -11,6 +11,7 @@
     "display": "KernelSU",
     "repo": "tiann/KernelSU",
     "apk": "https://t.me/KernelSU_group/3234",
+    "version_code_base": 30000,
     "ref": "main",
     "setup": "kernel/setup.sh",
     "susfs": true,
