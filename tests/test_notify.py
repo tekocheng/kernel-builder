@@ -214,6 +214,39 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("sendMessage", stdin)
             self.assertNotIn("SECRET", args)
 
+    def test_success_message_shows_susfs_and_nomount_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            release = self.make_release(tmp).parent
+            (release / "susfs-version.txt").write_text('#define SUSFS_VERSION "v2.1.0"\n')
+            (release / "susfs-commit.txt").write_text("0123456789abcdef0123456789abcdef01234567\n")
+            (release / "nomount-version.txt").write_text("dev fedcba9876543210fedcba9876543210fedcba98\n")
+            self.run_script(tmp, JOB_STATUS="success", MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("SUSFS: v2.1.0 (01234567)", args)
+            self.assertIn("NoMount: dev (fedcba98)", args)
+
+    def test_nomount_without_a_commit_shows_only_the_ref(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            release = self.make_release(tmp).parent
+            (release / "nomount-version.txt").write_text("dev \n")
+            self.run_script(tmp, JOB_STATUS="success", MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("NoMount: dev\n", args)
+            self.assertNotIn("SUSFS:", args)
+
+    def test_failure_message_has_no_susfs_or_nomount_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            release = self.make_release(tmp).parent
+            (release / "susfs-commit.txt").write_text("0123456789abcdef0123456789abcdef01234567\n")
+            (release / "nomount-version.txt").write_text("dev\n")
+            self.run_script(tmp, JOB_STATUS="failure", MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
+            args = (tmp / "args.txt").read_text()
+            self.assertNotIn("SUSFS:", args)
+            self.assertNotIn("NoMount:", args)
+
     def test_failure_does_not_send_the_zip(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)

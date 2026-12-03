@@ -95,6 +95,25 @@ for name in names:
 PY
 )"
   [[ -n "${app_lines}" ]] && text+=$'\n'"${app_lines}"
+
+  # SUSFS and NoMount as recorded by the build. A missing or empty file adds nothing.
+  susfs_version="$(sed -n 's/.*"\([^"]*\)".*/\1/p' "${release}/susfs-version.txt" 2>/dev/null | head -n 1 || true)"
+  susfs_commit="$(tr -d '[:space:]' < "${release}/susfs-commit.txt" 2>/dev/null || true)"
+  if [[ -n "${susfs_version}" || -n "${susfs_commit}" ]]; then
+    susfs_line="SUSFS: ${susfs_version:-unknown}"
+    [[ ${#susfs_commit} -ge 8 ]] && susfs_line+=" (${susfs_commit:0:8})"
+    text+=$'\n'"${susfs_line}"
+  fi
+  nomount_ref=""
+  nomount_sha=""
+  if [[ -r "${release}/nomount-version.txt" ]]; then
+    read -r nomount_ref nomount_sha < "${release}/nomount-version.txt" || true
+  fi
+  if [[ -n "${nomount_ref}" ]]; then
+    nomount_line="NoMount: ${nomount_ref}"
+    [[ ${#nomount_sha} -ge 8 ]] && nomount_line+=" (${nomount_sha:0:8})"
+    text+=$'\n'"${nomount_line}"
+  fi
 fi
 
 # The token goes through curl's config on stdin so it never appears in the process list.

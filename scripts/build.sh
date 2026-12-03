@@ -515,6 +515,17 @@ apply_nomount() {
     bash "${SRC}/nomount-setup.sh" "${NOMOUNT_REF}"
   )
   [[ -e "${KERNEL_DIR}/fs/nomount/Kconfig" || -L "${KERNEL_DIR}/fs/nomount" ]] || die "NoMount setup did not link fs/nomount"
+  # Record the ref and, when fs/nomount comes from its own git checkout, the commit, for the notification.
+  # The kernel tree's own commit must never be taken for NoMount's, so the checkout has to be a different repo.
+  local nomount_sha="" nomount_dir nomount_top
+  nomount_dir="$(readlink -f "${KERNEL_DIR}/fs/nomount" 2>/dev/null || true)"
+  if [[ -n "${nomount_dir}" ]]; then
+    nomount_top="$(git -C "${nomount_dir}" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -n "${nomount_top}" && "$(readlink -f "${nomount_top}")" != "$(readlink -f "${KERNEL_DIR}")" ]]; then
+      nomount_sha="$(git -C "${nomount_dir}" rev-parse HEAD 2>/dev/null || true)"
+    fi
+  fi
+  printf '%s %s\n' "${NOMOUNT_REF}" "${nomount_sha}" > "${RELEASE}/nomount-version.txt"
 }
 
 make_kernel() {
