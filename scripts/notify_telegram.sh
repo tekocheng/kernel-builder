@@ -34,10 +34,7 @@ if [[ "${JOB_STATUS:-unknown}" == "success" ]]; then
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   app_lines="$(python3 - "${MANAGERS_JSON:-${root}/config/managers.json}" "${MANAGER:-}" "${release}/manager-commit.txt" 2>/dev/null <<'PY' || true
 import json
-import os
-import subprocess
 import sys
-import tempfile
 
 try:
     managers = json.load(open(sys.argv[1]))
@@ -54,23 +51,6 @@ for part in raw.split(","):
     if value:
         commits[key.strip()] = value.strip()
 names = [n.strip() for n in sys.argv[2].split(",") if n.strip()]
-
-
-def commit_count(repo, sha):
-    """Commits up to sha, from a bare clone without file contents. None when anything goes wrong."""
-    base = os.environ.get("MANAGER_GIT_BASE", "https://github.com")
-    try:
-        with tempfile.TemporaryDirectory() as work:
-            quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-            subprocess.run(["git", "clone", "--quiet", "--bare", "--filter=blob:none", f"{base}/{repo}.git", work],
-                           check=True, timeout=120, **quiet)
-            out = subprocess.run(["git", "-C", work, "rev-list", "--count", sha], check=True, timeout=30,
-                                 capture_output=True, text=True).stdout.strip()
-            return int(out)
-    except Exception:
-        return None
-
-
 if raw and "=" not in raw and len(names) == 1:
     commits[names[0]] = raw
 for name in names:
@@ -81,15 +61,8 @@ for name in names:
     entry = managers[key]
     url = entry.get("apk") or (f"https://github.com/{entry['repo']}/releases" if entry.get("repo") else "")
     commit = commits.get(name) or commits.get(key) or ""
-    is_sha = len(commit) >= 8 and all(c in "0123456789abcdef" for c in commit)
-    # Manager APK names carry the short commit as g<8 hex>. A manager with version_code_base also shows the
-    # versionCode of its APK (base + commit count), which is the number in the file name; g<8 hex> is the fallback.
-    tag = f" (g{commit[:8]})" if is_sha else ""
-    base = entry.get("version_code_base")
-    if is_sha and isinstance(base, int) and entry.get("repo"):
-        count = commit_count(entry["repo"], commit)
-        if count is not None:
-            tag = f" ({base + count})"
+    # Manager APK names carry the short commit as g<8 hex>, so print it the same way.
+    tag = f" (g{commit[:8]})" if len(commit) >= 8 and all(c in "0123456789abcdef" for c in commit) else ""
     if url:
         print(f"{entry.get('display', key)} app: {url}{tag}")
 PY
