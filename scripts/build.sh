@@ -447,6 +447,16 @@ record_manager_commit() {
   fi
 }
 
+# The manager prints "-- <name> version: <number>" while the kernel builds (for example KernelSU-Next version: 33757).
+# Keep that number for the notification; an empty file means it was not found.
+record_manager_version() {
+  local log_file="${KERNEL_DIR}/out/make-output.log" version=""
+  if [[ -f "${log_file}" ]]; then
+    version="$(grep -m1 -E '^-- .*SU[^:]* version: [0-9]+ *$' "${log_file}" 2>/dev/null | sed -E 's/.* version: ([0-9]+) *$/\1/' || true)"
+  fi
+  printf '%s\n' "${version}" > "${RELEASE}/manager-version.txt"
+}
+
 apply_susfs() {
   if [[ "${ENABLE_SUSFS}" != "true" ]]; then
     log "SUSFS disabled"
@@ -672,7 +682,8 @@ EOF
   if [[ "${BUILD_SCOPE}" == "full" ]]; then
     targets+=(modules dtbs)
   fi
-  make -C "${KERNEL_DIR}" -j"${jobs}" "${common[@]}" "${targets[@]}"
+  # The output is also kept in out/make-output.log: the manager prints its version there.
+  make -C "${KERNEL_DIR}" -j"${jobs}" "${common[@]}" "${targets[@]}" 2>&1 | tee "${out}/make-output.log"
 
   local image=""
   for candidate in Image Image.gz Image.gz-dtb; do
@@ -874,6 +885,7 @@ build_patch_variants() {
   mkdir -p "${SRC}/menu"
   : > "${SRC}/menu/entries.txt"
   : > "${RELEASE}/manager-commits.txt"
+  : > "${RELEASE}/manager-versions.txt"
   # Same build number and timestamp in every variant, so the diffs only hold real changes.
   export KBUILD_BUILD_VERSION=1
   export KBUILD_BUILD_TIMESTAMP="$(date -u)"
@@ -921,6 +933,8 @@ build_patch_variants() {
     printf '%s=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt")" >> "${RELEASE}/manager-commits.txt"
     rm -f "${RELEASE}"/Image*
     make_kernel
+    record_manager_version
+    printf '%s=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-version.txt")" >> "${RELEASE}/manager-versions.txt"
     save_variant "${key}"
     if [[ "${wants_susfs}" == "true" ]]; then
       log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
@@ -945,6 +959,7 @@ build_patch_variants() {
   MANAGER_REF=""
   ENABLE_SUSFS="${any_susfs}"
   paste -sd, "${RELEASE}/manager-commits.txt" > "${RELEASE}/manager-commit.txt"
+  paste -sd, "${RELEASE}/manager-versions.txt" > "${RELEASE}/manager-version.txt"
   # Keep the stock image as release/Image: it is the one inside the ZIP.
   cp -f "${SRC}/variants/Image_stock" "${RELEASE}/Image"
 }
@@ -1042,6 +1057,7 @@ else
   record_manager_commit
   apply_nomount
   make_kernel
+  record_manager_version
   package_zip
 fi
 log "Done"

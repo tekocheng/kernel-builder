@@ -209,6 +209,38 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("document=@", (tmp / "args.txt").read_text())
             self.assertIn("sendMessage", (tmp / "stdin.txt").read_text())
 
+    def test_manager_version_from_the_build_replaces_the_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            release = self.make_release(tmp).parent
+            (release / "manager-commit.txt").write_text("kernelsu=" + "a" * 40 + ",kernelsu-next=" + "b" * 40 + "\n")
+            (release / "manager-version.txt").write_text("kernelsu=32746,kernelsu-next=33757\n")
+            self.run_script(
+                tmp, JOB_STATUS="success", MANAGER="kernelsu,kernelsu-next", MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false",
+            )
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("KernelSU app: https://example.invalid/ksu (32746)", args)
+            self.assertIn("KernelSU-Next app: https://example.invalid/next (33757)", args)
+
+    def test_single_manager_version_is_a_plain_number(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            release = self.make_release(tmp).parent
+            (release / "manager-commit.txt").write_text("a" * 40 + "\n")
+            (release / "manager-version.txt").write_text("33757\n")
+            self.run_script(tmp, JOB_STATUS="success", MANAGER="kernelsu-next", MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
+            self.assertIn("KernelSU-Next app: https://example.invalid/next (33757)", (tmp / "args.txt").read_text())
+
+    def test_empty_manager_version_keeps_the_commit_form(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            release = self.make_release(tmp).parent
+            (release / "manager-commit.txt").write_text("9041b540" + "a" * 32 + "\n")
+            (release / "manager-version.txt").write_text("\n")
+            self.run_script(tmp, JOB_STATUS="success", MANAGER="kernelsu", MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
+            self.assertIn("KernelSU app: https://example.invalid/ksu (g9041b540)", (tmp / "args.txt").read_text())
+
     def test_send_zip_false_sends_only_the_message(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)

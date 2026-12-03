@@ -53,6 +53,18 @@ for part in raw.split(","):
 names = [n.strip() for n in sys.argv[2].split(",") if n.strip()]
 if raw and "=" not in raw and len(names) == 1:
     commits[names[0]] = raw
+# manager-version.txt is the number the manager prints while the kernel builds: one number, or key=number pairs.
+try:
+    raw_versions = open(sys.argv[3].replace("manager-commit.txt", "manager-version.txt")).read().strip()
+except OSError:
+    raw_versions = ""
+versions = {}
+for part in raw_versions.split(","):
+    key, _, value = part.partition("=")
+    if value.isdigit():
+        versions[key.strip()] = value
+if raw_versions.isdigit() and len(names) == 1:
+    versions[names[0]] = raw_versions
 for name in names:
     name = name.strip()
     key = next((k for k, v in managers.items() if k == name or name in v.get("aliases", [])), None)
@@ -61,8 +73,13 @@ for name in names:
     entry = managers[key]
     url = entry.get("apk") or (f"https://github.com/{entry['repo']}/releases" if entry.get("repo") else "")
     commit = commits.get(name) or commits.get(key) or ""
-    # Manager APK names carry the short commit as g<8 hex>, so print it the same way.
-    tag = f" (g{commit[:8]})" if len(commit) >= 8 and all(c in "0123456789abcdef" for c in commit) else ""
+    # The version the kernel printed during the build comes first. Without it, the short commit as g<8 hex>,
+    # the form manager APK file names carry.
+    version = versions.get(name) or versions.get(key) or ""
+    if version:
+        tag = f" ({version})"
+    else:
+        tag = f" (g{commit[:8]})" if len(commit) >= 8 and all(c in "0123456789abcdef" for c in commit) else ""
     if url:
         print(f"{entry.get('display', key)} app: {url}{tag}")
 PY
