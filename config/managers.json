@@ -22,7 +22,6 @@
     "display": "KernelSU-Next",
     "repo": "pershoot/KernelSU-Next",
     "apk": "https://t.me/ksunext_ci",
-    "version_code_base": 30000,
     "ref": "dev-susfs",
     "setup": "kernel/setup.sh",
     "susfs": true,
