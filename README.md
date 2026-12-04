@@ -20,7 +20,7 @@ The AnyKernel3 installer has `do.modules=0`, so the flashable ZIP installs the k
 ## Run a build
 
 1. Push or fork this repository to GitHub.
-2. Open **Actions** → **Build Kernel** → **Run workflow** for the recommended compact menu. Use **Build Kernel Advanced** when you need all-sources builds, manager refs, or compiler/SUSFS/NoMount overrides.
+2. Open **Actions** → **Build Kernel** → **Run workflow** for the recommended compact menu. Use **Build Kernel Advanced** when you need other managers, manager or source refs, or compiler/SUSFS/NoMount overrides.
 3. In the simple workflow, choose the device, source, and build options. It builds official KernelSU; use Build Kernel Advanced for the other managers.
 4. Open the completed workflow run and download the artifact: one per source in `image-menu` mode, or one per source/manager pair in the other modes.
 5. Check `build-info.txt` and the ZIP name before flashing. Only flash a build that matches the device and ROM/kernel base it was built for.
@@ -35,7 +35,7 @@ Runner disk cleanup and swap setup are implemented in the reusable composite act
 
 ### Advanced workflow
 
-Use `Build Kernel Advanced` for `kernel_name`, `all_sources`, and source and manager refs. The advanced workflow retains the full set of controls while sharing the same build implementation as the simple workflow.
+Use `Build Kernel Advanced` for the other managers and for source and manager refs. The advanced workflow retains the full set of controls while sharing the same build implementation as the simple workflow.
 
 ### Recommended first build
 
@@ -50,7 +50,6 @@ The values below match the inputs declared in `.github/workflows/build-advanced.
 | `device` | `marble` (default) | Device config file: `config/devices/marble.env`. Add a workflow dropdown option when adding another device. |
 | `kernel_name` | Text / empty | Overrides `CONFIG_LOCALVERSION`. Empty keeps the source's own `CONFIG_LOCALVERSION`. The `uname_hash` and `uname_run_id` inputs independently control the `-g<hash12>` and `-ab<run id>` suffixes; disabled suffixes are omitted and `-dirty` is suppressed. A leading `-` is added automatically when needed. |
 | `kernel_source` | `aospa` (default), `infinityx`, `lineage`, `shinkai`, `lunaris`, `melt`, `bouquet` | Selects a key in `config/sources.json`. |
-| `all_sources` | `false` (default) | Builds every entry in `config/sources.json`. When enabled, the selected source is replaced by the configured source list. |
 | `source_ref` | Text / empty | Overrides a source revision. For a Git source it overrides the kernel repository ref. For a predefined manifest source it overrides only the kernel project revision, not the manifest revision or every project in the manifest. Custom-source behavior is described below. |
 | `build_kernelsu` | `true` (default) / `false` | Build official KernelSU (tiann). |
 | `build_kernelsu_next` | `false` (default) / `true` | Build KernelSU-Next, from the `pershoot/KernelSU-Next` `dev-susfs` fork. |
@@ -71,7 +70,7 @@ The values below match the inputs declared in `.github/workflows/build-advanced.
 
 ### Build matrix behavior
 
-For `build_scope=image-only` and `full`, the selected manager checkboxes and `all_sources` expand into a matrix. If both are enabled, the workflow builds the Cartesian product of all configured sources and managers. There are currently seven sources and four manager checkboxes, so ticking all of them schedules 28 build jobs.
+For `build_scope=image-only` and `full`, every ticked manager checkbox becomes its own build job, so ticking all four schedules four jobs.
 
 With `build_scope=image-menu`, the matrix has one job per source, and that job carries every selected manager, because the menu ZIP packages all of them together. Selecting no manager checkbox stops the run in the Plan job before any build starts.
 
@@ -85,7 +84,7 @@ In `image-menu` mode `<manager>` is the comma-separated list of the selected man
 
 A draft release is created only when the complete build job/matrix succeeds. Its tag and title use the device and workflow run number, for example `marble-r123`. `max-parallel: 2` limits active matrix builds to two at a time; it does not reduce the total number of combinations.
 
-**Matrix-wide override warning:** `source_ref` is passed to every source in the matrix, and `manager_ref` is passed to every manager. When using `all_sources`, leave `source_ref` empty unless the same branch, tag, or commit is valid for every selected source. Likewise, when selecting multiple manager checkboxes, leave `manager_ref` empty unless that ref exists and is appropriate in every manager repository. A single override is not independently selected for each matrix entry. The matrix planner emits a warning when a shared override is supplied across multiple sources or managers.
+**Override warning:** `manager_ref` is passed to every ticked manager, so with several managers leave it empty unless that ref exists in every manager repository. The planner warns when one override is shared by several managers.
 
 ## Configured kernel sources
 
@@ -248,7 +247,7 @@ Most presets use branch names, which can move as upstream repositories are updat
 
 ## Add a kernel source
 
-Add a source object to [`config/sources.json`](config/sources.json). To select it directly in the Actions UI, also add its key to the `kernel_source` options in `.github/workflows/build.yml`. GitHub Actions does not populate a choice dropdown from the JSON file automatically. The new source is included in `all_sources` once it is present in `sources.json` (unless it is `custom`, which is a special one-off input and is not stored there).
+Add a source object to [`config/sources.json`](config/sources.json). To select it directly in the Actions UI, also add its key to the `kernel_source` options in `.github/workflows/build.yml`. GitHub Actions does not populate a choice dropdown from the JSON file automatically.
 
 ### Git source example
 

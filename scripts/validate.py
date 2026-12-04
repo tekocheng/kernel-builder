@@ -201,7 +201,7 @@ def validate() -> list[str]:
     require(not dead, f"build.yml declares inputs that are never forwarded to build-advanced.yml: {dead}")
 
     required_inputs = {
-        "kernel_name", "all_sources", "source_ref",
+        "kernel_name", "source_ref",
         "manager_ref", "enable_susfs", "enable_nomount",
         "susfs_branch", "susfs_ref", "nomount_ref",
         "lto", "build_scope", "ccache", "uname_hash", "uname_run_id", "draft_release",

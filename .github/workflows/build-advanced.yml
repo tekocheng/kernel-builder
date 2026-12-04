@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: "Device. Add a config/devices/<name>.env file, then add the name here."
+        description: "Device (add config/devices/<name>.env first, then list it here)"
         type: choice
         default: marble
         options:
           - marble
       kernel_name:
-        description: "Custom kernel name (CONFIG_LOCALVERSION). Empty uses the device/tree default."
+        description: "Kernel name in uname (CONFIG_LOCALVERSION). Empty = the source's own name"
         type: string
         default: ""
       kernel_source:
-        description: "Kernel source. Matches a key in config/sources.json."
+        description: "Kernel source (a key in config/sources.json)"
         type: choice
         default: aospa
         options:
@@ -25,12 +25,8 @@ on:
           - lunaris
           - melt
           - bouquet
-      all_sources:
-        description: "Build every source in config/sources.json"
-        type: boolean
-        default: false
       source_ref:
-        description: "Override the kernel branch, tag, or commit. Empty keeps the preset."
+        description: "Kernel branch, tag or commit (empty = the preset's)"
         type: string
         default: ""
       build_kernelsu:
@@ -50,19 +46,19 @@ on:
         type: boolean
         default: false
       manager_ref:
-        description: "Override the manager branch, tag, or commit for all selected managers"
+        description: "Manager branch, tag or commit for every picked manager (empty = the preset's)"
         type: string
         default: ""
       enable_susfs:
-        description: "Apply SUSFS from gitlab simonpunk/susfs4ksu. Official KernelSU is patched from that tree."
+        description: "Add SUSFS (simonpunk/susfs4ksu on GitLab; official KernelSU gets patched from it)"
         type: boolean
         default: true
       enable_nomount:
-        description: "Include NoMount VFS redirection in the kernel image"
+        description: "Add NoMount"
         type: boolean
         default: false
       toolchain:
-        description: "auto follows the source preset"
+        description: "Compiler (auto = whatever the source uses)"
         type: choice
         default: auto
         options:
@@ -72,19 +68,19 @@ on:
           - llvm-slim-23.1.6
           - alchemist-llvm-23
       susfs_branch:
-        description: "SUSFS branch. Empty uses the device default (gki-android12-5.10)."
+        description: "SUSFS branch (empty = gki-android12-5.10)"
         type: string
         default: ""
       susfs_ref:
-        description: "SUSFS commit or tag to pin. Empty uses the tip of the branch."
+        description: "SUSFS commit or tag (empty = latest on the branch)"
         type: string
         default: ""
       nomount_ref:
-        description: "NoMount branch, tag, or commit. Empty uses the device default (dev)."
+        description: "NoMount branch, tag or commit (empty = dev)"
         type: string
         default: ""
       lto:
-        description: "thin is the safe default. full needs about 30 GB of RAM plus swap and is slow on hosted runners."
+        description: "LTO (thin is safe, full needs ~30 GB RAM+swap and is slow on hosted runners)"
         type: choice
         default: thin
         options:
@@ -92,7 +88,7 @@ on:
           - none
           - full
       build_scope:
-        description: "image-menu packages stock plus the selected manager/SUSFS variants into one AK3 ZIP with a volume-key selection menu."
+        description: "image-menu = one ZIP with stock + picked variants and a volume-key menu"
         type: choice
         default: image-menu
         options:
@@ -100,26 +96,26 @@ on:
           - full
           - image-menu
       ccache:
-        description: "Reuse compiler cache between runs"
+        description: "Reuse the compiler cache between runs"
         type: boolean
         default: true
       uname_hash:
-        description: "Add -g<kernel commit> to the kernel uname"
+        description: "Add -g<kernel commit> to uname"
         type: boolean
         default: true
       uname_run_id:
-        description: "Run id part of the kernel uname: auto = -ab<run id>, off or none = nothing, or your own text such as r35"
+        description: "Run id part of uname: auto = -ab<run id>, off = none, or your own text like r35"
         type: string
         default: "auto"
       uname_style:
-        description: "AOSPA source only: aospa = the official AOSPA uname -<branch>-<kernel>-m<modules>-d<devicetrees>. Other sources ignore it with a warning."
+        description: "AOSPA only: aospa = official AOSPA uname. Other sources ignore it"
         type: choice
         options:
           - default
           - aospa
         default: default
       draft_release:
-        description: "Create a draft GitHub release with the zip files"
+        description: "Make a draft GitHub release with the zips"
         type: boolean
         default: false
 
@@ -137,10 +133,6 @@ on:
         required: false
         type: string
         default: "aospa"
-      all_sources:
-        required: false
-        type: boolean
-        default: false
       source_ref:
         required: false
         type: string
@@ -274,7 +266,6 @@ jobs:
           MATRIX_ONLY: "1"
           DEVICE: ${{ inputs.device }}
           KERNEL_SOURCE: ${{ inputs.kernel_source }}
-          ALL_SOURCES: ${{ inputs.all_sources }}
           SOURCE_REF: ${{ inputs.source_ref }}
           MANAGER_REF: ${{ inputs.manager_ref }}
           TOOLCHAIN: ${{ inputs.toolchain }}

@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: "Target device"
+        description: "Device"
         type: choice
         default: marble
         options:
           - marble
       kernel_source:
-        description: "Kernel source / ROM base"
+        description: "Kernel source (ROM base)"
         type: choice
         default: aospa
         options:
@@ -22,27 +22,27 @@ on:
           - melt
           - bouquet
       enable_susfs:
-        description: "Enable SUSFS"
+        description: "Add SUSFS"
         type: boolean
         default: true
       susfs_branch:
-        description: "SUSFS branch. Empty uses the default (gki-android12-5.10)."
+        description: "SUSFS branch (empty = gki-android12-5.10)"
         type: string
         default: ""
       susfs_ref:
-        description: "SUSFS commit or tag to pin. Empty uses the tip of the branch."
+        description: "SUSFS commit or tag (empty = latest on the branch)"
         type: string
         default: ""
       enable_nomount:
-        description: "Include NoMount in kernel image"
+        description: "Add NoMount"
         type: boolean
         default: false
       nomount_ref:
-        description: "NoMount branch, tag, or commit. Empty uses the default (dev)."
+        description: "NoMount branch, tag or commit (empty = dev)"
         type: string
         default: ""
       toolchain:
-        description: "Compiler toolchain"
+        description: "Compiler (auto = whatever the source uses)"
         type: choice
         default: auto
         options:
@@ -52,7 +52,7 @@ on:
           - llvm-slim-23.1.6
           - alchemist-llvm-23
       lto:
-        description: "Link-time optimization"
+        description: "LTO (thin is safe, full needs ~30 GB RAM+swap and can crash the runner)"
         type: choice
         default: thin
         options:
@@ -60,19 +60,19 @@ on:
           - none
           - full
       kernel_name:
-        description: "Kernel name in the uname (the -name part). Empty uses the source's own name; with the AOSPA uname style, the source branch."
+        description: "Kernel name in uname (empty = the source's own name)"
         type: string
         default: ""
       uname_match_source:
-        description: "Keep the kernel uname exactly as the source builds it (no -g<commit> or -ab<run id>)"
+        description: "Plain uname, same as the source: no -g<commit>, no -ab<run id>"
         type: boolean
         default: false
       uname_aospa_style:
-        description: "AOSPA source only: use the official AOSPA uname, -<branch>-<kernel>-m<modules>-d<devicetrees>"
+        description: "AOSPA-style uname: -<branch>-<kernel>-m<modules>-d<devicetrees> (AOSPA source only)"
         type: boolean
         default: false
       build_scope:
-        description: "Output/package mode"
+        description: "What to build (image-menu = one ZIP with a volume-key menu)"
         type: choice
         default: image-menu
         options:
@@ -80,7 +80,7 @@ on:
           - full
           - image-menu
       draft_release:
-        description: "Create a draft GitHub release"
+        description: "Make a draft GitHub release"
         type: boolean
         default: false
 
@@ -96,7 +96,6 @@ jobs:
       device: ${{ inputs.device }}
       kernel_name: ${{ inputs.kernel_name }}
       kernel_source: ${{ inputs.kernel_source }}
-      all_sources: false
       source_ref: ""
       build_kernelsu: true
       manager_ref: ""

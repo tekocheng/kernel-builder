@@ -216,27 +216,8 @@ class ManifestParserTests(unittest.TestCase):
 
 
 class MatrixTests(unittest.TestCase):
-    def test_all_sources_and_managers_expand_cartesian_product(self) -> None:
-        args = SimpleNamespace(
-            all_sources="true",
-            kernel_source="aospa",
-            manager="all",
-            manager_ref="",
-            toolchain="auto",
-            device="marble",
-            source_ref="",
-            github_output="",
-        )
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
-            plan.emit_matrix(args)
-        payload = json.loads(output.getvalue())
-        self.assertEqual(len(payload["include"]), len(plan.SOURCES) * len(plan.MANAGERS))
-        self.assertEqual(len(plan.SOURCES) * len(plan.MANAGERS), 35)
-
     def matrix_args(self, **overrides) -> SimpleNamespace:
         values = dict(
-            all_sources="false",
             kernel_source="aospa",
             manager="all",
             manager_ref="",
@@ -285,12 +266,6 @@ class MatrixTests(unittest.TestCase):
             json.loads(output.getvalue())["include"],
             [{"source": "aospa", "manager": "kernelsu,kernelsu-next,sukisu-nova"}],
         )
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            plan.emit_matrix(self.matrix_args(manager="ksu,ksunext", all_sources="true", build_scope="image-menu"))
-        rows = json.loads(output.getvalue())["include"]
-        self.assertEqual(len(rows), len(plan.SOURCES))
-        self.assertTrue(all(row["manager"] == "kernelsu,kernelsu-next" for row in rows))
 
     def test_other_scopes_keep_the_none_manager(self) -> None:
         for scope in ("image-only", "full"):

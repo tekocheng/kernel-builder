@@ -491,12 +491,8 @@ def parse_manifest(xml_path: Path, skip: list[str], kernel_path: str, kernel_ref
 
 
 def emit_matrix(args: argparse.Namespace) -> None:
-    if truthy(args.all_sources):
-        sources = list(SOURCES)
-        selected_entries = [SOURCES[source] for source in sources]
-    else:
-        selected_entries = [source_entry(args.kernel_source, args)]
-        sources = [args.kernel_source]
+    selected_entries = [source_entry(args.kernel_source, args)]
+    sources = [args.kernel_source]
     managers, picked_all = parse_managers(args.manager)
     if getattr(args, "build_scope", "image-only") == "image-menu":
         # The menu ZIP needs a manager to patch in, so the "none" entry has nothing to build.
@@ -510,8 +506,6 @@ def emit_matrix(args: argparse.Namespace) -> None:
     # Validate common build options once, before any matrix jobs are scheduled.
     for entry in selected_entries:
         resolve_toolchain(args.toolchain, entry)
-    if len(sources) > 1 and args.source_ref.strip():
-        print("::warning::source_ref is shared by every source in this matrix; verify that the ref exists in each selected source", file=sys.stderr)
     if len(managers) > 1 and args.manager_ref.strip():
         print("::warning::manager_ref is shared by every manager in this matrix; verify that the ref exists in each selected manager", file=sys.stderr)
     if getattr(args, "build_scope", "image-only") == "image-menu":
@@ -576,7 +570,6 @@ def build_parser() -> argparse.ArgumentParser:
     matrix.add_argument("--manager", default="kernelsu")
     matrix.add_argument("--manager-ref", default="")
     matrix.add_argument("--toolchain", default="auto")
-    matrix.add_argument("--all-sources", default="false")
     matrix.add_argument("--build-scope", default="image-only")
     matrix.add_argument("--github-output", default="")
     matrix.set_defaults(func=emit_matrix)

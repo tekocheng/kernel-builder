@@ -32,7 +32,6 @@ TOOLCHAIN="${TOOLCHAIN:-auto}"
 LTO="${LTO:-thin}"
 BUILD_SCOPE="${BUILD_SCOPE:-image-only}"
 USE_CCACHE="${USE_CCACHE:-true}"
-ALL_SOURCES="${ALL_SOURCES:-false}"
 TOOLCHAIN_URL="${TOOLCHAIN_URL:-}"
 TOOLCHAIN_SHA256="${TOOLCHAIN_SHA256:-}"
 # kernel-only: one Image per ZIP (default). patch-menu: stock Image plus ksu/susfs diffs and a Vol+/Vol- menu.
@@ -58,7 +57,6 @@ if [[ -n "${GITHUB_OUTPUT:-}" && "${MATRIX_ONLY:-}" == "1" ]]; then
     --manager "${MANAGER}" \
     --manager-ref "${MANAGER_REF}" \
     --toolchain "${TOOLCHAIN}" \
-    --all-sources "${ALL_SOURCES}" \
     --build-scope "${BUILD_SCOPE}" \
     --github-output "${GITHUB_OUTPUT}"
   exit 0
