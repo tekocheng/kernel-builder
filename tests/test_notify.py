@@ -63,6 +63,41 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("SECRET", args)
             self.assertIn("bot123:SECRET/sendMessage", (tmp / "stdin.txt").read_text())
 
+    def test_image_menu_success_explains_the_installer(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            self.run_script(tmp, JOB_STATUS="success", BUILD_SCOPE="image-menu", MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("Install: flash this ZIP", args)
+            self.assertIn("Vol+ picks the manager shown", args)
+            self.assertIn("backed up to /sdcard", args)
+
+    def test_other_scopes_and_failures_have_no_install_note(self) -> None:
+        for status, scope in (("success", "image-only"), ("success", "full"), ("failure", "image-menu")):
+            with self.subTest(status=status, scope=scope), tempfile.TemporaryDirectory() as d:
+                tmp = Path(d)
+                self.make_release(tmp)
+                self.run_script(tmp, JOB_STATUS=status, BUILD_SCOPE=scope, MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
+                self.assertNotIn("Vol+", (tmp / "args.txt").read_text())
+
+    def test_long_image_menu_caption_keeps_the_checksum(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            release = self.make_release(tmp).parent
+            (release / "manager-commit.txt").write_text("kernelsu=" + "a" * 40 + ",kernelsu-next=" + "b" * 40 + ",sukisu-nova=" + "c" * 40 + "\n")
+            (release / "susfs-version.txt").write_text('#define SUSFS_VERSION "v2.4.0"\n')
+            (release / "susfs-commit.txt").write_text("6205b1e5" + "0" * 32 + "\n")
+            (release / "nomount-version.txt").write_text("dev " + "d" * 40 + "\n")
+            self.run_script(
+                tmp, JOB_STATUS="success", BUILD_SCOPE="image-menu", MANAGER="kernelsu,kernelsu-next,sukisu-nova", MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
+            )
+            args = (tmp / "args.txt").read_text()
+            # The checksum comes last. It is only there when the caption was not cut at 1000 characters.
+            self.assertIn("Install: flash this ZIP", args)
+            self.assertIn("sha256: " + "a" * 64, args)
+
     def test_success_and_cancelled_icons(self) -> None:
         for status, expected in (("success", "\u2705 Build succeeded"), ("cancelled", "\u26a0\ufe0f Build cancelled")):
             with tempfile.TemporaryDirectory() as d:

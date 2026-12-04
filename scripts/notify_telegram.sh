@@ -104,6 +104,11 @@ PY
     [[ ${#nomount_sha} -ge 8 ]] && nomount_line+=" (${nomount_sha:0:8})"
     text+=$'\n'"${nomount_line}"
   fi
+
+  # An image-menu ZIP asks for the manager when it is flashed, so say how it works.
+  if [[ "${BUILD_SCOPE:-}" == "image-menu" ]]; then
+    text+=$'\n\n'"Install: flash this ZIP in recovery or a flasher app. Vol+ picks the manager shown, Vol- moves to the next, and if SUSFS is offered Vol+ adds it. No key within 20 s, or No to all, installs the plain kernel. The current boot image is backed up to /sdcard first."
+  fi
 fi
 
 # The token goes through curl's config on stdin so it never appears in the process list.
