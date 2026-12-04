@@ -12,6 +12,11 @@ UNAME_HASH="${UNAME_HASH:-true}"
 UNAME_RUN_ID="${UNAME_RUN_ID:-auto}"
 USE_UNAME_HASH="${USE_UNAME_HASH:-true}"
 USE_UNAME_RUN_ID="${USE_UNAME_RUN_ID:-auto}"
+USE_UNAME_STYLE="${USE_UNAME_STYLE:-default}"
+case "${USE_UNAME_STYLE}" in
+  default|aospa) ;;
+  *) echo "USE_UNAME_STYLE must be default or aospa, not '${USE_UNAME_STYLE}'" >&2; exit 1 ;;
+esac
 BUILTIN_NOMOUNT="${BUILTIN_NOMOUNT:-false}"
 KERNEL_SOURCE="${KERNEL_SOURCE:-aosp}"
 SOURCE_REF="${SOURCE_REF:-}"
@@ -188,6 +193,30 @@ github_url() {
     printf '%s\n' "${repo}"
   else
     printf 'https://github.com/%s.git\n' "${repo}"
+  fi
+}
+
+# AOSPA's own build script names its kernel -<branch>-<kernel 10 hex>-m<modules 8 hex>-d<devicetrees 8 hex>
+# (for example 5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3). Both helpers read the commits recorded while the
+# manifest projects were cloned, and print nothing when something is missing.
+aospa_uname_suffix() {
+  local tsv="${RELEASE}/project-commits.tsv" kernel modules devicetrees
+  [[ -s "${tsv}" ]] || return 0
+  kernel="$(awk -F'\t' -v p="${KERNEL_PATH}" '$1 == p { print substr($4, 1, 10); exit }' "${tsv}")"
+  modules="$(awk -F'\t' '$1 ~ /sm8450-modules$/ { print substr($4, 1, 8); exit }' "${tsv}")"
+  devicetrees="$(awk -F'\t' '$1 ~ /sm8450-devicetrees$/ { print substr($4, 1, 8); exit }' "${tsv}")"
+  if [[ -n "${kernel}" && -n "${modules}" && -n "${devicetrees}" ]]; then
+    printf -- '-%s-m%s-d%s' "${kernel}" "${modules}" "${devicetrees}"
+  fi
+}
+
+aospa_kernel_name() {
+  local tsv="${RELEASE}/project-commits.tsv" name
+  [[ -s "${tsv}" ]] || return 0
+  name="$(awk -F'\t' -v p="${KERNEL_PATH}" '$1 == p { n = $3; sub(/.*\//, "", n); print n; exit }' "${tsv}")"
+  # A branch name only: a commit id would make a poor kernel name.
+  if [[ "${name}" =~ ^[A-Za-z0-9._-]+$ && ! "${name}" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '%s' "${name}"
   fi
 }
 
@@ -588,6 +617,17 @@ make_kernel() {
       ;;
   esac
 
+  # AOSPA uname style: the name comes from the source branch unless kernel_name is set, and the suffix replaces
+  # the -g<hash> and -ab<run id> parts. It needs the three manifest checkouts, so other sources fall back.
+  local aospa_suffix=""
+  if [[ "${USE_UNAME_STYLE}" == "aospa" ]]; then
+    aospa_suffix="$(aospa_uname_suffix)"
+    if [[ -n "${aospa_suffix}" ]]; then
+      [[ -n "${KERNEL_NAME}" ]] || KERNEL_NAME="$(aospa_kernel_name)"
+    else
+      log "::warning::AOSPA uname style needs the kernel, sm8450-modules and sm8450-devicetrees checkouts of a manifest source; using the normal uname suffix"
+    fi
+  fi
   local cfg=(scripts/config --file "${out}/.config")
   if [[ -n "${KERNEL_NAME}" ]]; then
     local localver="${KERNEL_NAME}"
@@ -599,7 +639,10 @@ make_kernel() {
   # in scripts/setlocalversion, so no "-dirty" or "+" is ever appended; an empty one means a
   # plain release string (kernel version plus the source's CONFIG_LOCALVERSION).
   local scm=""
-  if [[ "${UNAME_HASH}" == "true" || "${UNAME_RUN_ID}" != "off" ]]; then
+  if [[ -n "${aospa_suffix}" ]]; then
+    ( cd "${KERNEL_DIR}" && "${cfg[@]}" -e LOCALVERSION_AUTO ) || true
+    scm="${aospa_suffix}"
+  elif [[ "${UNAME_HASH}" == "true" || "${UNAME_RUN_ID}" != "off" ]]; then
     ( cd "${KERNEL_DIR}" && "${cfg[@]}" -e LOCALVERSION_AUTO ) || true
     if [[ "${UNAME_HASH}" == "true" ]]; then
       local sha

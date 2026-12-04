@@ -111,6 +111,13 @@ on:
         description: "Run id part of the kernel uname: auto = -ab<run id>, off or none = nothing, or your own text such as r35"
         type: string
         default: "auto"
+      uname_style:
+        description: "AOSPA source only: aospa = the official AOSPA uname -<branch>-<kernel>-m<modules>-d<devicetrees>. Other sources ignore it with a warning."
+        type: choice
+        options:
+          - default
+          - aospa
+        default: default
       draft_release:
         description: "Create a draft GitHub release with the zip files"
         type: boolean
@@ -202,6 +209,10 @@ on:
         required: false
         type: string
         default: "auto"
+      uname_style:
+        required: false
+        type: string
+        default: "default"
       draft_release:
         required: false
         type: boolean
@@ -322,6 +333,7 @@ jobs:
           JOBS_FORCE: "1"
           USE_UNAME_HASH: ${{ inputs.uname_hash }}
           USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
+          USE_UNAME_STYLE: ${{ inputs.uname_style }}
         run: bash scripts/build.sh
 
       - name: Upload build outputs

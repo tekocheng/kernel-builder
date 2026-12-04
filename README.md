@@ -31,7 +31,7 @@ Runner disk cleanup and swap setup are implemented in the reusable composite act
 
 ### Simple workflow inputs
 
-`Build Kernel` keeps a short menu: device, kernel source, four manager checkboxes, SUSFS and NoMount (each with an optional ref), toolchain, LTO, a uname switch, build scope, and draft release. The compiler cache uses its safe default automatically. By default the uname gets `-g<commit>` and `-ab<run id>`; tick `uname_match_source` to keep it exactly as the source builds it, which is the same as `uname_hash=false` and `uname_run_id=off` in Build Kernel Advanced. At least one manager checkbox must be selected.
+`Build Kernel` keeps a short menu: device, kernel source, four manager checkboxes, SUSFS and NoMount (each with an optional ref), toolchain, LTO, two uname switches, build scope, and draft release. The compiler cache uses its safe default automatically. By default the uname gets `-g<commit>` and `-ab<run id>`; tick `uname_match_source` to keep it exactly as the source builds it, which is the same as `uname_hash=false` and `uname_run_id=off` in Build Kernel Advanced. Tick `uname_aospa_style` (AOSPA source only) for the official AOSPA uname, the same as `uname_style=aospa` in Build Kernel Advanced; it wins over `uname_match_source`. At least one manager checkbox must be selected.
 
 ### Advanced workflow
 
@@ -66,6 +66,7 @@ The values below match the inputs declared in `.github/workflows/build-advanced.
 | `ccache` | `true` (default), `false` | Enables compiler caching. The workflow also caches toolchain files, ccache data, and the ThinLTO cache between runs. |
 | `uname_hash` | `true` (default), `false` | Adds `-g<kernel commit>` to the kernel uname. |
 | `uname_run_id` | `auto` (default), `off` / `none`, or your own text | `auto` adds `-ab<run id>`. `off` or `none` adds nothing. Any other text (1 to 24 characters from letters, digits, `.`, `_`, `-`) is added as `-<text>`, for example `r35` gives `-r35`. With `uname_hash` also off and this set to `off`, the uname is the plain release string (kernel version plus `CONFIG_LOCALVERSION`). |
+| `uname_style` | `default`, `aospa` | `aospa` gives the official AOSPA uname, `<kernel version>-<branch>-<kernel 10 hex>-m<modules 8 hex>-d<devicetrees 8 hex>`, for example `5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3`. The name is the source branch unless `kernel_name` is set, and the suffix replaces `-g<hash12>` and `-ab<run id>`. It needs a manifest source with the `sm8450-modules` and `sm8450-devicetrees` checkouts (`aospa`); any other source ignores it with a warning. |
 | `draft_release` | `false` (default), `true` | On a fully successful build matrix, creates a draft GitHub release containing the ZIP files and their SHA-256 checksums. |
 
 ### Build matrix behavior

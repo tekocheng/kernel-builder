@@ -79,6 +79,10 @@ on:
         description: "Keep the kernel uname exactly as the source builds it (no -g<commit> or -ab<run id>)"
         type: boolean
         default: false
+      uname_aospa_style:
+        description: "AOSPA source only: use the official AOSPA uname, -<branch>-<kernel>-m<modules>-d<devicetrees>"
+        type: boolean
+        default: false
       build_scope:
         description: "Output/package mode"
         type: choice
@@ -122,4 +126,5 @@ jobs:
       ccache: true
       uname_hash: ${{ !inputs.uname_match_source }}
       uname_run_id: ${{ inputs.uname_match_source && 'off' || 'auto' }}
+      uname_style: ${{ inputs.uname_aospa_style && 'aospa' || 'default' }}
       draft_release: ${{ inputs.draft_release }}
