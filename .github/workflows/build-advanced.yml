@@ -9,10 +9,6 @@ on:
         default: marble
         options:
           - marble
-      kernel_name:
-        description: "Kernel name in uname (CONFIG_LOCALVERSION). Empty = the source's own name"
-        type: string
-        default: ""
       kernel_source:
         description: "Kernel source (a key in config/sources.json)"
         type: choice
@@ -53,10 +49,22 @@ on:
         description: "Add SUSFS (simonpunk/susfs4ksu on GitLab; official KernelSU gets patched from it)"
         type: boolean
         default: true
+      susfs_branch:
+        description: "SUSFS branch (empty = gki-android12-5.10)"
+        type: string
+        default: ""
+      susfs_ref:
+        description: "SUSFS commit or tag (empty = latest on the branch)"
+        type: string
+        default: ""
       enable_nomount:
         description: "Add NoMount"
         type: boolean
         default: false
+      nomount_ref:
+        description: "NoMount branch, tag or commit (empty = dev)"
+        type: string
+        default: ""
       toolchain:
         description: "Compiler (auto = whatever the source uses)"
         type: choice
@@ -67,18 +75,6 @@ on:
           - llvm-23.1.6
           - llvm-slim-23.1.6
           - alchemist-llvm-23
-      susfs_branch:
-        description: "SUSFS branch (empty = gki-android12-5.10)"
-        type: string
-        default: ""
-      susfs_ref:
-        description: "SUSFS commit or tag (empty = latest on the branch)"
-        type: string
-        default: ""
-      nomount_ref:
-        description: "NoMount branch, tag or commit (empty = dev)"
-        type: string
-        default: ""
       lto:
         description: "LTO (thin is safe, full needs ~30 GB RAM+swap and is slow on hosted runners)"
         type: choice
@@ -87,18 +83,14 @@ on:
           - thin
           - none
           - full
-      build_scope:
-        description: "image-menu = one ZIP with stock + picked variants and a volume-key menu"
-        type: choice
-        default: image-menu
-        options:
-          - image-only
-          - full
-          - image-menu
       ccache:
         description: "Reuse the compiler cache between runs"
         type: boolean
         default: true
+      kernel_name:
+        description: "Kernel name in uname (CONFIG_LOCALVERSION). Empty = the source's own name"
+        type: string
+        default: ""
       uname_hash:
         description: "Add -g<kernel commit> to uname"
         type: boolean
@@ -114,6 +106,14 @@ on:
           - default
           - aospa
         default: default
+      build_scope:
+        description: "image-menu = one ZIP with stock + picked variants and a volume-key menu"
+        type: choice
+        default: image-menu
+        options:
+          - image-only
+          - full
+          - image-menu
       draft_release:
         description: "Make a draft GitHub release with the zips"
         type: boolean
