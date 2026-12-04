@@ -21,22 +21,6 @@ on:
           - lunaris
           - melt
           - bouquet
-      build_kernelsu:
-        description: "Official KernelSU (tiann)"
-        type: boolean
-        default: true
-      build_kernelsu_next:
-        description: "KernelSU-Next"
-        type: boolean
-        default: false
-      build_sukisu_nova:
-        description: "SukiSU Nova"
-        type: boolean
-        default: false
-      build_bakasu:
-        description: "BakaSU"
-        type: boolean
-        default: false
       enable_susfs:
         description: "Enable SUSFS"
         type: boolean
@@ -75,6 +59,10 @@ on:
           - thin
           - none
           - full
+      kernel_name:
+        description: "Kernel name in the uname (the -name part). Empty uses the source's own name; with the AOSPA uname style, the source branch."
+        type: string
+        default: ""
       uname_match_source:
         description: "Keep the kernel uname exactly as the source builds it (no -g<commit> or -ab<run id>)"
         type: boolean
@@ -106,14 +94,11 @@ jobs:
     secrets: inherit
     with:
       device: ${{ inputs.device }}
-      kernel_name: ""
+      kernel_name: ${{ inputs.kernel_name }}
       kernel_source: ${{ inputs.kernel_source }}
       all_sources: false
       source_ref: ""
-      build_kernelsu: ${{ inputs.build_kernelsu }}
-      build_kernelsu_next: ${{ inputs.build_kernelsu_next }}
-      build_sukisu_nova: ${{ inputs.build_sukisu_nova }}
-      build_bakasu: ${{ inputs.build_bakasu }}
+      build_kernelsu: true
       manager_ref: ""
       enable_susfs: ${{ inputs.enable_susfs }}
       susfs_branch: ${{ inputs.susfs_branch }}
