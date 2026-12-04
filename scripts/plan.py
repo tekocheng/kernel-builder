@@ -40,28 +40,6 @@ def require_single_line(value: str, label: str) -> str:
 
 
 
-def validate_repo_target(value: str, label: str) -> str:
-    """Accept owner/repo shorthand or an explicit HTTPS/SSH/Git URL."""
-    value = require_single_line(value.strip(), label)
-    if not value:
-        die(f"{label} must not be empty")
-    if "://" in value:
-        try:
-            parsed = urllib.parse.urlsplit(value)
-            _ = parsed.port
-        except ValueError as exc:
-            die(f"Invalid {label}: {exc}")
-        if parsed.scheme not in {"https", "ssh", "git"} or not parsed.hostname:
-            die(f"{label} must be an owner/repository or a valid HTTPS, SSH, or git:// URL")
-        return value
-    if value.startswith("git@"):
-        if not re.fullmatch(r"git@[^:/\s]+:.+", value):
-            die(f"Invalid SSH repository target in {label}: {value!r}")
-        return value
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", value):
-        die(f"{label} must be owner/repository or a supported Git URL")
-    return value
-
 def safe_relative_path(value: str, label: str, *, allow_dot: bool = False) -> str:
     """Validate a POSIX path that will be used below a checked-out source tree."""
     value = require_single_line(value.strip(), label)
