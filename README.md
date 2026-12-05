@@ -39,7 +39,7 @@ Use `Build Kernel Advanced` for the other managers and for source and manager re
 
 ### Recommended first build
 
-The workflow defaults to a combined AK3 manager menu for one source: `kernel_source=aospa-shadedark`, official KernelSU selected, `enable_susfs=true`, `enable_nomount=false`, `toolchain=auto`, `lto=thin`, `build_scope=image-menu`, and `ccache=true`. In the Run workflow form, tick one or more manager checkboxes: `build_kernelsu`, `build_kernelsu_next`, `build_sukisu_nova`, and `build_bakasu`. At least one must be selected. The ZIP contains the stock kernel plus the selected variants that the build successfully produces. Leave `source_ref` and `manager_ref` empty to use configured presets. The one-run override `patch_refs` is a plain text field, empty by default. Select a source that matches the ROM/kernel base on the target device.
+The workflow defaults to a combined AK3 manager menu for one source: `kernel_source=aospa-shadedark`, official KernelSU selected, `susfs=official`, `nomount=off`, `toolchain=auto`, `lto=thin`, `build_scope=image-menu`, and `ccache=true`. In the Run workflow form, tick one or more manager checkboxes: `build_kernelsu`, `build_kernelsu_next`, `build_sukisu_nova`, and `build_bakasu`. At least one must be selected. The ZIP contains the stock kernel plus the selected variants that the build successfully produces. Leave `source_ref` and `manager_ref` empty to use configured presets. The one-run override `patch_refs` is a plain text field, empty by default. Select a source that matches the ROM/kernel base on the target device.
 
 ## Workflow inputs
 
@@ -56,9 +56,9 @@ The values below match the inputs declared in `.github/workflows/build-advanced.
 | `build_sukisu_nova` | `false` (default) / `true` | Build SukiSU Nova. |
 | `build_bakasu` | `false` (default) / `true` | Build BakaSU. Select at least one manager. |
 | `manager_ref` | Text / empty | Overrides the branch, tag, or commit for every selected manager. |
-| `enable_susfs` | `true` (default), `false` | Enables the SUSFS kernel and manager integration when the selected manager supports it. A build without a manager (`MANAGER=none` in a local `scripts/build.sh` run) never uses SUSFS. |
-| `enable_nomount` | `false` (default), `true` | Adds NoMount. |
-| `patch_refs` | Text / empty | Picks other SUSFS or NoMount versions for one run, as `susfs=<branch>[#<commit-or-tag>]` and `nomount=<ref>`, separated by a space. Examples: `susfs=gki-android13-5.15`, `susfs=#abc1234`, `susfs=gki-android13-5.15#abc1234 nomount=v1.2`. Empty uses the device default (`SUSFS_BRANCH`, `NOMOUNT_REF` in `config/devices/<name>.env`), then the one in [`config/patches.json`](config/patches.json). The SUSFS branch sets which kernel patch is used, so it must fit the kernel version. Branches, tags and commits only; nothing else is accepted. |
+| `susfs` | `official` (default), `off` | Adds SUSFS (kernel and manager integration) when the selected manager supports it. `off` builds without it. The options are the variants in [`config/patches.json`](config/patches.json). A build without a manager (`MANAGER=none` in a local `scripts/build.sh` run) never uses SUSFS. |
+| `nomount` | `off` (default), `maxsteeel` | Adds NoMount from the `maxsteeel` variant of [`config/patches.json`](config/patches.json). `off` builds without it. |
+| `patch_refs` | Text / empty | Picks other SUSFS or NoMount versions for one run, as `susfs=<branch>[#<commit-or-tag>]` and `nomount=<ref>`, separated by a space. Examples: `susfs=gki-android13-5.15`, `susfs=#abc1234`, `susfs=gki-android13-5.15#abc1234 nomount=v1.2`. Empty uses the device default (`SUSFS_BRANCH`, `NOMOUNT_REF` in `config/devices/<name>.env`), then the one in `config/patches.json`. The SUSFS branch sets which kernel patch is used, so it must fit the kernel version. Branches, tags and commits only; nothing else is accepted. |
 | `lto` | `thin` (default), `none`, `full` | Selects the kernel LTO configuration. See [LTO](#lto). |
 | `build_scope` | `image-menu` (default), `image-only`, `full` | `image-menu` builds every selected manager in one job per source and packages stock plus the built variants as one [Patch-menu ZIP](#patch-menu-zip). `image-only` builds one flashable kernel image per manager. `full` also builds in-tree modules and DTBs, and builds the configured external SM8450 techpack modules where the source provides a techpack list. |
 | `ccache` | `true` (default), `false` | Enables compiler caching. The workflow also caches toolchain files, ccache data, and the ThinLTO cache between runs. |
@@ -182,7 +182,7 @@ The current workflow has **no `ksu_mode` input and no KernelSU LKM packaging ste
 
 ## SUSFS
 
-Where SUSFS comes from is set in [`config/patches.json`](config/patches.json): the repository ([simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu)), the default branch (`gki-android12-5.10`), the manager patch, the kernel patch name, the folders that are copied into the kernel tree and the header that holds the version. The device file `config/devices/<name>.env` can override the branch (`SUSFS_BRANCH`, which `marble` sets) or the repository (`SUSFS_REPO`), and `susfs=<branch>` in the `patch_refs` input overrides the branch for one run. To use another SUSFS fork, change `repo` there. The builder:
+Where SUSFS comes from is set in [`config/patches.json`](config/patches.json): the repository ([simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu)), the default branch (`gki-android12-5.10`), the manager patch, the kernel patch name, the folders that are copied into the kernel tree and the header that holds the version. The device file `config/devices/<name>.env` can override the branch (`SUSFS_BRANCH`, which `marble` sets) or the repository (`SUSFS_REPO`), and `susfs=<branch>` in the `patch_refs` input overrides the branch for one run. Each key under `variants` is an option of the `susfs` input; to use another SUSFS fork, add a variant there and add its key to the `susfs` options in the three workflows (`scripts/validate.py` fails if they differ). The builder:
 
 1. Fetches the selected SUSFS branch and, when provided, checks out the commit or tag from `susfs=<branch>#<ref>` in `patch_refs`.
 2. Adds the manager-side SUSFS Kconfig support when the selected manager tree does not already contain `KSU_SUSFS`.
@@ -193,7 +193,7 @@ Where SUSFS comes from is set in [`config/patches.json`](config/patches.json): t
 
 ## NoMount
 
-NoMount is controlled by the Boolean `enable_nomount` input. When enabled, the builder downloads and runs the setup script (`setup` in [`config/patches.json`](config/patches.json), `kernel/setup.sh`) from the configured NoMount repository and ref (default [maxsteeel/nomount](https://github.com/maxsteeel/nomount), `dev`; `NOMOUNT_REPO` and `NOMOUNT_REF` in the device file, or `nomount=<ref>` in the `patch_refs` input, override them), which must create the `link` folder (`fs/nomount`), then enables `CONFIG_NOMOUNT=y` and verifies that it remains enabled after `olddefconfig`.
+NoMount is controlled by the `nomount` input (`off` or a variant of `config/patches.json`). When enabled, the builder downloads and runs the setup script (`setup` in [`config/patches.json`](config/patches.json), `kernel/setup.sh`) from the configured NoMount repository and ref (default [maxsteeel/nomount](https://github.com/maxsteeel/nomount), `dev`; `NOMOUNT_REPO` and `NOMOUNT_REF` in the device file, or `nomount=<ref>` in the `patch_refs` input, override them), which must create the `link` folder (`fs/nomount`), then enables `CONFIG_NOMOUNT=y` and verifies that it remains enabled after `olddefconfig`.
 
 **NoMount is integrated directly into the kernel image.** The current workflow supports this built-in integration only; it does not provide a separate-module build mode.
 
@@ -214,7 +214,7 @@ When files are produced, `full` adds `modules.tar.gz` and/or `dtbs.tar.gz` to th
 
 1. **stock**: no root manager.
 2. **one build per selected manager**, for example KernelSU, KernelSU-Next and SukiSU Nova, each on a clean tree.
-3. **one more build per manager with SUSFS**, when `enable_susfs=true` and the manager supports it.
+3. **one more build per manager with SUSFS**, when `susfs` is not `off` and the manager supports it.
 
 Between two managers the builder resets the kernel tree (`git checkout` and `git clean`, keeping `out/` so the build stays incremental), applies NoMount again and then the next manager, so managers never stack on each other. Matrix jobs run on separate runners, so with any other scope every selected manager is its own job. With `image-menu` all selected managers share one job per source.
 
@@ -231,7 +231,7 @@ The builder verifies every diff on the runner too: it applies the diff to the st
 Limits:
 
 - Kernel image only, like the normal ZIP. It does not install modules, DTBs or `vendor_dlkm`, which some sources need to boot.
-- With `enable_nomount`, NoMount is part of every variant, so the diffs only carry the manager and SUSFS.
+- With `nomount` enabled, NoMount is part of every variant, so the diffs only carry the manager and SUSFS.
 - A job runs 1 + 2 x managers kernel builds in a row (7 for three managers with SUSFS). The first is a full build, the others are incremental. The job timeout is 300 minutes. The memory peak is the same as for one build, because each link starts after the previous one has finished, but one failed link stops the whole job, so use `lto=thin`. The run warns when `lto=full` is combined with more than one manager.
 - Every extra manager adds about 3 MB to the ZIP for its diff, and as much again for its SUSFS diff. The Telegram upload limit is 50 MB.
 - The same build number and timestamp are used for all variants so the diffs stay small.

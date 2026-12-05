@@ -90,33 +90,44 @@ def safe_repo_path(value: object, label: str) -> None:
     require(not value.startswith("/") and ".." not in parts and "" not in parts, f"{label} must be a relative path without '..': {value}")
 
 
+SUSFS_VARIANT_FIELDS = {"display", "repo", "branch", "manager_patch", "kernel_patch", "copy", "version_header", "notes"}
+NOMOUNT_VARIANT_FIELDS = {"display", "repo", "ref", "setup", "link", "notes"}
+
+
 def validate_patches(patches: dict) -> None:
-    """config/patches.json: where the SUSFS and NoMount code comes from and which files it touches."""
+    """config/patches.json: the SUSFS and NoMount variants, where their code comes from and which files they touch."""
     require(set(patches) == {"susfs", "nomount"}, "config/patches.json must contain exactly 'susfs' and 'nomount'")
-    susfs, nomount = patches["susfs"], patches["nomount"]
-    for name, entry, fields in (
-        ("susfs", susfs, {"display", "repo", "branch", "manager_patch", "kernel_patch", "copy", "version_header", "notes"}),
-        ("nomount", nomount, {"display", "repo", "ref", "setup", "link", "notes"}),
-    ):
-        unknown = sorted(set(entry) - fields)
-        require(not unknown, f"config/patches.json '{name}' has unknown fields: {', '.join(unknown)}")
-        for field in fields - {"notes", "copy"}:
-            require(isinstance(entry.get(field), str) and bool(entry[field]), f"config/patches.json '{name}' needs {field}")
-        for field in ("repo",) + (("branch",) if name == "susfs" else ("ref",)):
-            value = entry[field]
-            require(not any(ch.isspace() for ch in value) and not value.startswith("-"), f"config/patches.json '{name}' {field} must not contain spaces or start with '-'")
-        require(entry["repo"].startswith("https://"), f"config/patches.json '{name}' repo must be an https:// URL")
-    for field in ("manager_patch", "kernel_patch", "version_header"):
-        safe_repo_path(susfs[field], f"config/patches.json susfs {field}")
-    require("{branch}" in susfs["kernel_patch"], "config/patches.json susfs kernel_patch must contain {branch}")
-    require(isinstance(susfs.get("copy"), list) and bool(susfs["copy"]), "config/patches.json susfs copy must be a non-empty list of source:destination")
-    for pair in susfs["copy"]:
-        require(isinstance(pair, str) and pair.count(":") == 1, f"config/patches.json susfs copy entry must be source:destination, not {pair!r}")
-        source, destination = pair.split(":")
-        safe_repo_path(source, "config/patches.json susfs copy source")
-        safe_repo_path(destination, "config/patches.json susfs copy destination")
-    safe_repo_path(nomount["setup"], "config/patches.json nomount setup")
-    safe_repo_path(nomount["link"], "config/patches.json nomount link")
+    for kind, fields, ref_field in (("susfs", SUSFS_VARIANT_FIELDS, "branch"), ("nomount", NOMOUNT_VARIANT_FIELDS, "ref")):
+        spec = patches[kind]
+        require(isinstance(spec, dict) and set(spec) <= {"default", "variants", "notes"}, f"config/patches.json '{kind}' may only contain default, variants and notes")
+        variants = spec.get("variants")
+        require(isinstance(variants, dict) and bool(variants), f"config/patches.json '{kind}' needs at least one variant")
+        require(spec.get("default") in variants, f"config/patches.json '{kind}' default must be one of its variants")
+        for key, entry in variants.items():
+            label = f"config/patches.json {kind} variant '{key}'"
+            require(bool(re.fullmatch(r"[a-z0-9][a-z0-9-]*", key)) and key != "off", f"Invalid {kind} variant key: {key} (lower-case letters, digits and '-', and not 'off')")
+            require(isinstance(entry, dict), f"{label} must be an object")
+            unknown = sorted(set(entry) - fields)
+            require(not unknown, f"{label} has unknown fields: {', '.join(unknown)}")
+            for field in fields - {"notes", "copy"}:
+                require(isinstance(entry.get(field), str) and bool(entry[field]), f"{label} needs {field}")
+            for field in ("repo", ref_field):
+                value = entry[field]
+                require(not any(ch.isspace() for ch in value) and not value.startswith("-"), f"{label} {field} must not contain spaces or start with '-'")
+            require(entry["repo"].startswith("https://"), f"{label} repo must be an https:// URL")
+            if kind == "susfs":
+                for field in ("manager_patch", "kernel_patch", "version_header"):
+                    safe_repo_path(entry[field], f"{label} {field}")
+                require("{branch}" in entry["kernel_patch"], f"{label} kernel_patch must contain {{branch}}")
+                require(isinstance(entry.get("copy"), list) and bool(entry["copy"]), f"{label} copy must be a non-empty list of source:destination")
+                for pair in entry["copy"]:
+                    require(isinstance(pair, str) and pair.count(":") == 1, f"{label} copy entry must be source:destination, not {pair!r}")
+                    source, destination = pair.split(":")
+                    safe_repo_path(source, f"{label} copy source")
+                    safe_repo_path(destination, f"{label} copy destination")
+            else:
+                safe_repo_path(entry["setup"], f"{label} setup")
+                safe_repo_path(entry["link"], f"{label} link")
 
 
 def validate() -> list[str]:
@@ -195,6 +206,8 @@ def validate() -> list[str]:
         "device": sorted(devices),
         # kernel_source=custom has its own workflow (build-custom.yml), so no dropdown lists it.
         "kernel_source": sorted(key for key in sources if key != "custom"),
+        "susfs": sorted(["off", *patches["susfs"]["variants"]]),
+        "nomount": sorted(["off", *patches["nomount"]["variants"]]),
         "toolchain": sorted(["auto", *toolchains.keys()]),
         "lto": ["full", "none", "thin"],
         "build_scope": ["full", "image-menu", "image-only"],
@@ -210,7 +223,7 @@ def validate() -> list[str]:
         require(actual == expected, f"Workflow choice '{input_name}' mismatch. Expected {expected}, found {actual}")
 
     simple_choices = expected_choices
-    for input_name in ("device", "kernel_source", "toolchain", "lto", "build_scope"):
+    for input_name in ("device", "kernel_source", "susfs", "nomount", "toolchain", "lto", "build_scope"):
         actual = sorted(workflow_choice_options(workflow, input_name))
         require(
             actual == simple_choices[input_name],
@@ -237,7 +250,7 @@ def validate() -> list[str]:
     for name in custom_names:
         require(name in custom_inputs, f"build-custom.yml must declare {name}")
     require(sorted(workflow_choice_options(custom_workflow, "custom_type")) == ["git", "manifest"], "build-custom.yml custom_type must offer exactly manifest and git")
-    for input_name in ("device", "toolchain", "lto", "build_scope"):
+    for input_name in ("device", "susfs", "nomount", "toolchain", "lto", "build_scope"):
         actual = sorted(workflow_choice_options(custom_workflow, input_name))
         require(actual == expected_choices[input_name], f"build-custom.yml choice '{input_name}' mismatch. Expected {expected_choices[input_name]}, found {actual}")
     custom_forward = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", custom_workflow)
@@ -267,7 +280,7 @@ def validate() -> list[str]:
 
     required_inputs = {
         "kernel_name", "source_ref",
-        "manager_ref", "enable_susfs", "enable_nomount", "patch_refs",
+        "manager_ref", "susfs", "nomount", "patch_refs",
         "lto", "build_scope", "ccache", "uname_hash", "uname_run_id", "draft_release",
     }
     for input_name in sorted(required_inputs):

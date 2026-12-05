@@ -2,7 +2,7 @@
 """Resolve builder inputs into a shell env file, a fetch list, or an Actions matrix.
 
 Adding a kernel is a block in config/sources.json. The SUSFS and NoMount
-repositories, refs and patch paths are in config/patches.json. Adding a device is
+variants (repositories, refs and patch paths) are in config/patches.json. Adding a device is
 config/devices/<name>.env. This file does not need a workflow edit.
 
 kernel_source=custom is a template entry in config/sources.json whose location
@@ -88,6 +88,23 @@ def load_device(name: str) -> dict[str, str]:
 
 def truthy(value: str) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def patch_variant(kind: str, value: str) -> str:
+    """The variant of config/patches.json that an input selects; "" means off.
+
+    true/on picks the default variant, false/off/empty turns the patch off, and any other value
+    must be the key of a variant (the options of the susfs and nomount inputs).
+    """
+    spec = PATCHES[kind]
+    text = str(value).strip().lower()
+    if text in {"", "0", "false", "no", "n", "off"}:
+        return ""
+    if text in {"1", "true", "yes", "y", "on"}:
+        return spec["default"]
+    if text in spec["variants"]:
+        return text
+    die(f"Unknown {kind} option '{value}'. Use off or one of: {', '.join(spec['variants'])}")
 
 
 def parse_patch_refs(text: str) -> dict[str, str]:
@@ -289,8 +306,10 @@ def fragments_for(entry: dict, device: dict[str, str]) -> str:
 def write_plan(args: argparse.Namespace) -> None:
     device = load_device(args.device)
     entry = source_entry(args.kernel_source, args)
-    susfs = truthy(args.susfs)
-    nomount = truthy(args.nomount)
+    susfs_variant = patch_variant("susfs", args.susfs)
+    nomount_variant = patch_variant("nomount", args.nomount)
+    susfs = bool(susfs_variant)
+    nomount = bool(nomount_variant)
     refs = parse_patch_refs(getattr(args, "patch_refs", ""))
     managers, picked_all = parse_managers(args.manager)
     if picked_all:
@@ -320,7 +339,9 @@ def write_plan(args: argparse.Namespace) -> None:
         kernel_ref = args.source_ref.strip()
     kernel_ref = require_single_line(kernel_ref, "kernel_ref")
     kernel_name = require_single_line(args.kernel_name.strip() or device.get("KERNEL_NAME", ""), "kernel_name")
-    SUSFS, NOMOUNT = PATCHES["susfs"], PATCHES["nomount"]
+    # A disabled patch still gets the default variant's values, so plan.env always has them.
+    SUSFS = PATCHES["susfs"]["variants"][susfs_variant or PATCHES["susfs"]["default"]]
+    NOMOUNT = PATCHES["nomount"]["variants"][nomount_variant or PATCHES["nomount"]["default"]]
     # patch_refs beats the older susfs_branch/susfs_ref/nomount_ref arguments, then the device file, then patches.json.
     susfs_branch = refs["susfs_branch"] or args.susfs_branch.strip() or device.get("SUSFS_BRANCH", SUSFS["branch"])
     susfs_ref = refs["susfs_ref"] or args.susfs_ref.strip()
@@ -361,6 +382,7 @@ def write_plan(args: argparse.Namespace) -> None:
         "BUILD_SCOPE": args.build_scope,
         "MODULES_SRC": entry.get("modules_src", ""),
         "MODULES_LIST": entry.get("modules_list", ""),
+        "SUSFS_VARIANT": susfs_variant or "off",
         "SUSFS_REPO": device.get("SUSFS_REPO", SUSFS["repo"]),
         "SUSFS_BRANCH": susfs_branch,
         "SUSFS_REF": require_single_line(susfs_ref, "susfs_ref"),
@@ -369,6 +391,7 @@ def write_plan(args: argparse.Namespace) -> None:
         "SUSFS_COPY": " ".join(SUSFS["copy"]),
         "SUSFS_VERSION_HEADER": SUSFS["version_header"],
         "ENABLE_NOMOUNT": "true" if nomount else "false",
+        "NOMOUNT_VARIANT": nomount_variant or "off",
         "NOMOUNT_REPO": device.get("NOMOUNT_REPO", NOMOUNT["repo"]),
         "NOMOUNT_REF": require_single_line(nomount_ref, "nomount_ref"),
         "NOMOUNT_SETUP": NOMOUNT["setup"],
@@ -626,7 +649,7 @@ def emit_matrix(args: argparse.Namespace) -> None:
 
 
 def write_manager_env(args: argparse.Namespace) -> None:
-    values = resolve_manager(args.manager, truthy(args.susfs), args.manager_ref)
+    values = resolve_manager(args.manager, bool(patch_variant("susfs", args.susfs)), args.manager_ref)
     for key, value in values.items():
         require_single_line(str(value), key)
     out = Path(args.out)
