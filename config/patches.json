@@ -1,0 +1,23 @@
+{
+  "susfs": {
+    "display": "SUSFS",
+    "repo": "https://gitlab.com/simonpunk/susfs4ksu.git",
+    "branch": "gki-android12-5.10",
+    "manager_patch": "kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch",
+    "kernel_patch": "kernel_patches/50_add_susfs_in_gki-{branch}.patch",
+    "copy": [
+      "kernel_patches/fs:fs",
+      "kernel_patches/include/linux:include/linux"
+    ],
+    "version_header": "kernel_patches/include/linux/susfs.h",
+    "notes": "repo and branch are defaults: SUSFS_REPO and SUSFS_BRANCH in config/devices/<name>.env override them, and so does the susfs_branch input. In kernel_patch, {branch} is the branch name without a leading 'gki-'. copy lists source:destination folders, from the SUSFS checkout into the kernel tree."
+  },
+  "nomount": {
+    "display": "NoMount",
+    "repo": "https://github.com/maxsteeel/nomount",
+    "ref": "dev",
+    "setup": "kernel/setup.sh",
+    "link": "fs/nomount",
+    "notes": "repo and ref are defaults: NOMOUNT_REPO and NOMOUNT_REF in config/devices/<name>.env override them, and so does the nomount_ref input. setup is the script in the NoMount repository that is run inside the kernel tree; link is the kernel folder it must create."
+  }
+}

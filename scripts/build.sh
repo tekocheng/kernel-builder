@@ -516,23 +516,25 @@ apply_susfs() {
   kconfig="$(kconfig_path)" || die "SUSFS needs the manager Kconfig"
   manager_root="$(dirname "$(dirname "${kconfig}")")"
   if ! grep -q '^config KSU_SUSFS$' "${kconfig}"; then
-    local hook="${susfs_dir}/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+    local hook="${susfs_dir}/${SUSFS_MANAGER_PATCH}"
     apply_patch "${manager_root}" "${hook}" \
       || die "SUSFS manager patch does not apply on ${MANAGER_REPO}@${MANAGER_REF}. See the hunks above. A fork that changed the same files cannot take the official patch, and pinning an older fork commit will not help; use another manager or enable_susfs=false."
   else
-    log "Manager already has KSU_SUSFS; skipping 10_enable_susfs_for_ksu.patch"
+    log "Manager already has KSU_SUSFS; skipping ${SUSFS_MANAGER_PATCH##*/}"
   fi
 
-  local kernel_patch="${susfs_dir}/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch"
+  local kernel_patch="${susfs_dir}/${SUSFS_KERNEL_PATCH}"
   if grep -q 'susfs\.o' "${KERNEL_DIR}/fs/Makefile"; then
     log "Kernel already references susfs.o; skipping the kernel SUSFS patch"
   elif ! apply_patch "${KERNEL_DIR}" "${kernel_patch}"; then
     die "SUSFS kernel patch failed for ${SUSFS_BRANCH}. Check ${kernel_patch}"
   fi
-  cp -a "${susfs_dir}/kernel_patches/fs/." "${KERNEL_DIR}/fs/"
-  cp -a "${susfs_dir}/kernel_patches/include/linux/." "${KERNEL_DIR}/include/linux/"
-  if [[ -f "${susfs_dir}/kernel_patches/include/linux/susfs.h" ]]; then
-    grep -m1 'SUSFS_VERSION' "${susfs_dir}/kernel_patches/include/linux/susfs.h" | tee "${RELEASE}/susfs-version.txt" || true
+  local pair
+  for pair in ${SUSFS_COPY}; do
+    cp -a "${susfs_dir}/${pair%%:*}/." "${KERNEL_DIR}/${pair#*:}/"
+  done
+  if [[ -f "${susfs_dir}/${SUSFS_VERSION_HEADER}" ]]; then
+    grep -m1 'SUSFS_VERSION' "${susfs_dir}/${SUSFS_VERSION_HEADER}" | tee "${RELEASE}/susfs-version.txt" || true
   fi
 }
 
@@ -550,9 +552,9 @@ apply_nomount() {
   local raw
   if [[ "${repo_base}" == https://github.com/* ]]; then
     local slug="${repo_base#https://github.com/}"
-    raw="https://raw.githubusercontent.com/${slug}/${NOMOUNT_REF}/kernel/setup.sh"
+    raw="https://raw.githubusercontent.com/${slug}/${NOMOUNT_REF}/${NOMOUNT_SETUP}"
   else
-    raw="${repo_base}/raw/${NOMOUNT_REF}/kernel/setup.sh"
+    raw="${repo_base}/raw/${NOMOUNT_REF}/${NOMOUNT_SETUP}"
   fi
   log "NoMount setup @ ${NOMOUNT_REF}"
   curl -fsSL "${raw}" -o "${SRC}/nomount-setup.sh"
@@ -561,11 +563,11 @@ apply_nomount() {
     cd "${KERNEL_DIR}"
     bash "${SRC}/nomount-setup.sh" "${NOMOUNT_REF}"
   )
-  [[ -e "${KERNEL_DIR}/fs/nomount/Kconfig" || -L "${KERNEL_DIR}/fs/nomount" ]] || die "NoMount setup did not link fs/nomount"
+  [[ -e "${KERNEL_DIR}/${NOMOUNT_LINK}/Kconfig" || -L "${KERNEL_DIR}/${NOMOUNT_LINK}" ]] || die "NoMount setup did not link ${NOMOUNT_LINK}"
   # Record the ref and, when fs/nomount comes from its own git checkout, the commit, for the notification.
   # The kernel tree's own commit must never be taken for NoMount's, so the checkout has to be a different repo.
   local nomount_sha="" nomount_dir nomount_top
-  nomount_dir="$(readlink -f "${KERNEL_DIR}/fs/nomount" 2>/dev/null || true)"
+  nomount_dir="$(readlink -f "${KERNEL_DIR}/${NOMOUNT_LINK}" 2>/dev/null || true)"
   if [[ -n "${nomount_dir}" ]]; then
     nomount_top="$(git -C "${nomount_dir}" rev-parse --show-toplevel 2>/dev/null || true)"
     if [[ -n "${nomount_top}" && "$(readlink -f "${nomount_top}")" != "$(readlink -f "${KERNEL_DIR}")" ]]; then

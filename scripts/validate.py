@@ -84,10 +84,47 @@ def workflow_choice_options(text: str, input_name: str) -> list[str]:
     return result
 
 
+def safe_repo_path(value: object, label: str) -> None:
+    require(isinstance(value, str) and bool(value) and "\\" not in value and not any(ch.isspace() for ch in value), f"{label} must be a path without spaces or backslashes")
+    parts = str(value).split("/")
+    require(not value.startswith("/") and ".." not in parts and "" not in parts, f"{label} must be a relative path without '..': {value}")
+
+
+def validate_patches(patches: dict) -> None:
+    """config/patches.json: where the SUSFS and NoMount code comes from and which files it touches."""
+    require(set(patches) == {"susfs", "nomount"}, "config/patches.json must contain exactly 'susfs' and 'nomount'")
+    susfs, nomount = patches["susfs"], patches["nomount"]
+    for name, entry, fields in (
+        ("susfs", susfs, {"display", "repo", "branch", "manager_patch", "kernel_patch", "copy", "version_header", "notes"}),
+        ("nomount", nomount, {"display", "repo", "ref", "setup", "link", "notes"}),
+    ):
+        unknown = sorted(set(entry) - fields)
+        require(not unknown, f"config/patches.json '{name}' has unknown fields: {', '.join(unknown)}")
+        for field in fields - {"notes", "copy"}:
+            require(isinstance(entry.get(field), str) and bool(entry[field]), f"config/patches.json '{name}' needs {field}")
+        for field in ("repo",) + (("branch",) if name == "susfs" else ("ref",)):
+            value = entry[field]
+            require(not any(ch.isspace() for ch in value) and not value.startswith("-"), f"config/patches.json '{name}' {field} must not contain spaces or start with '-'")
+        require(entry["repo"].startswith("https://"), f"config/patches.json '{name}' repo must be an https:// URL")
+    for field in ("manager_patch", "kernel_patch", "version_header"):
+        safe_repo_path(susfs[field], f"config/patches.json susfs {field}")
+    require("{branch}" in susfs["kernel_patch"], "config/patches.json susfs kernel_patch must contain {branch}")
+    require(isinstance(susfs.get("copy"), list) and bool(susfs["copy"]), "config/patches.json susfs copy must be a non-empty list of source:destination")
+    for pair in susfs["copy"]:
+        require(isinstance(pair, str) and pair.count(":") == 1, f"config/patches.json susfs copy entry must be source:destination, not {pair!r}")
+        source, destination = pair.split(":")
+        safe_repo_path(source, "config/patches.json susfs copy source")
+        safe_repo_path(destination, "config/patches.json susfs copy destination")
+    safe_repo_path(nomount["setup"], "config/patches.json nomount setup")
+    safe_repo_path(nomount["link"], "config/patches.json nomount link")
+
+
 def validate() -> list[str]:
     sources = read_json(ROOT / "config" / "sources.json")
     managers = read_json(ROOT / "config" / "managers.json")
     toolchains = read_json(ROOT / "config" / "toolchains.json")
+    patches = read_json(ROOT / "config" / "patches.json")
+    validate_patches(patches)
     device_dir = ROOT / "config" / "devices"
     devices = {path.stem: read_env(path) for path in sorted(device_dir.glob("*.env"))}
     require(bool(devices), "No device .env files found")

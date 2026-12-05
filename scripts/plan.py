@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Resolve builder inputs into a shell env file, a fetch list, or an Actions matrix.
 
-Adding a kernel is a block in config/sources.json. Adding a device is
+Adding a kernel is a block in config/sources.json. The SUSFS and NoMount
+repositories, refs and patch paths are in config/patches.json. Adding a device is
 config/devices/<name>.env. This file does not need a workflow edit.
 
 kernel_source=custom is a template entry in config/sources.json whose location
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = json.loads((ROOT / "config" / "sources.json").read_text(encoding="utf-8"))
 MANAGERS = json.loads((ROOT / "config" / "managers.json").read_text(encoding="utf-8"))
 TOOLCHAINS = json.loads((ROOT / "config" / "toolchains.json").read_text(encoding="utf-8"))
+PATCHES = json.loads((ROOT / "config" / "patches.json").read_text(encoding="utf-8"))
 MANAGER_ALIASES = {alias.lower(): key for key, entry in MANAGERS.items() for alias in entry.get("aliases", [])}
 
 
@@ -299,6 +301,8 @@ def write_plan(args: argparse.Namespace) -> None:
         kernel_ref = args.source_ref.strip()
     kernel_ref = require_single_line(kernel_ref, "kernel_ref")
     kernel_name = require_single_line(args.kernel_name.strip() or device.get("KERNEL_NAME", ""), "kernel_name")
+    SUSFS, NOMOUNT = PATCHES["susfs"], PATCHES["nomount"]
+    susfs_branch = args.susfs_branch.strip() or device.get("SUSFS_BRANCH", SUSFS["branch"])
 
     values = {
         "DEVICE": args.device,
@@ -335,12 +339,18 @@ def write_plan(args: argparse.Namespace) -> None:
         "BUILD_SCOPE": args.build_scope,
         "MODULES_SRC": entry.get("modules_src", ""),
         "MODULES_LIST": entry.get("modules_list", ""),
-        "SUSFS_REPO": device.get("SUSFS_REPO", "https://gitlab.com/simonpunk/susfs4ksu.git"),
-        "SUSFS_BRANCH": args.susfs_branch.strip() or device.get("SUSFS_BRANCH", "gki-android12-5.10"),
+        "SUSFS_REPO": device.get("SUSFS_REPO", SUSFS["repo"]),
+        "SUSFS_BRANCH": susfs_branch,
         "SUSFS_REF": require_single_line(args.susfs_ref.strip(), "susfs_ref"),
+        "SUSFS_MANAGER_PATCH": SUSFS["manager_patch"],
+        "SUSFS_KERNEL_PATCH": SUSFS["kernel_patch"].replace("{branch}", susfs_branch.removeprefix("gki-")),
+        "SUSFS_COPY": " ".join(SUSFS["copy"]),
+        "SUSFS_VERSION_HEADER": SUSFS["version_header"],
         "ENABLE_NOMOUNT": "true" if nomount else "false",
-        "NOMOUNT_REPO": device.get("NOMOUNT_REPO", "https://github.com/maxsteeel/nomount"),
-        "NOMOUNT_REF": require_single_line(args.nomount_ref.strip() or device.get("NOMOUNT_REF", "dev"), "nomount_ref"),
+        "NOMOUNT_REPO": device.get("NOMOUNT_REPO", NOMOUNT["repo"]),
+        "NOMOUNT_REF": require_single_line(args.nomount_ref.strip() or device.get("NOMOUNT_REF", NOMOUNT["ref"]), "nomount_ref"),
+        "NOMOUNT_SETUP": NOMOUNT["setup"],
+        "NOMOUNT_LINK": NOMOUNT["link"],
         "ANYKERNEL_REPO": device.get("ANYKERNEL_REPO", "https://github.com/osm0sis/AnyKernel3.git"),
         "ANYKERNEL_REF": device.get("ANYKERNEL_REF", "master"),
         "KBUILD_BUILD_USER": device.get("KBUILD_BUILD_USER", args.device),
