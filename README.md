@@ -57,9 +57,9 @@ The values below match the inputs declared in `.github/workflows/build-advanced.
 | `build_bakasu` | `false` (default) / `true` | Build BakaSU. Select at least one manager. |
 | `manager_ref` | Text / empty | Overrides the branch, tag, or commit for every selected manager. |
 | `enable_susfs` | `true` (default), `false` | Enables the SUSFS kernel and manager integration when the selected manager supports it. A build without a manager (`MANAGER=none` in a local `scripts/build.sh` run) never uses SUSFS. |
-| `susfs_branch` | Text / empty | SUSFS branch. Empty uses the device default (`SUSFS_BRANCH` in `config/devices/<name>.env`), or the one in [`config/patches.json`](config/patches.json). |
+| `susfs_branch` | Text / empty | SUSFS branch. Empty uses the device default (`SUSFS_BRANCH` in `config/devices/<name>.env`). |
 | `susfs_ref` | Text / empty | SUSFS commit or tag to pin. Empty uses the tip of the branch. |
-| `nomount_ref` | Text / empty | NoMount branch, tag, or commit. Empty uses the device default (`NOMOUNT_REF`), or the one in [`config/patches.json`](config/patches.json). |
+| `nomount_ref` | Text / empty | NoMount branch, tag, or commit. Empty uses the device default (`NOMOUNT_REF`). |
 | `lto` | `thin` (default), `none`, `full` | Selects the kernel LTO configuration. See [LTO](#lto). |
 | `build_scope` | `image-menu` (default), `image-only`, `full` | `image-menu` builds every selected manager in one job per source and packages stock plus the built variants as one [Patch-menu ZIP](#patch-menu-zip). `image-only` builds one flashable kernel image per manager. `full` also builds in-tree modules and DTBs, and builds the configured external SM8450 techpack modules where the source provides a techpack list. |
 | `ccache` | `true` (default), `false` | Enables compiler caching. The workflow also caches toolchain files, ccache data, and the ThinLTO cache between runs. |
@@ -183,18 +183,18 @@ The current workflow has **no `ksu_mode` input and no KernelSU LKM packaging ste
 
 ## SUSFS
 
-Where SUSFS comes from is set in [`config/patches.json`](config/patches.json): the repository ([simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu)), the default branch (`gki-android12-5.10`), the manager patch, the kernel patch name, the folders that are copied into the kernel tree and the header that holds the version. The device file `config/devices/<name>.env` can override the branch (`SUSFS_BRANCH`, which `marble` sets) or the repository (`SUSFS_REPO`), and the `susfs_branch` input overrides both for one run. To use another SUSFS fork, change `repo` there. The builder:
+The current device configuration points to [simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu), branch `gki-android12-5.10` for `marble`. The builder:
 
 1. Fetches the selected SUSFS branch and, when provided, checks out `susfs_ref`.
 2. Adds the manager-side SUSFS Kconfig support when the selected manager tree does not already contain `KSU_SUSFS`.
-3. Applies the kernel patch named for the selected branch (`kernel_patch` in `patches.json`, where `{branch}` is the branch without a leading `gki-`; for marble, `50_add_susfs_in_gki-android12-5.10.patch`) unless the kernel tree already references `susfs.o` in `fs/Makefile`.
+3. Applies the kernel patch named for the selected branch (for marble, `50_add_susfs_in_gki-android12-5.10.patch`) unless the kernel tree already references `susfs.o` in `fs/Makefile`.
 4. Copies the SUSFS kernel patch files into the kernel tree and verifies that `CONFIG_KSU_SUSFS=y` survives `olddefconfig`.
 
 `MANAGER=none` cannot use SUSFS. A manager entry without `susfs: true` triggers a warning and is built without SUSFS. Kernel and manager trees can change over time; a patch-context failure usually means the selected source/manager/SUSFS revisions are not compatible. Pin compatible refs or update the device's SUSFS branch as appropriate.
 
 ## NoMount
 
-NoMount is controlled by the Boolean `enable_nomount` input. When enabled, the builder downloads and runs the setup script (`setup` in [`config/patches.json`](config/patches.json), `kernel/setup.sh`) from the configured NoMount repository and ref (default [maxsteeel/nomount](https://github.com/maxsteeel/nomount), `dev`; `NOMOUNT_REPO` and `NOMOUNT_REF` in the device file, or the `nomount_ref` input, override them), which must create the `link` folder (`fs/nomount`), then enables `CONFIG_NOMOUNT=y` and verifies that it remains enabled after `olddefconfig`.
+NoMount is controlled by the Boolean `enable_nomount` input. When enabled, the builder downloads and runs `kernel/setup.sh` from the device's configured NoMount repository/ref (for marble: [maxsteeel/nomount](https://github.com/maxsteeel/nomount), `dev`), then enables `CONFIG_NOMOUNT=y` and verifies that it remains enabled after `olddefconfig`.
 
 **NoMount is integrated directly into the kernel image.** The current workflow supports this built-in integration only; it does not provide a separate-module build mode.
 
@@ -353,7 +353,7 @@ The manifest parser expands nested `<include>` files, reads `<remote>`, `<defaul
 
 ## Add a manager
 
-Add an entry to [`config/managers.json`](config/managers.json). The workflow currently exposes four manager checkboxes. When adding a manager, add its checkbox to `.github/workflows/build-advanced.yml` (as a `workflow_dispatch` input and as a `workflow_call` input) and map it in the Plan job's normalization step there. If it should appear in the simple menu, also add the checkbox to `.github/workflows/build.yml` and forward it in the `with:` block; `scripts/validate.py` fails if an input is not forwarded. Keep each `workflow_dispatch` workflow at or below GitHub's 25-input limit: `build-advanced.yml` declares 22 today, so there is room for three more inputs. The resolver expects a `display`, `repo`, `ref`, and `setup` value. The setup script must create a Kconfig at one of the paths checked by `scripts/build.sh` (`KernelSU/kernel/Kconfig` or `KernelSU-Next/kernel/Kconfig`).
+Add an entry to [`config/managers.json`](config/managers.json). The workflow currently exposes four manager checkboxes. When adding a manager, add its checkbox to `.github/workflows/build-advanced.yml` (as a `workflow_dispatch` input and as a `workflow_call` input) and map it in the Plan job's normalization step there. If it should appear in the simple menu, also add the checkbox to `.github/workflows/build.yml` and forward it in the `with:` block; `scripts/validate.py` fails if an input is not forwarded. Keep each `workflow_dispatch` workflow at or below GitHub's 25-input limit: `build-advanced.yml` declares 24 today, so there is room for exactly one more input. The resolver expects a `display`, `repo`, `ref`, and `setup` value. The setup script must create a Kconfig at one of the paths checked by `scripts/build.sh` (`KernelSU/kernel/Kconfig` or `KernelSU-Next/kernel/Kconfig`).
 
 Optional manager fields:
 
