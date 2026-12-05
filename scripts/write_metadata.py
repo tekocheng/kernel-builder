@@ -88,6 +88,7 @@ def main() -> None:
         "repository": env.get("MANAGER_REPO", ""),
         "requested_revision": env.get("MANAGER_REF", ""),
         "commit": read_text(release, "manager-commit.txt", "unknown"),
+        "version": read_text(release, "manager-version.txt", ""),
         "setup_script_sha256": read_text(release, "manager-setup.sha256", ""),
     }
     features = {
@@ -167,6 +168,7 @@ def main() -> None:
         f"kernel_commit: {source['commit']}",
         f"manager: {manager['display']} {manager['repository']}@{manager['requested_revision']}",
         f"manager_commit: {manager['commit']}",
+        f"manager_version: {manager['version'] or 'n/a'}",
         f"manager_setup_sha256: {manager['setup_script_sha256'] or 'n/a'}",
         f"susfs: {features['susfs']} {features['susfs_branch']} {features['susfs_requested_revision']} {features['susfs_version']}",
         f"susfs_commit: {features['susfs_commit'] or 'n/a'}",

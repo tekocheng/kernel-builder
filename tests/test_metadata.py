@@ -61,5 +61,35 @@ class MetadataTests(unittest.TestCase):
             self.assertIn("build_manifest: build-manifest.json", info)
 
 
+
+class ManagerVersionTests(unittest.TestCase):
+    def run_metadata(self, version: str | None) -> tuple[dict, str]:
+        with tempfile.TemporaryDirectory() as temp:
+            release = Path(temp)
+            (release / "sample.zip").write_bytes(b"kernel zip")
+            if version is not None:
+                (release / "manager-version.txt").write_text(version, encoding="utf-8")
+            env = {"DEVICE": "marble", "MANAGER": "kernelsu", "MANAGER_DISPLAY": "KernelSU", "TOOLCHAIN": "t", "LTO": "thin", "BUILD_SCOPE": "image-only"}
+            with patch.dict(os.environ, env), patch("sys.argv", ["write_metadata.py", "--release-dir", str(release), "--zip-name", "sample.zip"]):
+                metadata.main()
+            manifest = json.loads((release / "build-manifest.json").read_text(encoding="utf-8"))
+            return manifest["manager"], (release / "build-info.txt").read_text(encoding="utf-8")
+
+    def test_version_printed_by_the_build_is_recorded(self) -> None:
+        manager, info = self.run_metadata("33757\n")
+        self.assertEqual(manager["version"], "33757")
+        self.assertIn("manager_version: 33757\n", info)
+
+    def test_several_managers_keep_their_pairs(self) -> None:
+        _, info = self.run_metadata("kernelsu=32746,kernelsu-next=33757\n")
+        self.assertIn("manager_version: kernelsu=32746,kernelsu-next=33757\n", info)
+
+    def test_missing_or_empty_version_reads_n_a(self) -> None:
+        for content in (None, "\n"):
+            with self.subTest(content=content):
+                manager, info = self.run_metadata(content)
+                self.assertEqual(manager["version"], "")
+                self.assertIn("manager_version: n/a\n", info)
+
 if __name__ == "__main__":
     unittest.main()
