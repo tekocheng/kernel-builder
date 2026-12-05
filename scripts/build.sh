@@ -803,6 +803,33 @@ write_build_metadata() {
   python3 "${ROOT}/scripts/write_metadata.py" --release-dir "${RELEASE}" --zip-name "${zip_name}"
 }
 
+# Check a finished ZIP before it is hashed and published: it has to pass unzip's own test and hold what AnyKernel3
+# needs. For a menu ZIP ("menu") it also checks that every diff listed in bs_patches/managers.txt is inside.
+audit_zip() {
+  local zip_path="$1" kind="${2:-plain}" listing entry key sha_s
+  [[ -s "${zip_path}" ]] || die "ZIP is missing or empty: ${zip_path}"
+  unzip -tq "${zip_path}" > /dev/null || die "ZIP failed unzip -t: ${zip_path}"
+  listing="$(unzip -Z1 "${zip_path}")"
+  for entry in anykernel.sh META-INF/com/google/android/update-binary META-INF/com/google/android/updater-script \
+    tools/ak3-core.sh tools/busybox tools/magiskboot; do
+    grep -Fxq "${entry}" <<< "${listing}" || die "ZIP is missing ${entry}"
+  done
+  grep -Eq '^Image(\.gz(-dtb)?)?$' <<< "${listing}" || die "ZIP has no kernel image"
+  if [[ "${kind}" == "menu" ]]; then
+    for entry in bs_patches/managers.txt bs_patches/sha1.env tools/hpatchz tools/keycheck; do
+      grep -Fxq "${entry}" <<< "${listing}" || die "Menu ZIP is missing ${entry}"
+    done
+    while IFS=';' read -r key _ _ sha_s; do
+      [[ -n "${key}" ]] || continue
+      grep -Fxq "bs_patches/${key}.p" <<< "${listing}" || die "Menu ZIP is missing bs_patches/${key}.p"
+      if [[ -n "${sha_s}" && "${sha_s}" != "-" ]]; then
+        grep -Fxq "bs_patches/${key}-susfs.p" <<< "${listing}" || die "Menu ZIP is missing bs_patches/${key}-susfs.p"
+      fi
+    done < <(unzip -p "${zip_path}" bs_patches/managers.txt)
+  fi
+  log "ZIP audit passed: $(basename "${zip_path}")"
+}
+
 package_zip() {
   local ak="${ROOT}/ak3-work"
   rm -rf "${ak}"
@@ -856,6 +883,7 @@ PYAK
     cd "${ak}"
     zip -r9 "${RELEASE}/${name}" . -x '.git/*'
   )
+  audit_zip "${RELEASE}/${name}"
   ( cd "${RELEASE}" && sha256sum "${name}" > "${name}.sha256" )
   write_build_metadata "${name}"
   log "Packaged ${name}"
@@ -1067,6 +1095,7 @@ package_patch_zip() {
     cd "${ak}"
     zip -r9 "${RELEASE}/${name}" . -x '.git/*'
   )
+  audit_zip "${RELEASE}/${name}" menu
   ( cd "${RELEASE}" && sha256sum "${name}" > "${name}.sha256" )
   write_build_metadata "${name}"
   log "Packaged ${name}"
