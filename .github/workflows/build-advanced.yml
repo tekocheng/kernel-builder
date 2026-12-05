@@ -10,7 +10,7 @@ on:
         options:
           - marble
       kernel_source:
-        description: "Kernel source (a key in config/sources.json)"
+        description: "Kernel source. Pick custom to build your own repo, then fill custom_type and custom_source"
         type: choice
         default: aospa-shadedark
         options:
@@ -27,18 +27,18 @@ on:
         type: string
         default: ""
       custom_type:
-        description: "custom only: manifest = repo manifest (default.xml), git = one kernel repository"
+        description: "Only for custom. manifest = repo that lists other repos (has default.xml). git = one kernel repo"
         type: choice
         default: manifest
         options:
           - manifest
           - git
       custom_source:
-        description: "custom only: manifest or kernel repo as owner/repo[#branch] or an https/ssh/git URL[#branch] (empty = the beryl example manifest)"
+        description: "Only for custom. Repo to build: username/repo#branch (or a full https link). Branch is needed for manifest"
         type: string
         default: ""
       custom_path:
-        description: "custom only: manifest = kernel project path in it (empty = kernel_platform/xiaomi/sm8450), git = kernel subfolder (empty = repo root)"
+        description: "Only for custom. Folder of the kernel inside the repo. Leave empty unless the build cannot find the kernel"
         type: string
         default: ""
       build_kernelsu:
