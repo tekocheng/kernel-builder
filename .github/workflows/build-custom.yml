@@ -51,20 +51,14 @@ on:
         description: "Manager branch, tag or commit for every picked manager (empty = the preset's)"
         type: string
         default: ""
-      susfs:
+      enable_susfs:
         description: "Add SUSFS (simonpunk/susfs4ksu on GitLab; official KernelSU gets patched from it)"
-        type: choice
-        default: official
-        options:
-          - official
-          - "off"
-      nomount:
-        description: "Add NoMount (maxsteeel/nomount)"
-        type: choice
-        default: "off"
-        options:
-          - maxsteeel
-          - "off"
+        type: boolean
+        default: true
+      enable_nomount:
+        description: "Add NoMount"
+        type: boolean
+        default: false
       patch_refs:
         description: "Optional, pick other SUSFS/NoMount versions. Example: susfs=gki-android13-5.15#commit nomount=v1.2"
         type: string
@@ -144,8 +138,8 @@ jobs:
       build_sukisu_nova: ${{ inputs.build_sukisu_nova }}
       build_bakasu: ${{ inputs.build_bakasu }}
       manager_ref: ${{ inputs.manager_ref }}
-      susfs: ${{ inputs.susfs }}
-      nomount: ${{ inputs.nomount }}
+      enable_susfs: ${{ inputs.enable_susfs }}
+      enable_nomount: ${{ inputs.enable_nomount }}
       patch_refs: ${{ inputs.patch_refs }}
       toolchain: ${{ inputs.toolchain }}
       lto: ${{ inputs.lto }}

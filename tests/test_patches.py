@@ -72,8 +72,6 @@ class PatchesJsonTests(unittest.TestCase):
 
     def test_the_shipped_file_is_valid(self) -> None:
         validate.validate_patches(self.patches)
-        for kind in ("susfs", "nomount"):
-            self.assertIn(self.patches[kind]["default"], self.patches[kind]["variants"])
 
     def test_bad_files_are_refused(self) -> None:
         def broken(change) -> dict:
@@ -84,37 +82,22 @@ class PatchesJsonTests(unittest.TestCase):
         cases = {
             "missing nomount": lambda d: d.pop("nomount"),
             "extra entry": lambda d: d.update(other={}),
-            "default is not a variant": lambda d: d["susfs"].update(default="nope"),
-            "no variants": lambda d: d["nomount"].update(variants={}),
-            "variant named off": lambda d: d["susfs"]["variants"].update(off=d["susfs"]["variants"]["official"]),
-            "upper-case variant": lambda d: d["susfs"]["variants"].update(Fork=d["susfs"]["variants"]["official"]),
-            "http repo": lambda d: d["susfs"]["variants"]["official"].update(repo="http://example.org/x.git"),
-            "repo with space": lambda d: d["nomount"]["variants"]["maxsteeel"].update(repo="https://example.org/a b"),
-            "branch starts with dash": lambda d: d["susfs"]["variants"]["official"].update(branch="--upload-pack=x"),
-            "kernel_patch without {branch}": lambda d: d["susfs"]["variants"]["official"].update(kernel_patch="kernel_patches/50.patch"),
-            "path with ..": lambda d: d["susfs"]["variants"]["official"].update(manager_patch="../x.patch"),
-            "absolute path": lambda d: d["nomount"]["variants"]["maxsteeel"].update(setup="/etc/passwd"),
-            "copy without colon": lambda d: d["susfs"]["variants"]["official"].update(copy=["kernel_patches/fs"]),
-            "empty copy": lambda d: d["susfs"]["variants"]["official"].update(copy=[]),
-            "unknown field": lambda d: d["nomount"]["variants"]["maxsteeel"].update(extra="x"),
+            "http repo": lambda d: d["susfs"].update(repo="http://example.org/x.git"),
+            "repo with space": lambda d: d["nomount"].update(repo="https://example.org/a b"),
+            "branch starts with dash": lambda d: d["susfs"].update(branch="--upload-pack=x"),
+            "kernel_patch without {branch}": lambda d: d["susfs"].update(kernel_patch="kernel_patches/50.patch"),
+            "path with ..": lambda d: d["susfs"].update(manager_patch="../x.patch"),
+            "absolute path": lambda d: d["nomount"].update(setup="/etc/passwd"),
+            "copy without colon": lambda d: d["susfs"].update(copy=["kernel_patches/fs"]),
+            "empty copy": lambda d: d["susfs"].update(copy=[]),
+            "unknown field": lambda d: d["nomount"].update(extra="x"),
         }
         for name, change in cases.items():
             with self.subTest(name=name), self.assertRaises(validate.ValidationError):
                 validate.validate_patches(broken(change))
 
 
-class VariantAndRefTests(unittest.TestCase):
-    def test_susfs_and_nomount_accept_off_on_and_variant_names(self) -> None:
-        plan = load("kernel_plan_variants", "scripts/plan.py")
-        for value in ("off", "false", "", "OFF", "no"):
-            self.assertEqual(plan.patch_variant("susfs", value), "", value)
-        for value in ("true", "on", "official", "Official"):
-            self.assertEqual(plan.patch_variant("susfs", value), "official", value)
-        for value in ("true", "maxsteeel"):
-            self.assertEqual(plan.patch_variant("nomount", value), "maxsteeel", value)
-        with self.assertRaises(SystemExit):
-            plan.patch_variant("susfs", "somefork")
-
+class PatchRefsTests(unittest.TestCase):
     def test_patch_refs_are_parsed(self) -> None:
         plan = load("kernel_plan_refs", "scripts/plan.py")
         self.assertEqual(plan.parse_patch_refs(""), {"susfs_branch": "", "susfs_ref": "", "nomount_ref": ""})
@@ -129,26 +112,25 @@ class VariantAndRefTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(SystemExit):
                 plan.parse_patch_refs(text)
 
-    def test_the_plan_uses_the_variant_and_the_refs(self) -> None:
-        values = plan_env("--susfs", "official", "--nomount", "maxsteeel", "--patch-refs", "susfs=gki-android13-5.15#abc nomount=v1")
-        self.assertEqual(values["SUSFS_VARIANT"], "official")
-        self.assertEqual(values["NOMOUNT_VARIANT"], "maxsteeel")
+    def test_the_plan_uses_the_refs(self) -> None:
+        values = plan_env("--susfs", "true", "--nomount", "true", "--patch-refs", "susfs=gki-android13-5.15#abc nomount=v1")
         self.assertEqual(values["SUSFS_BRANCH"], "gki-android13-5.15")
         self.assertEqual(values["SUSFS_REF"], "abc")
         self.assertEqual(values["NOMOUNT_REF"], "v1")
         self.assertEqual(values["SUSFS_KERNEL_PATCH"], "kernel_patches/50_add_susfs_in_gki-android13-5.15.patch")
-        off = plan_env("--susfs", "off", "--nomount", "off")
-        self.assertEqual((off["ENABLE_SUSFS"], off["ENABLE_NOMOUNT"], off["SUSFS_VARIANT"], off["NOMOUNT_VARIANT"]), ("false", "false", "off", "off"))
+        off = plan_env("--susfs", "false", "--nomount", "false")
+        self.assertEqual((off["ENABLE_SUSFS"], off["ENABLE_NOMOUNT"]), ("false", "false"))
         self.assertEqual(off["NOMOUNT_REF"], "dev")  # a disabled patch still carries the default values
-
-    def test_old_true_false_values_still_work(self) -> None:
-        values = plan_env("--susfs", "true", "--nomount", "false")
-        self.assertEqual((values["ENABLE_SUSFS"], values["ENABLE_NOMOUNT"]), ("true", "false"))
 
     def test_patch_refs_beat_the_older_arguments(self) -> None:
         values = plan_env("--susfs-branch", "gki-android12-5.10", "--nomount-ref", "old", "--patch-refs", "susfs=gki-android14-6.1 nomount=new")
         self.assertEqual(values["SUSFS_BRANCH"], "gki-android14-6.1")
         self.assertEqual(values["NOMOUNT_REF"], "new")
+
+    def test_patch_refs_without_the_other_part_keep_the_defaults(self) -> None:
+        values = plan_env("--patch-refs", "nomount=v2")
+        self.assertEqual(values["SUSFS_BRANCH"], "gki-android12-5.10")
+        self.assertEqual(values["NOMOUNT_REF"], "v2")
 
 
 if __name__ == "__main__":
