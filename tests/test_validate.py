@@ -55,7 +55,7 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.assert_rejected("build.yml choice 'kernel_source'")
 
     def test_an_input_that_is_not_forwarded_is_rejected(self):
-        self.change_simple("      nomount: ${{ inputs.nomount }}\n", "")
+        self.change_simple("      enable_nomount: ${{ inputs.enable_nomount }}\n", "")
         self.assert_rejected("never forwarded")
 
     def test_forwarding_an_undeclared_input_is_rejected(self):

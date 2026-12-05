@@ -2,7 +2,7 @@
 """Resolve builder inputs into a shell env file, a fetch list, or an Actions matrix.
 
 Adding a kernel is a block in config/sources.json. The SUSFS and NoMount
-variants (repositories, refs and patch paths) are in config/patches.json. Adding a device is
+repositories, refs and patch paths are in config/patches.json. Adding a device is
 config/devices/<name>.env. This file does not need a workflow edit.
 
 kernel_source=custom is a template entry in config/sources.json whose location
@@ -88,41 +88,6 @@ def load_device(name: str) -> dict[str, str]:
 
 def truthy(value: str) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
-
-
-def patch_variant(kind: str, value: str) -> str:
-    """The variant of config/patches.json that an input selects; "" means off.
-
-    true/on picks the default variant, false/off/empty turns the patch off, and any other value
-    must be the key of a variant (the options of the susfs and nomount inputs).
-    """
-    spec = PATCHES[kind]
-    text = str(value).strip().lower()
-    if text in {"", "0", "false", "no", "n", "off"}:
-        return ""
-    if text in {"1", "true", "yes", "y", "on"}:
-        return spec["default"]
-    if text in spec["variants"]:
-        return text
-    die(f"Unknown {kind} option '{value}'. Use off or one of: {', '.join(spec['variants'])}")
-
-
-def parse_patch_refs(text: str) -> dict[str, str]:
-    """patch_refs: 'susfs=<branch>[#<ref>] nomount=<ref>'. Every part is optional; empty parts keep the defaults."""
-    found: dict[str, str] = {}
-    for token in require_single_line(text or "", "patch_refs").split():
-        key, sep, value = token.partition("=")
-        if not sep or key not in {"susfs", "nomount"}:
-            die(f"Bad patch_refs entry '{token}'. Use susfs=<branch>[#<ref>] and/or nomount=<ref>, separated by spaces")
-        if key in found:
-            die(f"patch_refs sets {key} twice")
-        found[key] = value
-    branch, _, susfs_ref = found.get("susfs", "").partition("#")
-    return {
-        "susfs_branch": custom_ref(branch, "the branch in patch_refs susfs="),
-        "susfs_ref": custom_ref(susfs_ref, "the ref after # in patch_refs susfs="),
-        "nomount_ref": custom_ref(found.get("nomount", ""), "patch_refs nomount="),
-    }
 
 
 def uname_suffix_enabled(entry: dict) -> bool:
@@ -306,11 +271,8 @@ def fragments_for(entry: dict, device: dict[str, str]) -> str:
 def write_plan(args: argparse.Namespace) -> None:
     device = load_device(args.device)
     entry = source_entry(args.kernel_source, args)
-    susfs_variant = patch_variant("susfs", args.susfs)
-    nomount_variant = patch_variant("nomount", args.nomount)
-    susfs = bool(susfs_variant)
-    nomount = bool(nomount_variant)
-    refs = parse_patch_refs(getattr(args, "patch_refs", ""))
+    susfs = truthy(args.susfs)
+    nomount = truthy(args.nomount)
     managers, picked_all = parse_managers(args.manager)
     if picked_all:
         die("manager=all is expanded by the matrix job. Pass one manager, or a list with build_scope=image-menu.")
@@ -339,13 +301,8 @@ def write_plan(args: argparse.Namespace) -> None:
         kernel_ref = args.source_ref.strip()
     kernel_ref = require_single_line(kernel_ref, "kernel_ref")
     kernel_name = require_single_line(args.kernel_name.strip() or device.get("KERNEL_NAME", ""), "kernel_name")
-    # A disabled patch still gets the default variant's values, so plan.env always has them.
-    SUSFS = PATCHES["susfs"]["variants"][susfs_variant or PATCHES["susfs"]["default"]]
-    NOMOUNT = PATCHES["nomount"]["variants"][nomount_variant or PATCHES["nomount"]["default"]]
-    # patch_refs beats the older susfs_branch/susfs_ref/nomount_ref arguments, then the device file, then patches.json.
-    susfs_branch = refs["susfs_branch"] or args.susfs_branch.strip() or device.get("SUSFS_BRANCH", SUSFS["branch"])
-    susfs_ref = refs["susfs_ref"] or args.susfs_ref.strip()
-    nomount_ref = refs["nomount_ref"] or args.nomount_ref.strip() or device.get("NOMOUNT_REF", NOMOUNT["ref"])
+    SUSFS, NOMOUNT = PATCHES["susfs"], PATCHES["nomount"]
+    susfs_branch = args.susfs_branch.strip() or device.get("SUSFS_BRANCH", SUSFS["branch"])
 
     values = {
         "DEVICE": args.device,
@@ -382,18 +339,16 @@ def write_plan(args: argparse.Namespace) -> None:
         "BUILD_SCOPE": args.build_scope,
         "MODULES_SRC": entry.get("modules_src", ""),
         "MODULES_LIST": entry.get("modules_list", ""),
-        "SUSFS_VARIANT": susfs_variant or "off",
         "SUSFS_REPO": device.get("SUSFS_REPO", SUSFS["repo"]),
         "SUSFS_BRANCH": susfs_branch,
-        "SUSFS_REF": require_single_line(susfs_ref, "susfs_ref"),
+        "SUSFS_REF": require_single_line(args.susfs_ref.strip(), "susfs_ref"),
         "SUSFS_MANAGER_PATCH": SUSFS["manager_patch"],
         "SUSFS_KERNEL_PATCH": SUSFS["kernel_patch"].replace("{branch}", susfs_branch.removeprefix("gki-")),
         "SUSFS_COPY": " ".join(SUSFS["copy"]),
         "SUSFS_VERSION_HEADER": SUSFS["version_header"],
         "ENABLE_NOMOUNT": "true" if nomount else "false",
-        "NOMOUNT_VARIANT": nomount_variant or "off",
         "NOMOUNT_REPO": device.get("NOMOUNT_REPO", NOMOUNT["repo"]),
-        "NOMOUNT_REF": require_single_line(nomount_ref, "nomount_ref"),
+        "NOMOUNT_REF": require_single_line(args.nomount_ref.strip() or device.get("NOMOUNT_REF", NOMOUNT["ref"]), "nomount_ref"),
         "NOMOUNT_SETUP": NOMOUNT["setup"],
         "NOMOUNT_LINK": NOMOUNT["link"],
         "ANYKERNEL_REPO": device.get("ANYKERNEL_REPO", "https://github.com/osm0sis/AnyKernel3.git"),
@@ -649,7 +604,7 @@ def emit_matrix(args: argparse.Namespace) -> None:
 
 
 def write_manager_env(args: argparse.Namespace) -> None:
-    values = resolve_manager(args.manager, bool(patch_variant("susfs", args.susfs)), args.manager_ref)
+    values = resolve_manager(args.manager, truthy(args.susfs), args.manager_ref)
     for key, value in values.items():
         require_single_line(str(value), key)
     out = Path(args.out)
@@ -676,7 +631,6 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--susfs-branch", default="")
     plan.add_argument("--nomount", default="false")
     plan.add_argument("--nomount-ref", default="")
-    plan.add_argument("--patch-refs", default="")
     plan.add_argument("--toolchain", default="auto")
     plan.add_argument("--lto", default="thin")
     plan.add_argument("--build-scope", default="image-only")

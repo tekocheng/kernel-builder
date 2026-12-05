@@ -45,22 +45,24 @@ on:
         description: "Manager branch, tag or commit for every picked manager (empty = the preset's)"
         type: string
         default: ""
-      susfs:
+      enable_susfs:
         description: "Add SUSFS (simonpunk/susfs4ksu on GitLab; official KernelSU gets patched from it)"
-        type: choice
-        default: official
-        options:
-          - official
-          - "off"
-      nomount:
-        description: "Add NoMount (maxsteeel/nomount)"
-        type: choice
-        default: "off"
-        options:
-          - maxsteeel
-          - "off"
-      patch_refs:
-        description: "Optional, pick other SUSFS/NoMount versions. Example: susfs=gki-android13-5.15#commit nomount=v1.2"
+        type: boolean
+        default: true
+      susfs_branch:
+        description: "SUSFS branch (empty = gki-android12-5.10)"
+        type: string
+        default: ""
+      susfs_ref:
+        description: "SUSFS commit or tag (empty = latest on the branch)"
+        type: string
+        default: ""
+      enable_nomount:
+        description: "Add NoMount"
+        type: boolean
+        default: false
+      nomount_ref:
+        description: "NoMount branch, tag or commit (empty = dev)"
         type: string
         default: ""
       toolchain:
@@ -167,22 +169,30 @@ on:
         required: false
         type: string
         default: ""
-      susfs:
+      enable_susfs:
         required: false
-        type: string
-        default: "official"
-      nomount:
+        type: boolean
+        default: true
+      enable_nomount:
         required: false
-        type: string
-        default: "off"
-      patch_refs:
-        required: false
-        type: string
-        default: ""
+        type: boolean
+        default: false
       toolchain:
         required: false
         type: string
         default: "auto"
+      susfs_branch:
+        required: false
+        type: string
+        default: ""
+      susfs_ref:
+        required: false
+        type: string
+        default: ""
+      nomount_ref:
+        required: false
+        type: string
+        default: ""
       lto:
         required: false
         type: string
@@ -320,9 +330,11 @@ jobs:
           CUSTOM_PATH: ${{ inputs.custom_path }}
           MANAGER: ${{ matrix.manager }}
           MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_MODE: ${{ inputs.susfs }}
-          NOMOUNT_MODE: ${{ inputs.nomount }}
-          PATCH_REFS: ${{ inputs.patch_refs }}
+          ENABLE_SUSFS: ${{ inputs.enable_susfs }}
+          SUSFS_REF: ${{ inputs.susfs_ref }}
+          SUSFS_BRANCH: ${{ inputs.susfs_branch }}
+          ENABLE_NOMOUNT: ${{ inputs.enable_nomount }}
+          NOMOUNT_REF: ${{ inputs.nomount_ref }}
           TOOLCHAIN: ${{ inputs.toolchain }}
           LTO: ${{ inputs.lto }}
           BUILD_SCOPE: ${{ inputs.build_scope }}

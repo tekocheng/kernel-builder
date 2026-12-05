@@ -51,22 +51,24 @@ on:
         description: "Manager branch, tag or commit for every picked manager (empty = the preset's)"
         type: string
         default: ""
-      susfs:
+      enable_susfs:
         description: "Add SUSFS (simonpunk/susfs4ksu on GitLab; official KernelSU gets patched from it)"
-        type: choice
-        default: official
-        options:
-          - official
-          - "off"
-      nomount:
-        description: "Add NoMount (maxsteeel/nomount)"
-        type: choice
-        default: "off"
-        options:
-          - maxsteeel
-          - "off"
-      patch_refs:
-        description: "Optional, pick other SUSFS/NoMount versions. Example: susfs=gki-android13-5.15#commit nomount=v1.2"
+        type: boolean
+        default: true
+      susfs_branch:
+        description: "SUSFS branch (empty = gki-android12-5.10)"
+        type: string
+        default: ""
+      susfs_ref:
+        description: "SUSFS commit or tag (empty = latest on the branch)"
+        type: string
+        default: ""
+      enable_nomount:
+        description: "Add NoMount"
+        type: boolean
+        default: false
+      nomount_ref:
+        description: "NoMount branch, tag or commit (empty = dev)"
         type: string
         default: ""
       toolchain:
@@ -144,9 +146,11 @@ jobs:
       build_sukisu_nova: ${{ inputs.build_sukisu_nova }}
       build_bakasu: ${{ inputs.build_bakasu }}
       manager_ref: ${{ inputs.manager_ref }}
-      susfs: ${{ inputs.susfs }}
-      nomount: ${{ inputs.nomount }}
-      patch_refs: ${{ inputs.patch_refs }}
+      enable_susfs: ${{ inputs.enable_susfs }}
+      susfs_branch: ${{ inputs.susfs_branch }}
+      susfs_ref: ${{ inputs.susfs_ref }}
+      enable_nomount: ${{ inputs.enable_nomount }}
+      nomount_ref: ${{ inputs.nomount_ref }}
       toolchain: ${{ inputs.toolchain }}
       lto: ${{ inputs.lto }}
       ccache: ${{ inputs.ccache }}
