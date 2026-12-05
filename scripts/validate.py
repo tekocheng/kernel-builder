@@ -171,7 +171,16 @@ def validate() -> list[str]:
         actual = sorted(workflow_choice_options(advanced_workflow, input_name))
         require(actual == expected, f"Workflow choice '{input_name}' mismatch. Expected {expected}, found {actual}")
 
-    simple_choices = expected_choices
+    # kernel_source=custom needs the custom_* inputs, which only Build Kernel Advanced has.
+    simple_choices = {**expected_choices, "kernel_source": sorted(key for key in sources if key != "custom")}
+    require(
+        sorted(workflow_choice_options(advanced_workflow, "custom_type")) == ["git", "manifest"],
+        "build-advanced.yml custom_type must offer exactly manifest and git",
+    )
+    dispatch_names = section_inputs(advanced_workflow, "workflow_dispatch", "build-advanced.yml")
+    call_names = section_inputs(advanced_workflow, "workflow_call", "build-advanced.yml")
+    for name in ("custom_type", "custom_source", "custom_path"):
+        require(name in dispatch_names and name in call_names, f"build-advanced.yml must declare {name} for workflow_dispatch and workflow_call")
     for input_name in ("device", "kernel_source", "toolchain", "lto", "build_scope"):
         actual = sorted(workflow_choice_options(workflow, input_name))
         require(

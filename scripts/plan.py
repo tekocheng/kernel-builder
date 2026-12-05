@@ -3,6 +3,10 @@
 
 Adding a kernel is a block in config/sources.json. Adding a device is
 config/devices/<name>.env. This file does not need a workflow edit.
+
+kernel_source=custom is a template entry in config/sources.json whose location
+(a repo manifest or a plain kernel Git repository) is replaced at run time by the
+custom_* inputs of Build Kernel Advanced.
 """
 
 from __future__ import annotations
@@ -116,9 +120,77 @@ def builtin_nomount(entry: dict) -> bool:
     return entry.get("builtin_nomount", False) is True
 
 
+CUSTOM_SOURCE_KEY = "custom"
+CUSTOM_REPO_SHORT = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+CUSTOM_REPO_SCP = re.compile(r"git@[A-Za-z0-9.-]+:[A-Za-z0-9_./-]+")
+CUSTOM_REF = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./+-]*")
+
+
+def custom_repo(value: str, label: str) -> str:
+    """A GitHub owner/repo, or an HTTPS, SSH or git:// URL. Credentials in the URL and git transport helpers are refused."""
+    value = require_single_line(value.strip(), label)
+    if not value:
+        return ""
+    if value.startswith("-") or any(char.isspace() for char in value):
+        die(f"{label} must be a repository URL or owner/repo without spaces")
+    if CUSTOM_REPO_SHORT.fullmatch(value) or CUSTOM_REPO_SCP.fullmatch(value):
+        return value
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme not in {"https", "ssh", "git"} or not parsed.hostname:
+        die(f"Unsupported {label} '{value}'; use owner/repo or an HTTPS, SSH or git:// URL")
+    if parsed.password is not None or (parsed.username and parsed.scheme != "ssh") or parsed.query or parsed.fragment:
+        die(f"{label} must not contain credentials, a query string or a fragment; private repositories are not supported")
+    return value
+
+
+def custom_ref(value: str, label: str) -> str:
+    value = require_single_line(value.strip(), label)
+    if value and (not CUSTOM_REF.fullmatch(value) or ".." in value):
+        die(f"{label} must be a branch, tag or commit made of letters, digits and . _ / + -")
+    return value
+
+
+def custom_entry(entry: dict, args: argparse.Namespace) -> dict:
+    """Fill the custom template from the custom_* inputs. Empty inputs keep the template's values."""
+    kind = (getattr(args, "custom_type", "") or "manifest").strip().lower()
+    # owner/repo#branch (or a URL#branch): the part after the first '#' is the branch, tag or commit.
+    source, _, ref = (getattr(args, "custom_source", "") or "").strip().partition("#")
+    source = custom_repo(source, "custom_source")
+    ref = custom_ref(ref, "the #ref part of custom_source")
+    path = (getattr(args, "custom_path", "") or "").strip()
+    entry = dict(entry)
+    if kind == "manifest":
+        if source:
+            entry["manifest_repo"] = source
+            # A different manifest has no reason to share the template's branch.
+            entry["manifest_ref"] = ref
+        elif ref:
+            entry["manifest_ref"] = ref
+        if not entry.get("manifest_ref"):
+            die("custom_source needs a #branch (for example owner/repo#branch) with custom_type=manifest")
+        if path:
+            entry["kernel_path"] = safe_relative_path(path, "custom_path")
+        entry["rom"] = f"Custom manifest {entry['manifest_repo']} @ {entry['manifest_ref']}"
+    elif kind == "git":
+        if not source:
+            die("custom_type=git needs custom_source (the kernel repository)")
+        for field in ("manifest_repo", "manifest_ref", "manifest_file", "manifest_skip", "modules_src", "modules_list"):
+            entry.pop(field, None)
+        entry["fetch"] = "git"
+        entry["repo"] = source
+        entry["ref"] = ref or "HEAD"
+        entry["kernel_path"] = safe_relative_path(path, "custom_path", allow_dot=True) if path else "."
+        entry["rom"] = f"Custom Git {source} @ {entry['ref']}"
+    else:
+        die(f"custom_type must be manifest or git, not '{kind}'")
+    return entry
+
+
 def source_entry(key: str, args: argparse.Namespace) -> dict:
     if key not in SOURCES:
         die(f"Unknown kernel source '{key}'. Known: {', '.join(SOURCES)}")
+    if key == CUSTOM_SOURCE_KEY:
+        return custom_entry(SOURCES[key], args)
     return SOURCES[key]
 
 
@@ -539,6 +611,9 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--kernel-name", default="")
     plan.add_argument("--kernel-source", default="aosp")
     plan.add_argument("--source-ref", default="")
+    plan.add_argument("--custom-type", default="manifest")
+    plan.add_argument("--custom-source", default="")
+    plan.add_argument("--custom-path", default="")
     plan.add_argument("--manager", default="kernelsu")
     plan.add_argument("--manager-ref", default="")
     plan.add_argument("--susfs", default="true")
@@ -567,6 +642,9 @@ def build_parser() -> argparse.ArgumentParser:
     matrix.add_argument("--device", default="marble")
     matrix.add_argument("--kernel-source", default="aosp")
     matrix.add_argument("--source-ref", default="")
+    matrix.add_argument("--custom-type", default="manifest")
+    matrix.add_argument("--custom-source", default="")
+    matrix.add_argument("--custom-path", default="")
     matrix.add_argument("--manager", default="kernelsu")
     matrix.add_argument("--manager-ref", default="")
     matrix.add_argument("--toolchain", default="auto")

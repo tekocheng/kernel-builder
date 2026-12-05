@@ -21,8 +21,24 @@ on:
           - lunaris
           - melt
           - bouquet
+          - custom
       source_ref:
         description: "Kernel branch, tag or commit (empty = the preset's)"
+        type: string
+        default: ""
+      custom_type:
+        description: "custom only: manifest = repo manifest (default.xml), git = one kernel repository"
+        type: choice
+        default: manifest
+        options:
+          - manifest
+          - git
+      custom_source:
+        description: "custom only: manifest or kernel repo as owner/repo[#branch] or an https/ssh/git URL[#branch] (empty = the beryl example manifest)"
+        type: string
+        default: ""
+      custom_path:
+        description: "custom only: manifest = kernel project path in it (empty = kernel_platform/xiaomi/sm8450), git = kernel subfolder (empty = repo root)"
         type: string
         default: ""
       build_kernelsu:
@@ -134,6 +150,18 @@ on:
         type: string
         default: "aospa-shadedark"
       source_ref:
+        required: false
+        type: string
+        default: ""
+      custom_type:
+        required: false
+        type: string
+        default: "manifest"
+      custom_source:
+        required: false
+        type: string
+        default: ""
+      custom_path:
         required: false
         type: string
         default: ""
@@ -267,6 +295,9 @@ jobs:
           DEVICE: ${{ inputs.device }}
           KERNEL_SOURCE: ${{ inputs.kernel_source }}
           SOURCE_REF: ${{ inputs.source_ref }}
+          CUSTOM_TYPE: ${{ inputs.custom_type }}
+          CUSTOM_SOURCE: ${{ inputs.custom_source }}
+          CUSTOM_PATH: ${{ inputs.custom_path }}
           MANAGER_REF: ${{ inputs.manager_ref }}
           TOOLCHAIN: ${{ inputs.toolchain }}
           BUILD_SCOPE: ${{ inputs.build_scope }}
@@ -310,6 +341,9 @@ jobs:
           KERNEL_NAME: ${{ inputs.kernel_name }}
           KERNEL_SOURCE: ${{ matrix.source }}
           SOURCE_REF: ${{ inputs.source_ref }}
+          CUSTOM_TYPE: ${{ inputs.custom_type }}
+          CUSTOM_SOURCE: ${{ inputs.custom_source }}
+          CUSTOM_PATH: ${{ inputs.custom_path }}
           MANAGER: ${{ matrix.manager }}
           MANAGER_REF: ${{ inputs.manager_ref }}
           ENABLE_SUSFS: ${{ inputs.enable_susfs }}

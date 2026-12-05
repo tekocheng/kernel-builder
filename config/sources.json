@@ -18,6 +18,25 @@
     "modules_list": "config/techpack-sm8450.txt",
     "notes": "Reads the manifest and clones its GitHub projects. AOSP clang and host gcc prebuilts are skipped; the selected toolchain is used instead."
   },
+  "custom": {
+    "display": "Custom",
+    "rom": "Custom manifest or Git source",
+    "fetch": "manifest",
+    "manifest_repo": "aospa-shadedark/kernel_manifest",
+    "manifest_ref": "beryl-xiaomi-sm8450",
+    "manifest_file": "default.xml",
+    "kernel_path": "kernel_platform/xiaomi/sm8450",
+    "manifest_skip": [
+      "prebuilts/clang",
+      "prebuilts-master",
+      "gcc/linux-x86"
+    ],
+    "defconfig_mode": "auto",
+    "toolchain": "android-r596125",
+    "modules_src": "../sm8450-modules/qcom/opensource",
+    "modules_list": "config/techpack-sm8450.txt",
+    "notes": "Template for kernel_source=custom. The custom_* inputs of Build Kernel Advanced replace the manifest/Git location; with them empty this entry builds the aospa-shadedark beryl manifest."
+  },
   "lineage": {
     "display": "LineageOS",
     "rom": "LineageOS official",
