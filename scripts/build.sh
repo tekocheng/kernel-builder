@@ -27,6 +27,10 @@ CUSTOM_PATH="${CUSTOM_PATH:-}"
 MANAGER="${MANAGER:-kernelsu}"
 MANAGER_REF="${MANAGER_REF:-}"
 MANAGER_REF_INPUT="${MANAGER_REF}"
+# susfs / nomount: off, or a variant of config/patches.json. ENABLE_SUSFS and ENABLE_NOMOUNT (true/false) still work for local runs.
+SUSFS_MODE="${SUSFS_MODE:-${ENABLE_SUSFS:-true}}"
+NOMOUNT_MODE="${NOMOUNT_MODE:-${ENABLE_NOMOUNT:-${NOMOUNT:-false}}}"
+PATCH_REFS="${PATCH_REFS:-}"
 ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 SUSFS_REF="${SUSFS_REF:-}"
 SUSFS_BRANCH="${SUSFS_BRANCH:-}"
@@ -83,10 +87,11 @@ python3 "${ROOT}/scripts/plan.py" write-plan \
   --custom-path "${CUSTOM_PATH}" \
   --manager "${MANAGER}" \
   --manager-ref "${MANAGER_REF}" \
-  --susfs "${ENABLE_SUSFS}" \
+  --susfs "${SUSFS_MODE}" \
   --susfs-ref "${SUSFS_REF}" \
   --susfs-branch "${SUSFS_BRANCH}" \
-  --nomount "${ENABLE_NOMOUNT}" \
+  --nomount "${NOMOUNT_MODE}" \
+  --patch-refs "${PATCH_REFS}" \
   --nomount-ref "${NOMOUNT_REF}" \
   --toolchain "${TOOLCHAIN}" \
   --lto "${LTO}" \

@@ -1,23 +1,35 @@
 {
   "susfs": {
-    "display": "SUSFS",
-    "repo": "https://gitlab.com/simonpunk/susfs4ksu.git",
-    "branch": "gki-android12-5.10",
-    "manager_patch": "kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch",
-    "kernel_patch": "kernel_patches/50_add_susfs_in_gki-{branch}.patch",
-    "copy": [
-      "kernel_patches/fs:fs",
-      "kernel_patches/include/linux:include/linux"
-    ],
-    "version_header": "kernel_patches/include/linux/susfs.h",
-    "notes": "repo and branch are defaults: SUSFS_REPO and SUSFS_BRANCH in config/devices/<name>.env override them, and so does the susfs_branch input. In kernel_patch, {branch} is the branch name without a leading 'gki-'. copy lists source:destination folders, from the SUSFS checkout into the kernel tree."
+    "default": "official",
+    "variants": {
+      "official": {
+        "display": "SUSFS",
+        "repo": "https://gitlab.com/simonpunk/susfs4ksu.git",
+        "branch": "gki-android12-5.10",
+        "manager_patch": "kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch",
+        "kernel_patch": "kernel_patches/50_add_susfs_in_gki-{branch}.patch",
+        "copy": [
+          "kernel_patches/fs:fs",
+          "kernel_patches/include/linux:include/linux"
+        ],
+        "version_header": "kernel_patches/include/linux/susfs.h",
+        "notes": "repo and branch are defaults: SUSFS_REPO and SUSFS_BRANCH in config/devices/<name>.env override them, and so does 'susfs=<branch>' in the patch_refs input. In kernel_patch, {branch} is the branch name without a leading 'gki-'. copy lists source:destination folders, from the SUSFS checkout into the kernel tree."
+      }
+    },
+    "notes": "Each key under variants is an option of the susfs input (the workflow dropdowns list them, plus off). Add a variant here and add its key to the susfs options in the workflows; scripts/validate.py checks that they match."
   },
   "nomount": {
-    "display": "NoMount",
-    "repo": "https://github.com/maxsteeel/nomount",
-    "ref": "dev",
-    "setup": "kernel/setup.sh",
-    "link": "fs/nomount",
-    "notes": "repo and ref are defaults: NOMOUNT_REPO and NOMOUNT_REF in config/devices/<name>.env override them, and so does the nomount_ref input. setup is the script in the NoMount repository that is run inside the kernel tree; link is the kernel folder it must create."
+    "default": "maxsteeel",
+    "variants": {
+      "maxsteeel": {
+        "display": "NoMount",
+        "repo": "https://github.com/maxsteeel/nomount",
+        "ref": "dev",
+        "setup": "kernel/setup.sh",
+        "link": "fs/nomount",
+        "notes": "repo and ref are defaults: NOMOUNT_REPO and NOMOUNT_REF in config/devices/<name>.env override them, and so does 'nomount=<ref>' in the patch_refs input. setup is the script in the NoMount repository that is run inside the kernel tree; link is the kernel folder it must create."
+      }
+    },
+    "notes": "Each key under variants is an option of the nomount input (the workflow dropdowns list them, plus off). Add a variant here and add its key to the nomount options in the workflows; scripts/validate.py checks that they match."
   }
 }
