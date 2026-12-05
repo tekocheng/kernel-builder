@@ -1,0 +1,162 @@
+name: Build Kernel Custom
+
+# Builds a kernel from a repo manifest or a kernel Git repository that you type in.
+# It runs the same build as Build Kernel Advanced with kernel_source=custom.
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: "Device (add config/devices/<name>.env first, then list it here)"
+        type: choice
+        default: marble
+        options:
+          - marble
+      custom_type:
+        description: "What is the link? manifest = repo that lists other repos (has default.xml). git = one kernel repo"
+        type: choice
+        default: manifest
+        options:
+          - manifest
+          - git
+      custom_source:
+        description: "Repo to build: username/repo#branch (or a full https link). Branch is needed for manifest"
+        type: string
+        default: ""
+      custom_path:
+        description: "Folder of the kernel inside the repo. Leave empty unless the build cannot find the kernel"
+        type: string
+        default: ""
+      source_ref:
+        description: "Optional: use another kernel branch, tag or commit than the one in custom_source"
+        type: string
+        default: ""
+      build_kernelsu:
+        description: "Build official KernelSU (tiann)"
+        type: boolean
+        default: true
+      build_kernelsu_next:
+        description: "Build KernelSU-Next"
+        type: boolean
+        default: false
+      build_sukisu_nova:
+        description: "Build SukiSU Nova"
+        type: boolean
+        default: false
+      build_bakasu:
+        description: "Build BakaSU"
+        type: boolean
+        default: false
+      manager_ref:
+        description: "Manager branch, tag or commit for every picked manager (empty = the preset's)"
+        type: string
+        default: ""
+      enable_susfs:
+        description: "Add SUSFS (simonpunk/susfs4ksu on GitLab; official KernelSU gets patched from it)"
+        type: boolean
+        default: true
+      susfs_branch:
+        description: "SUSFS branch (empty = gki-android12-5.10)"
+        type: string
+        default: ""
+      susfs_ref:
+        description: "SUSFS commit or tag (empty = latest on the branch)"
+        type: string
+        default: ""
+      enable_nomount:
+        description: "Add NoMount"
+        type: boolean
+        default: false
+      nomount_ref:
+        description: "NoMount branch, tag or commit (empty = dev)"
+        type: string
+        default: ""
+      toolchain:
+        description: "Compiler (auto = whatever the source uses)"
+        type: choice
+        default: auto
+        options:
+          - auto
+          - android-r596125
+          - llvm-23.1.6
+          - llvm-slim-23.1.6
+          - alchemist-llvm-23
+      lto:
+        description: "LTO (thin is safe, full needs ~30 GB RAM+swap and is slow on hosted runners)"
+        type: choice
+        default: thin
+        options:
+          - thin
+          - none
+          - full
+      ccache:
+        description: "Reuse the compiler cache between runs"
+        type: boolean
+        default: true
+      kernel_name:
+        description: "Kernel name in uname (CONFIG_LOCALVERSION). Empty = the source's own name"
+        type: string
+        default: ""
+      uname_hash:
+        description: "Add -g<kernel commit> to uname"
+        type: boolean
+        default: true
+      uname_run_id:
+        description: "Run id part of uname: auto = -ab<run id>, off = none, or your own text like r35"
+        type: string
+        default: "auto"
+      uname_style:
+        description: "AOSPA only: aospa = official AOSPA uname. Other sources ignore it"
+        type: choice
+        options:
+          - default
+          - aospa
+        default: default
+      build_scope:
+        description: "image-menu = one ZIP with stock + picked variants and a volume-key menu"
+        type: choice
+        default: image-menu
+        options:
+          - image-only
+          - full
+          - image-menu
+      draft_release:
+        description: "Make a draft GitHub release with the zips"
+        type: boolean
+        default: false
+
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (custom source)
+    uses: ./.github/workflows/build-advanced.yml
+    secrets: inherit
+    with:
+      device: ${{ inputs.device }}
+      kernel_source: custom
+      custom_type: ${{ inputs.custom_type }}
+      custom_source: ${{ inputs.custom_source }}
+      custom_path: ${{ inputs.custom_path }}
+      source_ref: ${{ inputs.source_ref }}
+      build_kernelsu: ${{ inputs.build_kernelsu }}
+      build_kernelsu_next: ${{ inputs.build_kernelsu_next }}
+      build_sukisu_nova: ${{ inputs.build_sukisu_nova }}
+      build_bakasu: ${{ inputs.build_bakasu }}
+      manager_ref: ${{ inputs.manager_ref }}
+      enable_susfs: ${{ inputs.enable_susfs }}
+      susfs_branch: ${{ inputs.susfs_branch }}
+      susfs_ref: ${{ inputs.susfs_ref }}
+      enable_nomount: ${{ inputs.enable_nomount }}
+      nomount_ref: ${{ inputs.nomount_ref }}
+      toolchain: ${{ inputs.toolchain }}
+      lto: ${{ inputs.lto }}
+      ccache: ${{ inputs.ccache }}
+      kernel_name: ${{ inputs.kernel_name }}
+      uname_hash: ${{ inputs.uname_hash }}
+      uname_run_id: ${{ inputs.uname_run_id }}
+      uname_style: ${{ inputs.uname_style }}
+      build_scope: ${{ inputs.build_scope }}
+      draft_release: ${{ inputs.draft_release }}

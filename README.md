@@ -35,7 +35,7 @@ Runner disk cleanup and swap setup are implemented in the reusable composite act
 
 ### Advanced workflow
 
-Use `Build Kernel Advanced` for the other managers and for source and manager refs. The advanced workflow retains the full set of controls while sharing the same build implementation as the simple workflow.
+Use `Build Kernel Advanced` for the other managers and for source and manager refs. The advanced workflow retains the full set of controls while sharing the same build implementation as the simple workflow. Use `Build Kernel Custom` to build your own manifest or kernel repository link.
 
 ### Recommended first build
 
@@ -49,11 +49,8 @@ The values below match the inputs declared in `.github/workflows/build-advanced.
 |---|---|---|
 | `device` | `marble` (default) | Device config file: `config/devices/marble.env`. Add a workflow dropdown option when adding another device. |
 | `kernel_name` | Text / empty | Overrides `CONFIG_LOCALVERSION`. Empty keeps the source's own `CONFIG_LOCALVERSION`. The `uname_hash` and `uname_run_id` inputs independently control the `-g<hash12>` and `-ab<run id>` suffixes; disabled suffixes are omitted and `-dirty` is suppressed. A leading `-` is added automatically when needed. |
-| `kernel_source` | `aospa-shadedark` (default), `infinityx`, `lineage`, `shinkai`, `lunaris`, `melt`, `bouquet`, `custom` | Selects a key in `config/sources.json`. `custom` builds a manifest or Git repository you type in, see [Custom source](#custom-source). |
-| `source_ref` | Text / empty | Overrides a source revision. For a Git source it overrides the kernel repository ref. For a predefined manifest source it overrides only the kernel project revision, not the manifest revision or every project in the manifest. `custom` is described under [Custom source](#custom-source). |
-| `custom_type` | `manifest` (default), `git` | `custom` only. `manifest` reads a repo manifest (`default.xml`) and clones every project in it. `git` clones one kernel repository. |
-| `custom_source` | Text / empty | `custom` only. The manifest or kernel repository as `owner/repo[#branch]` (GitHub) or an `https://`, `ssh://`, `git://` or `git@host:path` URL, with an optional `#branch`, tag or commit. Empty builds the example manifest `aospa-shadedark/kernel_manifest#beryl-xiaomi-sm8450`. |
-| `custom_path` | Text / empty | `custom` only. With `manifest`: path of the kernel project inside the manifest (empty = `kernel_platform/xiaomi/sm8450`). With `git`: kernel subfolder (empty = repository root). |
+| `kernel_source` | `aospa-shadedark` (default), `infinityx`, `lineage`, `shinkai`, `lunaris`, `melt`, `bouquet` | Selects a key in `config/sources.json`. To build your own manifest or Git repository, use `Build Kernel Custom` ([Custom source](#custom-source)). |
+| `source_ref` | Text / empty | Overrides a source revision. For a Git source it overrides the kernel repository ref. For a predefined manifest source it overrides only the kernel project revision, not the manifest revision or every project in the manifest. |
 | `build_kernelsu` | `true` (default) / `false` | Build official KernelSU (tiann). |
 | `build_kernelsu_next` | `false` (default) / `true` | Build KernelSU-Next, from the `pershoot/KernelSU-Next` `dev-susfs` fork. |
 | `build_sukisu_nova` | `false` (default) / `true` | Build SukiSU Nova. |
@@ -107,22 +104,29 @@ The predefined sources are declared in [`config/sources.json`](config/sources.js
 
 ### Custom source
 
-`kernel_source=custom` in `Build Kernel Advanced` builds a kernel that is not in `config/sources.json`. Fill the three `custom_*` inputs; everything else (device, managers, SUSFS, NoMount, toolchain, LTO, build scope, uname) works as for the other sources. The simple `Build Kernel` menu does not offer `custom`.
+`Build Kernel Custom` builds a kernel that is not in `config/sources.json`: a repo manifest or one kernel Git repository that you type into the run form. It is a separate workflow so that `Build Kernel Advanced` keeps its form; it calls `build-advanced.yml` with `kernel_source=custom`, so the build is the same. It has the same inputs as `Build Kernel Advanced` (managers, SUSFS, NoMount, toolchain, LTO, build scope, uname, draft release), except that `kernel_source` is replaced by these three:
+
+| Input | Values | Description |
+|---|---|---|
+| `custom_type` | `manifest` (default), `git` | `manifest` = a repo that lists other repos (it has a `default.xml`). `git` = one kernel repository. |
+| `custom_source` | Text | The repository as `username/repo#branch` (GitHub), or an `https://`, `ssh://`, `git://` or `git@host:path` URL followed by `#branch`. The `#branch` can also be a tag or a commit. It is needed for `manifest`; for `git` an empty branch means the default branch. Left empty, the template entry `custom` in `config/sources.json` is built (the `aospa-shadedark` beryl manifest). |
+| `custom_path` | Text / empty | `manifest`: path of the kernel project inside the manifest (empty = `kernel_platform/xiaomi/sm8450`). `git`: folder that holds the kernel (empty = repository root). |
 
 | You want to build | `custom_type` | `custom_source` | `custom_path` |
 |---|---|---|---|
-| A repo manifest such as the beryl example | `manifest` | `aospa-shadedark/kernel_manifest#beryl-xiaomi-sm8450` | empty, or the kernel project path if it differs from `kernel_platform/xiaomi/sm8450` |
-| One kernel repository | `git` | `owner/android_kernel_xiaomi_sm8450#branch` (or a full URL) | empty, or a subfolder that holds the kernel |
+| A repo manifest | `manifest` | `username/manifest-repo#branch` | empty, or the kernel project path if it differs from `kernel_platform/xiaomi/sm8450` |
+| One kernel repository | `git` | `username/android_kernel_xiaomi_sm8450#branch` (or a full URL) | empty, or a subfolder that holds the kernel |
 
 Notes:
 
-- **Manifest:** the file is always `default.xml`, with nested `<include>` files followed, the same as `aospa-shadedark`. The AOSP Clang and host GCC prebuilts are skipped, and `source_ref` overrides only the kernel project revision. A manifest source needs a `#branch` (or nothing at all, which keeps the beryl example).
-- **Git:** `#branch` can be a branch, tag or commit; leave it out for the default branch. `source_ref` still overrides it for one run. The external SM8450 techpack modules of a `full` build are only available with `manifest`.
+- **Link format:** use the repository link, not the address of a web page. `https://github.com/username/repo/tree/branch` does not work; write `username/repo#branch` instead.
+- **Manifest:** the file is always `default.xml`, with nested `<include>` files followed, the same as `aospa-shadedark`. The AOSP Clang and host GCC prebuilts are skipped, and `source_ref` overrides only the kernel project revision.
+- **Git:** `source_ref` overrides the `#branch` for one run. The external SM8450 techpack modules of a `full` build are only available with `manifest`.
 - **Toolchain:** `auto` uses `android-r596125`, the same as `aospa-shadedark`. Pick another toolchain in the `toolchain` input if the kernel needs it.
-- **uname:** `uname_style=aospa` works with a custom manifest that has the kernel, `sm8450-modules` and `sm8450-devicetrees` projects, like the beryl example.
+- **uname:** `uname_style=aospa` works with a custom manifest that has the kernel, `sm8450-modules` and `sm8450-devicetrees` projects.
 - **Public repositories only.** Credentials in a URL, query strings and unknown transports (`ext::`, `file://`, plain `http://`) are refused before any download. The plan job checks the inputs, so a typo fails in seconds.
 - Artifact and ZIP names use `custom` as the source, for example `marble-custom-kernelsu-r<run-number>`. `build-info.txt` and the metadata record the real repository and revision.
-- The 25-input limit of GitHub is reached with these three inputs. A new dispatch input needs another one removed.
+- The `custom_*` inputs exist in `build-advanced.yml` only as `workflow_call` inputs (25 of 25), so its own form stays at 22 of 25 inputs.
 
 ### Source-specific fetch details
 

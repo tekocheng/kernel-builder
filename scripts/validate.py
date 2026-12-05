@@ -156,7 +156,8 @@ def validate() -> list[str]:
     require("workflow_dispatch:" in advanced_workflow and "workflow_call:" in advanced_workflow and "jobs:" in advanced_workflow, "build-advanced.yml must define workflow_dispatch, workflow_call, and jobs")
     expected_choices = {
         "device": sorted(devices),
-        "kernel_source": sorted(sources.keys()),
+        # kernel_source=custom has its own workflow (build-custom.yml), so no dropdown lists it.
+        "kernel_source": sorted(key for key in sources if key != "custom"),
         "toolchain": sorted(["auto", *toolchains.keys()]),
         "lto": ["full", "none", "thin"],
         "build_scope": ["full", "image-menu", "image-only"],
@@ -171,16 +172,7 @@ def validate() -> list[str]:
         actual = sorted(workflow_choice_options(advanced_workflow, input_name))
         require(actual == expected, f"Workflow choice '{input_name}' mismatch. Expected {expected}, found {actual}")
 
-    # kernel_source=custom needs the custom_* inputs, which only Build Kernel Advanced has.
-    simple_choices = {**expected_choices, "kernel_source": sorted(key for key in sources if key != "custom")}
-    require(
-        sorted(workflow_choice_options(advanced_workflow, "custom_type")) == ["git", "manifest"],
-        "build-advanced.yml custom_type must offer exactly manifest and git",
-    )
-    dispatch_names = section_inputs(advanced_workflow, "workflow_dispatch", "build-advanced.yml")
-    call_names = section_inputs(advanced_workflow, "workflow_call", "build-advanced.yml")
-    for name in ("custom_type", "custom_source", "custom_path"):
-        require(name in dispatch_names and name in call_names, f"build-advanced.yml must declare {name} for workflow_dispatch and workflow_call")
+    simple_choices = expected_choices
     for input_name in ("device", "kernel_source", "toolchain", "lto", "build_scope"):
         actual = sorted(workflow_choice_options(workflow, input_name))
         require(
@@ -193,6 +185,33 @@ def validate() -> list[str]:
     advanced_inputs = section_inputs(advanced_workflow, "workflow_dispatch", "build-advanced.yml")
     for label, names in (("build.yml", simple_inputs), ("build-advanced.yml", advanced_inputs)):
         require(len(names) <= 25, f"{label} declares {len(names)} workflow_dispatch inputs; GitHub allows at most 25")
+
+    # Build Kernel Custom: the same build with kernel_source=custom. The custom_* inputs live there and are
+    # only passed to build-advanced.yml through workflow_call, so they do not use up its 25 dispatch inputs.
+    custom_workflow = (ROOT / ".github" / "workflows" / "build-custom.yml").read_text(encoding="utf-8")
+    call_inputs = section_inputs(advanced_workflow, "workflow_call", "build-advanced.yml")
+    require(len(call_inputs) <= 25, f"build-advanced.yml declares {len(call_inputs)} workflow_call inputs; keep it at 25 or fewer")
+    custom_names = ("custom_type", "custom_source", "custom_path")
+    for name in custom_names:
+        require(name in call_inputs, f"build-advanced.yml must declare {name} for workflow_call")
+        require(name not in advanced_inputs, f"{name} belongs to build-custom.yml, not to the build-advanced.yml dispatch form")
+    custom_inputs = section_inputs(custom_workflow, "workflow_dispatch", "build-custom.yml")
+    require(len(custom_inputs) <= 25, f"build-custom.yml declares {len(custom_inputs)} workflow_dispatch inputs; GitHub allows at most 25")
+    for name in custom_names:
+        require(name in custom_inputs, f"build-custom.yml must declare {name}")
+    require(sorted(workflow_choice_options(custom_workflow, "custom_type")) == ["git", "manifest"], "build-custom.yml custom_type must offer exactly manifest and git")
+    for input_name in ("device", "toolchain", "lto", "build_scope"):
+        actual = sorted(workflow_choice_options(custom_workflow, input_name))
+        require(actual == expected_choices[input_name], f"build-custom.yml choice '{input_name}' mismatch. Expected {expected_choices[input_name]}, found {actual}")
+    custom_forward = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", custom_workflow)
+    require(custom_forward is not None, "build-custom.yml must pass its inputs to build-advanced.yml with a 'with:' block")
+    require(re.search(r"(?m)^    secrets: inherit\s*$", custom_workflow) is not None, "build-custom.yml must pass secrets to build-advanced.yml with 'secrets: inherit'")
+    require(re.search(r"(?m)^      kernel_source:\s*custom\s*$", custom_forward.group(1)) is not None, "build-custom.yml must build with kernel_source: custom")
+    custom_passed = re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):", custom_forward.group(1))
+    require(not sorted(set(custom_passed) - set(call_inputs)), f"build-custom.yml passes inputs that build-advanced.yml does not declare for workflow_call: {sorted(set(custom_passed) - set(call_inputs))}")
+    custom_used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", custom_forward.group(1)))
+    require(not sorted(custom_used - set(custom_inputs)), f"build-custom.yml forwards inputs it does not declare: {sorted(custom_used - set(custom_inputs))}")
+    require(not sorted(set(custom_inputs) - custom_used), f"build-custom.yml declares inputs that are never forwarded: {sorted(set(custom_inputs) - custom_used)}")
 
     # build.yml only forwards its inputs to build-advanced.yml, so a mistake here is silent or breaks loading.
     forwarded = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", workflow)
@@ -246,8 +265,8 @@ def validate() -> list[str]:
 
     return [
         f"Validated {len(sources)} kernel sources, {len(managers)} managers, {len(toolchains)} toolchains, and {len(devices)} device(s).",
-        "Workflow dropdown choices match the configuration files (build.yml and build-advanced.yml).",
-        "build.yml forwards every one of its inputs to build-advanced.yml.",
+        "Workflow dropdown choices match the configuration files (build.yml, build-advanced.yml and build-custom.yml).",
+        "build.yml and build-custom.yml forward every one of their inputs to build-advanced.yml.",
         "Source, manager, toolchain, device, and AnyKernel template checks passed.",
     ]
 
