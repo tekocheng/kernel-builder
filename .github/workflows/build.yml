@@ -12,9 +12,9 @@ on:
       kernel_source:
         description: "Kernel source (ROM base)"
         type: choice
-        default: aospa
+        default: aospa-shadedark
         options:
-          - aospa
+          - aospa-shadedark
           - lineage
           - infinityx
           - shinkai

@@ -30,7 +30,7 @@ class NotifyTelegramTests(unittest.TestCase):
             "STUB_DIR": str(tmp),
             "RELEASE_DIR": str(tmp / "release"),
             "DEVICE": "marble",
-            "SOURCE": "aospa",
+            "SOURCE": "aospa-shadedark",
             "MANAGER": "kernelsu",
             "RUN_NUMBER": "62",
             "RUN_URL": "https://example.invalid/run/1",
@@ -51,15 +51,15 @@ class NotifyTelegramTests(unittest.TestCase):
             tmp = Path(d)
             (tmp / "release").mkdir()
             (tmp / "release" / "kernel-release.txt").write_text("5.10.272-vertex-gabc-ab1\n")
-            (tmp / "release" / "marble-aospa-r62.zip").write_text("x")
+            (tmp / "release" / "marble-aospa-shadedark-r62.zip").write_text("x")
             result = self.run_script(
                 tmp, JOB_STATUS="failure", TELEGRAM_BOT_TOKEN="123:SECRET", TELEGRAM_CHAT_ID="42"
             )
             self.assertEqual(result.returncode, 0)
             args = (tmp / "args.txt").read_text()
-            self.assertIn("\u274c Build failed: marble / aospa / kernelsu (r62)", args)
+            self.assertIn("\u274c Build failed: marble / aospa-shadedark / kernelsu (r62)", args)
             self.assertIn("uname: 5.10.272-vertex-gabc-ab1", args)
-            self.assertIn("zip: marble-aospa-r62.zip", args)
+            self.assertIn("zip: marble-aospa-shadedark-r62.zip", args)
             self.assertNotIn("SECRET", args)
             self.assertIn("bot123:SECRET/sendMessage", (tmp / "stdin.txt").read_text())
 
@@ -180,9 +180,9 @@ class NotifyTelegramTests(unittest.TestCase):
         release = tmp / "release"
         release.mkdir()
         (release / "kernel-release.txt").write_text("5.10.272-vertex-gabc-ab1\n")
-        zip_path = release / "marble-aospa-r62.zip"
+        zip_path = release / "marble-aospa-shadedark-r62.zip"
         zip_path.write_bytes(b"x" * size)
-        (release / "marble-aospa-r62.zip.sha256").write_text("a" * 64 + "  marble-aospa-r62.zip\n")
+        (release / "marble-aospa-shadedark-r62.zip.sha256").write_text("a" * 64 + "  marble-aospa-shadedark-r62.zip\n")
         return zip_path
 
     def test_success_sends_the_zip_as_a_document(self) -> None:
@@ -197,7 +197,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("--http1.1", args)
             self.assertIn("Expect:", args)
             self.assertIn("--speed-time", args)
-            self.assertIn("\u2705 Build succeeded: marble / aospa / kernelsu (r62)", args)
+            self.assertIn("\u2705 Build succeeded: marble / aospa-shadedark / kernelsu (r62)", args)
             self.assertIn("sha256: " + "a" * 64, args)
             self.assertIn("bot123:SECRET/sendDocument", stdin)
             self.assertNotIn("sendMessage", stdin)

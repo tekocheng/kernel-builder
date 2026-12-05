@@ -87,7 +87,7 @@ class PlanResolutionTests(unittest.TestCase):
         import subprocess
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            base = ["python3", str(Path(plan.__file__)), "write-plan", "--device", "marble", "--kernel-source", "aospa",
+            base = ["python3", str(Path(plan.__file__)), "write-plan", "--device", "marble", "--kernel-source", "aospa-shadedark",
                     "--manager", "ksu,ksunext,sukisu", "--lto", "thin", "--out", f"{tmp}/plan.env"]
             refused = subprocess.run(base + ["--build-scope", "image-only"], capture_output=True, text=True)
             self.assertNotEqual(refused.returncode, 0)
@@ -218,7 +218,7 @@ class ManifestParserTests(unittest.TestCase):
 class MatrixTests(unittest.TestCase):
     def matrix_args(self, **overrides) -> SimpleNamespace:
         values = dict(
-            kernel_source="aospa",
+            kernel_source="aospa-shadedark",
             manager="all",
             manager_ref="",
             toolchain="auto",
@@ -264,7 +264,7 @@ class MatrixTests(unittest.TestCase):
             plan.emit_matrix(self.matrix_args(manager="ksu,ksunext,sukisu", build_scope="image-menu"))
         self.assertEqual(
             json.loads(output.getvalue())["include"],
-            [{"source": "aospa", "manager": "kernelsu,kernelsu-next,sukisu-nova"}],
+            [{"source": "aospa-shadedark", "manager": "kernelsu,kernelsu-next,sukisu-nova"}],
         )
 
     def test_other_scopes_keep_the_none_manager(self) -> None:

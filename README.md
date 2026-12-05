@@ -39,7 +39,7 @@ Use `Build Kernel Advanced` for the other managers and for source and manager re
 
 ### Recommended first build
 
-The workflow defaults to a combined AK3 manager menu for one source: `kernel_source=aospa`, official KernelSU selected, `enable_susfs=true`, `enable_nomount=false`, `toolchain=auto`, `lto=thin`, `build_scope=image-menu`, and `ccache=true`. In the Run workflow form, tick one or more manager checkboxes: `build_kernelsu`, `build_kernelsu_next`, `build_sukisu_nova`, and `build_bakasu`. At least one must be selected. The ZIP contains the stock kernel plus the selected variants that the build successfully produces. Leave `source_ref` and `manager_ref` empty to use configured presets. The one-run overrides `susfs_branch`, `susfs_ref`, and `nomount_ref` are plain text fields, empty by default. Select a source that matches the ROM/kernel base on the target device.
+The workflow defaults to a combined AK3 manager menu for one source: `kernel_source=aospa-shadedark`, official KernelSU selected, `enable_susfs=true`, `enable_nomount=false`, `toolchain=auto`, `lto=thin`, `build_scope=image-menu`, and `ccache=true`. In the Run workflow form, tick one or more manager checkboxes: `build_kernelsu`, `build_kernelsu_next`, `build_sukisu_nova`, and `build_bakasu`. At least one must be selected. The ZIP contains the stock kernel plus the selected variants that the build successfully produces. Leave `source_ref` and `manager_ref` empty to use configured presets. The one-run overrides `susfs_branch`, `susfs_ref`, and `nomount_ref` are plain text fields, empty by default. Select a source that matches the ROM/kernel base on the target device.
 
 ## Workflow inputs
 
@@ -49,7 +49,7 @@ The values below match the inputs declared in `.github/workflows/build-advanced.
 |---|---|---|
 | `device` | `marble` (default) | Device config file: `config/devices/marble.env`. Add a workflow dropdown option when adding another device. |
 | `kernel_name` | Text / empty | Overrides `CONFIG_LOCALVERSION`. Empty keeps the source's own `CONFIG_LOCALVERSION`. The `uname_hash` and `uname_run_id` inputs independently control the `-g<hash12>` and `-ab<run id>` suffixes; disabled suffixes are omitted and `-dirty` is suppressed. A leading `-` is added automatically when needed. |
-| `kernel_source` | `aospa` (default), `infinityx`, `lineage`, `shinkai`, `lunaris`, `melt`, `bouquet` | Selects a key in `config/sources.json`. |
+| `kernel_source` | `aospa-shadedark` (default), `infinityx`, `lineage`, `shinkai`, `lunaris`, `melt`, `bouquet` | Selects a key in `config/sources.json`. |
 | `source_ref` | Text / empty | Overrides a source revision. For a Git source it overrides the kernel repository ref. For a predefined manifest source it overrides only the kernel project revision, not the manifest revision or every project in the manifest. Custom-source behavior is described below. |
 | `build_kernelsu` | `true` (default) / `false` | Build official KernelSU (tiann). |
 | `build_kernelsu_next` | `false` (default) / `true` | Build KernelSU-Next, from the `pershoot/KernelSU-Next` `dev-susfs` fork. |
@@ -65,7 +65,7 @@ The values below match the inputs declared in `.github/workflows/build-advanced.
 | `ccache` | `true` (default), `false` | Enables compiler caching. The workflow also caches toolchain files, ccache data, and the ThinLTO cache between runs. |
 | `uname_hash` | `true` (default), `false` | Adds `-g<kernel commit>` to the kernel uname. |
 | `uname_run_id` | `auto` (default), `off` / `none`, or your own text | `auto` adds `-ab<run id>`. `off` or `none` adds nothing. Any other text (1 to 24 characters from letters, digits, `.`, `_`, `-`) is added as `-<text>`, for example `r35` gives `-r35`. With `uname_hash` also off and this set to `off`, the uname is the plain release string (kernel version plus `CONFIG_LOCALVERSION`). |
-| `uname_style` | `default`, `aospa` | `aospa` gives the official AOSPA uname, `<kernel version>-<branch>-<kernel 10 hex>-m<modules 8 hex>-d<devicetrees 8 hex>`, for example `5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3`. The name is the source branch unless `kernel_name` is set, and the suffix replaces `-g<hash12>` and `-ab<run id>`. It needs a manifest source with the `sm8450-modules` and `sm8450-devicetrees` checkouts (`aospa`); any other source ignores it with a warning. |
+| `uname_style` | `default`, `aospa` | `aospa` gives the official AOSPA uname, `<kernel version>-<branch>-<kernel 10 hex>-m<modules 8 hex>-d<devicetrees 8 hex>`, for example `5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3`. The name is the source branch unless `kernel_name` is set, and the suffix replaces `-g<hash12>` and `-ab<run id>`. It needs a manifest source with the `sm8450-modules` and `sm8450-devicetrees` checkouts (`aospa-shadedark`); any other source ignores it with a warning. |
 | `draft_release` | `false` (default), `true` | On a fully successful build matrix, creates a draft GitHub release containing the ZIP files and their SHA-256 checksums. |
 
 ### Build matrix behavior
@@ -80,7 +80,7 @@ Each matrix job has its own artifact named:
 <device>-<source>-<manager>-r<run-number>
 ```
 
-In `image-menu` mode `<manager>` is the comma-separated list of the selected managers, for example `marble-aospa-kernelsu,kernelsu-next,sukisu-nova-r<run-number>`.
+In `image-menu` mode `<manager>` is the comma-separated list of the selected managers, for example `marble-aospa-shadedark-kernelsu,kernelsu-next,sukisu-nova-r<run-number>`.
 
 A draft release is created only when the complete build job/matrix succeeds. Its tag and title use the device and workflow run number, for example `marble-r123`. `max-parallel: 2` limits active matrix builds to two at a time; it does not reduce the total number of combinations.
 
@@ -92,7 +92,7 @@ The predefined sources are declared in [`config/sources.json`](config/sources.js
 
 | Key | Repository / revision | Fetch method | Intended ROM / base | Toolchain (`auto`) |
 |---|---|---|---|---|
-| `aospa` | [aospa-shadedark/kernel_manifest](https://github.com/aospa-shadedark/kernel_manifest), `calcite-xiaomi-sm8450` | `manifest` | Paranoid Android (Calcite) | `android-r596125` |
+| `aospa-shadedark` | [aospa-shadedark/kernel_manifest](https://github.com/aospa-shadedark/kernel_manifest), `calcite-xiaomi-sm8450` | `manifest` | Paranoid Android (Calcite) | `android-r596125` |
 | `infinityx` | [aosp-pablo/android_kernel_xiaomi_sm8450](https://github.com/aosp-pablo/android_kernel_xiaomi_sm8450), `17` | `git` | AOSP / LOS-based | `llvm-23.1.6` |
 | `lineage` | [LineageOS/android_kernel_xiaomi_sm8450](https://github.com/LineageOS/android_kernel_xiaomi_sm8450), `lineage-24.0` | `git` | LineageOS official | `llvm-23.1.6` |
 | `shinkai` | [nekoshirro/platform_kernel_xiaomi_marble](https://github.com/nekoshirro/platform_kernel_xiaomi_marble), `17` (modules and devicetrees from branch `16`) | `git` | AOSP / Shinkai Project | `llvm-23.1.6` |
@@ -179,7 +179,7 @@ NoMount is controlled by the Boolean `enable_nomount` input. When enabled, the b
 | `image-only` | Kernel image only. This is the default and is the image packaged into AnyKernel3. |
 | `full` | Kernel image, in-tree `modules` and `dtbs` targets, plus external techpack modules when the selected source defines `modules_src` and `modules_list`. |
 
-The SM8450 techpack module list is [`config/techpack-sm8450.txt`](config/techpack-sm8450.txt). It is used only by sources that reference it in `config/sources.json` (currently `aospa`, `infinityx`, `lineage`, `shinkai` and `lunaris`). Missing individual module directories in that list are skipped with a warning. `melt` and `bouquet` do not currently define that external techpack list.
+The SM8450 techpack module list is [`config/techpack-sm8450.txt`](config/techpack-sm8450.txt). It is used only by sources that reference it in `config/sources.json` (currently `aospa-shadedark`, `infinityx`, `lineage`, `shinkai` and `lunaris`). Missing individual module directories in that list are skipped with a warning. `melt` and `bouquet` do not currently define that external techpack list.
 
 When files are produced, `full` adds `modules.tar.gz` and/or `dtbs.tar.gz` to the build outputs. These archives are not inserted into the AnyKernel3 ZIP. Missing techpack directories remain optional and are skipped with a warning; the exact missing entries are written to `skipped-techpack.txt` so partial techpack coverage is visible in the artifact.
 
@@ -364,7 +364,7 @@ python3 -m compileall -q scripts tests
 The following command resolves the selected configuration and writes `release/plan.env` without downloading sources or compiling the kernel. The toolchain URL in `release/plan.env` is redacted in both resolve-only and normal builds. The script also applies this redaction from an exit trap, so it still runs when a later build step fails and Actions uploads artifacts.
 
 ```bash
-RESOLVE_ONLY=1 SKIP_APT=1 KERNEL_SOURCE=aospa MANAGER=kernelsu bash scripts/build.sh
+RESOLVE_ONLY=1 SKIP_APT=1 KERNEL_SOURCE=aospa-shadedark MANAGER=kernelsu bash scripts/build.sh
 ```
 
 Change the environment variables to test another source or manager. The script still needs the repository's JSON/env config files, but does not need the compiler or kernel source for this plan-only check.

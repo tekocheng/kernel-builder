@@ -12,9 +12,9 @@ on:
       kernel_source:
         description: "Kernel source (a key in config/sources.json)"
         type: choice
-        default: aospa
+        default: aospa-shadedark
         options:
-          - aospa
+          - aospa-shadedark
           - lineage
           - infinityx
           - shinkai
@@ -132,7 +132,7 @@ on:
       kernel_source:
         required: false
         type: string
-        default: "aospa"
+        default: "aospa-shadedark"
       source_ref:
         required: false
         type: string
