@@ -31,7 +31,7 @@ Runner disk cleanup and swap setup are implemented in the reusable composite act
 
 ### Simple workflow inputs
 
-`Build Kernel` keeps a short menu: device, kernel source, SUSFS and NoMount (each with an optional ref), toolchain, LTO, the kernel name and two uname switches, build scope, and draft release. It always builds official KernelSU (tiann); KernelSU-Next, SukiSU Nova and BakaSU are in Build Kernel Advanced. `kernel_name` sets the `-name` part of the uname; empty uses the source's own name. The compiler cache uses its safe default automatically. By default the uname gets `-g<commit>` and `-ab<run id>`; tick `uname_match_source` to keep it exactly as the source builds it, which is the same as `uname_hash=false` and `uname_run_id=off` in Build Kernel Advanced. Tick `uname_aospa_style` (AOSPA source only) for the official AOSPA uname, the same as `uname_style=aospa` in Build Kernel Advanced; it wins over `uname_match_source`.
+`Build Kernel` keeps a short menu: device, kernel source, SUSFS and NoMount (each a dropdown: none, or a version from `config/patch.json`), toolchain, LTO, the kernel name and two uname switches, build scope, and draft release. It always builds official KernelSU (tiann); KernelSU-Next, SukiSU Nova and BakaSU are in Build Kernel Advanced. `kernel_name` sets the `-name` part of the uname; empty uses the source's own name. The compiler cache uses its safe default automatically. By default the uname gets `-g<commit>` and `-ab<run id>`; tick `uname_match_source` to keep it exactly as the source builds it, which is the same as `uname_hash=false` and `uname_run_id=off` in Build Kernel Advanced. Tick `uname_aospa_style` (AOSPA source only) for the official AOSPA uname, the same as `uname_style=aospa` in Build Kernel Advanced; it wins over `uname_match_source`.
 
 ### Advanced workflow
 
@@ -39,7 +39,7 @@ Use `Build Kernel Advanced` for the other managers and for source and manager re
 
 ### Recommended first build
 
-The workflow defaults to a combined AK3 manager menu for one source: `kernel_source=aospa-shadedark`, official KernelSU selected, `enable_susfs=true`, `enable_nomount=false`, `toolchain=auto`, `lto=thin`, `build_scope=image-menu`, and `ccache=true`. In the Run workflow form, tick one or more manager checkboxes: `build_kernelsu`, `build_kernelsu_next`, `build_sukisu_nova`, and `build_bakasu`. At least one must be selected. The ZIP contains the stock kernel plus the selected variants that the build successfully produces. Leave `source_ref` and `manager_ref` empty to use configured presets. The one-run overrides `susfs_branch`, `susfs_ref`, and `nomount_ref` are plain text fields, empty by default. Select a source that matches the ROM/kernel base on the target device.
+The workflow defaults to a combined AK3 manager menu for one source: `kernel_source=aospa-shadedark`, official KernelSU selected, `susfs=latest`, `nomount=none`, `toolchain=auto`, `lto=thin`, `build_scope=image-menu`, and `ccache=true`. In the Run workflow form, tick one or more manager checkboxes: `build_kernelsu`, `build_kernelsu_next`, `build_sukisu_nova`, and `build_bakasu`. At least one must be selected. The ZIP contains the stock kernel plus the selected variants that the build successfully produces. Leave `source_ref` and `manager_ref` empty to use configured presets. The SUSFS and NoMount versions come from the `susfs` and `nomount` dropdowns; see [SUSFS and NoMount versions](#susfs-and-nomount-versions). Select a source that matches the ROM/kernel base on the target device.
 
 ## Workflow inputs
 
@@ -56,10 +56,8 @@ The values below match the inputs declared in `.github/workflows/build-advanced.
 | `build_sukisu_nova` | `false` (default) / `true` | Build SukiSU Nova. |
 | `build_bakasu` | `false` (default) / `true` | Build BakaSU. Select at least one manager. |
 | `manager_ref` | Text / empty | Overrides the branch, tag, or commit for every selected manager. |
-| `enable_susfs` | `true` (default), `false` | Enables the SUSFS kernel and manager integration when the selected manager supports it. A build without a manager (`MANAGER=none` in a local `scripts/build.sh` run) never uses SUSFS. |
-| `susfs_branch` | Text / empty | SUSFS branch. Empty uses the device default (`SUSFS_BRANCH` in `config/devices/<name>.env`). |
-| `susfs_ref` | Text / empty | SUSFS commit or tag to pin. Empty uses the tip of the branch. |
-| `nomount_ref` | Text / empty | NoMount branch, tag, or commit. Empty uses the device default (`NOMOUNT_REF`). |
+| `susfs` | `none`, `latest` (default), `stable` | `none` builds without SUSFS. The other values are the channels of `susfs` in [`config/patch.json`](config/patch.json). It only applies when the selected manager supports SUSFS. A build without a manager (`MANAGER=none` in a local `scripts/build.sh` run) never uses SUSFS. |
+| `nomount` | `none` (default), `dev`, `stable` | `none` builds without NoMount. The other values are the channels of `nomount` in [`config/patch.json`](config/patch.json). |
 | `lto` | `thin` (default), `none`, `full` | Selects the kernel LTO configuration. See [LTO](#lto). |
 | `build_scope` | `image-menu` (default), `image-only`, `full` | `image-menu` builds every selected manager in one job per source and packages stock plus the built variants as one [Patch-menu ZIP](#patch-menu-zip). `image-only` builds one flashable kernel image per manager. `full` also builds in-tree modules and DTBs, and builds the configured external SM8450 techpack modules where the source provides a techpack list. |
 | `ccache` | `true` (default), `false` | Enables compiler caching. The workflow also caches toolchain files, ccache data, and the ThinLTO cache between runs. |
@@ -183,9 +181,9 @@ The current workflow has **no `ksu_mode` input and no KernelSU LKM packaging ste
 
 ## SUSFS
 
-The current device configuration points to [simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu), branch `gki-android12-5.10` for `marble`. The builder:
+The repository comes from `config/patch.json` ([simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu)) and the branch from the device configuration (`gki-android12-5.10` for `marble`) unless the chosen channel sets its own `branch`. The builder:
 
-1. Fetches the selected SUSFS branch and, when provided, checks out `susfs_ref`.
+1. Fetches the SUSFS branch and, when the chosen channel has a `ref`, checks out that commit or tag.
 2. Adds the manager-side SUSFS Kconfig support when the selected manager tree does not already contain `KSU_SUSFS`.
 3. Applies the kernel patch named for the selected branch (for marble, `50_add_susfs_in_gki-android12-5.10.patch`) unless the kernel tree already references `susfs.o` in `fs/Makefile`.
 4. Copies the SUSFS kernel patch files into the kernel tree and verifies that `CONFIG_KSU_SUSFS=y` survives `olddefconfig`.
@@ -194,9 +192,32 @@ The current device configuration points to [simonpunk/susfs4ksu](https://gitlab.
 
 ## NoMount
 
-NoMount is controlled by the Boolean `enable_nomount` input. When enabled, the builder downloads and runs `kernel/setup.sh` from the device's configured NoMount repository/ref (for marble: [maxsteeel/nomount](https://github.com/maxsteeel/nomount), `dev`), then enables `CONFIG_NOMOUNT=y` and verifies that it remains enabled after `olddefconfig`.
+NoMount is controlled by the `nomount` dropdown. When it is not `none`, the builder downloads and runs `kernel/setup.sh` from the NoMount repository and ref of the chosen channel in `config/patch.json` ([maxsteeel/nomount](https://github.com/maxsteeel/nomount), `dev` by default), then enables `CONFIG_NOMOUNT=y` and verifies that it remains enabled after `olddefconfig`.
 
 **NoMount is integrated directly into the kernel image.** The current workflow supports this built-in integration only; it does not provide a separate-module build mode.
+
+## SUSFS and NoMount versions
+
+[`config/patch.json`](config/patch.json) lists the versions the `susfs` and `nomount` dropdowns offer. Each one has a `repo`, a `default` channel (used when an old `true` comes in), and `channels`:
+
+```json
+"nomount": {
+  "repo": "https://github.com/maxsteeel/nomount",
+  "default": "dev",
+  "channels": {
+    "dev": { "ref": "dev" },
+    "stable": { "ref": "v2.3.1" }
+  }
+}
+```
+
+- `ref` is a commit, tag or branch. For SUSFS an empty `ref` means the tip of the branch; NoMount always needs one.
+- A SUSFS channel can also set `branch` when its version is not on the device's branch (`SUSFS_BRANCH` in `config/devices/<name>.env`).
+- `note` is only a comment for you.
+- A `ref` of `CHANGE_ME` stops the build with a message, so a channel you have not filled in cannot be used by accident.
+- Channel names use lowercase letters, digits and dashes. `none`, `off`, `true` and the like are reserved.
+
+To add a channel, add it to `config/patch.json` and to the `options` of `susfs` or `nomount` in `build.yml`, `build-advanced.yml` and `build-custom.yml`. `scripts/validate.py` fails when the lists disagree.
 
 ## Build scope
 
@@ -215,7 +236,7 @@ When files are produced, `full` adds `modules.tar.gz` and/or `dtbs.tar.gz` to th
 
 1. **stock**: no root manager.
 2. **one build per selected manager**, for example KernelSU, KernelSU-Next and SukiSU Nova, each on a clean tree.
-3. **one more build per manager with SUSFS**, when `enable_susfs=true` and the manager supports it.
+3. **one more build per manager with SUSFS**, when SUSFS is on (`susfs` is not `none`) and the manager supports it.
 
 Between two managers the builder resets the kernel tree (`git checkout` and `git clean`, keeping `out/` so the build stays incremental), applies NoMount again and then the next manager, so managers never stack on each other. Matrix jobs run on separate runners, so with any other scope every selected manager is its own job. With `image-menu` all selected managers share one job per source.
 
@@ -232,7 +253,7 @@ The builder verifies every diff on the runner too: it applies the diff to the st
 Limits:
 
 - Kernel image only, like the normal ZIP. It does not install modules, DTBs or `vendor_dlkm`, which some sources need to boot.
-- With `enable_nomount`, NoMount is part of every variant, so the diffs only carry the manager and SUSFS.
+- With NoMount on, it is part of every variant, so the diffs only carry the manager and SUSFS.
 - A job runs 1 + 2 x managers kernel builds in a row (7 for three managers with SUSFS). The first is a full build, the others are incremental. The job timeout is 300 minutes. The memory peak is the same as for one build, because each link starts after the previous one has finished, but one failed link stops the whole job, so use `lto=thin`. The run warns when `lto=full` is combined with more than one manager.
 - Every extra manager adds about 3 MB to the ZIP for its diff, and as much again for its SUSFS diff. The Telegram upload limit is 50 MB.
 - The same build number and timestamp are used for all variants so the diffs stay small.
@@ -267,7 +288,7 @@ The ZIP filename does not include the custom `kernel_name`; the selected name is
 
 ### Reproducible builds
 
-Most presets use branch names, which can move as upstream repositories are updated. For a repeatable build, record the selected commits and prefer full commit SHAs for `source_ref`, `manager_ref`, `susfs_ref`, and `nomount_ref` instead of relying on moving branches. Also pin `ANYKERNEL_REF` in the device file if the packaging template must remain fixed.
+Most presets use branch names, which can move as upstream repositories are updated. For a repeatable build, record the selected commits and prefer full commit SHAs for `source_ref` and `manager_ref`, and a commit or tag in the `ref` of the SUSFS and NoMount channels in `config/patch.json`, instead of relying on moving branches. Also pin `ANYKERNEL_REF` in the device file if the packaging template must remain fixed.
 
 `build-manifest.json` records resolved commits for the kernel and each manifest/extra project. It also records the manager repository and requested ref, the manager commit when the setup script leaves a Git checkout, plus the actual compiler archive SHA-256 and toolchain version. For strongest repeatability, provide full commit SHAs for source/manager/SUSFS/NoMount refs and a toolchain entry that has a `sha256`. A checksum generated by the builder is useful for later comparison, but is not a substitute for checking it against a trusted upstream checksum on the first download.
 

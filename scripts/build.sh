@@ -27,11 +27,9 @@ CUSTOM_PATH="${CUSTOM_PATH:-}"
 MANAGER="${MANAGER:-kernelsu}"
 MANAGER_REF="${MANAGER_REF:-}"
 MANAGER_REF_INPUT="${MANAGER_REF}"
-ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
-SUSFS_REF="${SUSFS_REF:-}"
-SUSFS_BRANCH="${SUSFS_BRANCH:-}"
-ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-${NOMOUNT:-false}}"
-NOMOUNT_REF="${NOMOUNT_REF:-}"
+# none, or a channel from config/patch.json. The old true and false still work.
+SUSFS_CHOICE="${SUSFS_CHOICE:-true}"
+NOMOUNT_CHOICE="${NOMOUNT_CHOICE:-${NOMOUNT:-false}}"
 TOOLCHAIN="${TOOLCHAIN:-auto}"
 LTO="${LTO:-thin}"
 BUILD_SCOPE="${BUILD_SCOPE:-image-only}"
@@ -83,11 +81,8 @@ python3 "${ROOT}/scripts/plan.py" write-plan \
   --custom-path "${CUSTOM_PATH}" \
   --manager "${MANAGER}" \
   --manager-ref "${MANAGER_REF}" \
-  --susfs "${ENABLE_SUSFS}" \
-  --susfs-ref "${SUSFS_REF}" \
-  --susfs-branch "${SUSFS_BRANCH}" \
-  --nomount "${ENABLE_NOMOUNT}" \
-  --nomount-ref "${NOMOUNT_REF}" \
+  --susfs "${SUSFS_CHOICE}" \
+  --nomount "${NOMOUNT_CHOICE}" \
   --toolchain "${TOOLCHAIN}" \
   --lto "${LTO}" \
   --build-scope "${BUILD_SCOPE}" \

@@ -21,26 +21,22 @@ on:
           - lunaris
           - melt
           - bouquet
-      enable_susfs:
-        description: "Add SUSFS"
-        type: boolean
-        default: true
-      susfs_branch:
-        description: "SUSFS branch (empty = gki-android12-5.10)"
-        type: string
-        default: ""
-      susfs_ref:
-        description: "SUSFS commit or tag (empty = latest on the branch)"
-        type: string
-        default: ""
-      enable_nomount:
-        description: "Add NoMount"
-        type: boolean
-        default: false
-      nomount_ref:
-        description: "NoMount branch, tag or commit (empty = dev)"
-        type: string
-        default: ""
+      susfs:
+        description: "SUSFS (none, latest = branch tip, stable = the version pinned in config/patch.json)"
+        type: choice
+        default: latest
+        options:
+          - none
+          - latest
+          - stable
+      nomount:
+        description: "NoMount (none, dev = the dev branch, stable = the version pinned in config/patch.json)"
+        type: choice
+        default: none
+        options:
+          - none
+          - dev
+          - stable
       toolchain:
         description: "Compiler (auto = whatever the source uses)"
         type: choice
@@ -99,11 +95,8 @@ jobs:
       source_ref: ""
       build_kernelsu: true
       manager_ref: ""
-      enable_susfs: ${{ inputs.enable_susfs }}
-      susfs_branch: ${{ inputs.susfs_branch }}
-      susfs_ref: ${{ inputs.susfs_ref }}
-      enable_nomount: ${{ inputs.enable_nomount }}
-      nomount_ref: ${{ inputs.nomount_ref }}
+      susfs: ${{ inputs.susfs }}
+      nomount: ${{ inputs.nomount }}
       toolchain: ${{ inputs.toolchain }}
       lto: ${{ inputs.lto }}
       build_scope: ${{ inputs.build_scope }}

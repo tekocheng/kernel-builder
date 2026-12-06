@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = json.loads((ROOT / "config" / "sources.json").read_text(encoding="utf-8"))
 MANAGERS = json.loads((ROOT / "config" / "managers.json").read_text(encoding="utf-8"))
 TOOLCHAINS = json.loads((ROOT / "config" / "toolchains.json").read_text(encoding="utf-8"))
+PATCHES = json.loads((ROOT / "config" / "patch.json").read_text(encoding="utf-8"))
 MANAGER_ALIASES = {alias.lower(): key for key, entry in MANAGERS.items() for alias in entry.get("aliases", [])}
 
 
@@ -260,6 +261,42 @@ def resolve_toolchain(name: str, source: dict) -> tuple[str, dict]:
     return name, dict(TOOLCHAINS[name])
 
 
+PLACEHOLDER = "CHANGE_ME"
+OFF_WORDS = {"", "off", "none", "no", "false", "0"}
+DEFAULT_WORDS = {"true", "yes", "on", "1"}
+
+
+def resolve_patch(kind: str, choice: str, device: dict[str, str]) -> dict[str, object]:
+    """Turn the susfs or nomount menu choice into a repo, ref and on/off.
+
+    choice is none, a channel name from config/patch.json, or the old true and false. A channel can carry ref (a
+    commit, tag or branch) and, for SUSFS, branch. An empty SUSFS ref means the tip of the branch.
+    """
+    spec = PATCHES[kind]
+    word = str(choice).strip().lower()
+    channels = spec["channels"]
+    if word in DEFAULT_WORDS:
+        word = spec["default"]
+    enabled = word not in OFF_WORDS
+    channel: dict = {}
+    if enabled:
+        if word not in channels:
+            die(f"Unknown {kind} choice '{choice.strip()}'. Use none or one of: {', '.join(channels)} (see config/patch.json)")
+        channel = channels[word]
+        if channel.get("ref") == PLACEHOLDER:
+            die(f"config/patch.json: the '{word}' {kind} channel still says {PLACEHOLDER}. Put a commit, tag or branch there, or pick another channel.")
+        if kind == "nomount" and not channel.get("ref"):
+            die(f"config/patch.json: the '{word}' nomount channel needs a ref")
+    result: dict[str, object] = {
+        "enabled": enabled,
+        "repo": spec["repo"],
+        "ref": require_single_line(str(channel.get("ref", "")), f"{kind} ref"),
+    }
+    if kind == "susfs":
+        result["branch"] = require_single_line(str(channel.get("branch") or device.get("SUSFS_BRANCH", "gki-android12-5.10")), "susfs branch")
+    return result
+
+
 def fragments_for(entry: dict, device: dict[str, str]) -> str:
     if entry.get("config_fragments"):
         return " ".join(entry["config_fragments"])
@@ -269,8 +306,10 @@ def fragments_for(entry: dict, device: dict[str, str]) -> str:
 def write_plan(args: argparse.Namespace) -> None:
     device = load_device(args.device)
     entry = source_entry(args.kernel_source, args)
-    susfs = truthy(args.susfs)
-    nomount = truthy(args.nomount)
+    susfs_patch = resolve_patch("susfs", args.susfs, device)
+    nomount_patch = resolve_patch("nomount", args.nomount, device)
+    susfs = bool(susfs_patch["enabled"])
+    nomount = bool(nomount_patch["enabled"])
     managers, picked_all = parse_managers(args.manager)
     if picked_all:
         die("manager=all is expanded by the matrix job. Pass one manager, or a list with build_scope=image-menu.")
@@ -335,12 +374,12 @@ def write_plan(args: argparse.Namespace) -> None:
         "BUILD_SCOPE": args.build_scope,
         "MODULES_SRC": entry.get("modules_src", ""),
         "MODULES_LIST": entry.get("modules_list", ""),
-        "SUSFS_REPO": device.get("SUSFS_REPO", "https://gitlab.com/simonpunk/susfs4ksu.git"),
-        "SUSFS_BRANCH": args.susfs_branch.strip() or device.get("SUSFS_BRANCH", "gki-android12-5.10"),
-        "SUSFS_REF": require_single_line(args.susfs_ref.strip(), "susfs_ref"),
+        "SUSFS_REPO": susfs_patch["repo"],
+        "SUSFS_BRANCH": susfs_patch["branch"],
+        "SUSFS_REF": susfs_patch["ref"],
         "ENABLE_NOMOUNT": "true" if nomount else "false",
-        "NOMOUNT_REPO": device.get("NOMOUNT_REPO", "https://github.com/maxsteeel/nomount"),
-        "NOMOUNT_REF": require_single_line(args.nomount_ref.strip() or device.get("NOMOUNT_REF", "dev"), "nomount_ref"),
+        "NOMOUNT_REPO": nomount_patch["repo"],
+        "NOMOUNT_REF": nomount_patch["ref"],
         "ANYKERNEL_REPO": device.get("ANYKERNEL_REPO", "https://github.com/osm0sis/AnyKernel3.git"),
         "ANYKERNEL_REF": device.get("ANYKERNEL_REF", "master"),
         "KBUILD_BUILD_USER": device.get("KBUILD_BUILD_USER", args.device),
@@ -617,10 +656,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--manager", default="kernelsu")
     plan.add_argument("--manager-ref", default="")
     plan.add_argument("--susfs", default="true")
-    plan.add_argument("--susfs-ref", default="")
-    plan.add_argument("--susfs-branch", default="")
     plan.add_argument("--nomount", default="false")
-    plan.add_argument("--nomount-ref", default="")
     plan.add_argument("--toolchain", default="auto")
     plan.add_argument("--lto", default="thin")
     plan.add_argument("--build-scope", default="image-only")

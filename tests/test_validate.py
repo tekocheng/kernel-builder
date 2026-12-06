@@ -55,7 +55,7 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.assert_rejected("build.yml choice 'kernel_source'")
 
     def test_an_input_that_is_not_forwarded_is_rejected(self):
-        self.change_simple("      enable_nomount: ${{ inputs.enable_nomount }}\n", "")
+        self.change_simple("      nomount: ${{ inputs.nomount }}\n", "")
         self.assert_rejected("never forwarded")
 
     def test_forwarding_an_undeclared_input_is_rejected(self):
@@ -80,6 +80,56 @@ class WorkflowConsistencyTests(unittest.TestCase):
         managers["kernelsu-next"]["susfs_fallback_repo"] = "owner/repo"
         path.write_text(json.dumps(managers), encoding="utf-8")
         self.assert_rejected("unknown fields ['susfs_fallback_repo']")
+
+
+class PatchConfigTests(unittest.TestCase):
+    """config/patch.json feeds the susfs and nomount dropdowns, so validate.py checks it and the menus together."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "repo"
+        shutil.copytree(REPO, self.root, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        self.validate = load_validate(self.root)
+        self.path = self.root / "config" / "patch.json"
+        self.config = json.loads(self.path.read_text(encoding="utf-8"))
+
+    def save(self):
+        self.path.write_text(json.dumps(self.config), encoding="utf-8")
+
+    def assert_rejected(self, fragment: str):
+        self.save()
+        with self.assertRaises(self.validate.ValidationError) as caught:
+            self.validate.validate()
+        self.assertIn(fragment, str(caught.exception))
+
+    def test_the_shipped_config_is_accepted(self):
+        self.save()
+        self.validate.validate()
+
+    def test_a_channel_missing_from_the_menus_is_rejected(self):
+        self.config["susfs"]["channels"]["testing"] = {"ref": "abc"}
+        self.assert_rejected("Workflow choice 'susfs' mismatch")
+
+    def test_a_default_that_is_not_a_channel_is_rejected(self):
+        self.config["nomount"]["default"] = "missing"
+        self.assert_rejected("nomount default must be one of its channels")
+
+    def test_an_unknown_channel_field_is_rejected(self):
+        self.config["susfs"]["channels"]["stable"]["commit"] = "abc"
+        self.assert_rejected("unknown fields")
+
+    def test_a_reserved_channel_name_is_rejected(self):
+        self.config["nomount"]["channels"]["none"] = {"ref": "x"}
+        self.assert_rejected("reserved name")
+
+    def test_a_nomount_channel_needs_a_ref(self):
+        self.config["nomount"]["channels"]["dev"] = {}
+        self.assert_rejected("needs a ref")
+
+    def test_a_ref_with_a_space_is_rejected(self):
+        self.config["susfs"]["channels"]["stable"]["ref"] = "two words"
+        self.assert_rejected("must be one word")
 
 
 if __name__ == "__main__":

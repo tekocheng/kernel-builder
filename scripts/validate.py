@@ -88,6 +88,7 @@ def validate() -> list[str]:
     sources = read_json(ROOT / "config" / "sources.json")
     managers = read_json(ROOT / "config" / "managers.json")
     toolchains = read_json(ROOT / "config" / "toolchains.json")
+    patch = read_json(ROOT / "config" / "patch.json")
     device_dir = ROOT / "config" / "devices"
     devices = {path.stem: read_env(path) for path in sorted(device_dir.glob("*.env"))}
     require(bool(devices), "No device .env files found")
@@ -154,6 +155,29 @@ def validate() -> list[str]:
     advanced_workflow = advanced_workflow_path.read_text(encoding="utf-8")
     require("workflow_dispatch:" in workflow and "jobs:" in workflow, "build.yml must define workflow_dispatch and jobs")
     require("workflow_dispatch:" in advanced_workflow and "workflow_call:" in advanced_workflow and "jobs:" in advanced_workflow, "build-advanced.yml must define workflow_dispatch, workflow_call, and jobs")
+    # config/patch.json: the SUSFS and NoMount versions the menus offer.
+    reserved = {"none", "off", "no", "false", "0", "true", "yes", "on", "1"}
+    for kind in ("susfs", "nomount"):
+        spec = patch.get(kind)
+        require(isinstance(spec, dict), f"config/patch.json needs a '{kind}' object")
+        repo = spec.get("repo")
+        require(isinstance(repo, str) and repo.startswith(("https://", "git@")), f"config/patch.json: {kind} repo must be an https:// or git@ address")
+        channels = spec.get("channels")
+        require(isinstance(channels, dict) and bool(channels), f"config/patch.json: {kind} needs at least one channel")
+        require(spec.get("default") in channels, f"config/patch.json: the {kind} default must be one of its channels")
+        allowed = {"ref", "branch", "note"} if kind == "susfs" else {"ref", "note"}
+        for name, channel in channels.items():
+            where = f"config/patch.json: {kind} channel '{name}'"
+            require(re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) is not None, f"{where} has a bad name; use lowercase letters, digits and dashes")
+            require(name not in reserved, f"{where} uses a reserved name")
+            require(isinstance(channel, dict), f"{where} must be an object")
+            require(set(channel) <= allowed, f"{where} has unknown fields {sorted(set(channel) - allowed)}; known fields are {sorted(allowed)}")
+            for field in ("ref", "branch"):
+                if field in channel:
+                    require(isinstance(channel[field], str) and re.fullmatch(r"\S*", channel[field]) is not None, f"{where}: {field} must be one word")
+            if kind == "nomount":
+                require(bool(channel.get("ref")), f"{where} needs a ref")
+    patch_choices = {kind: ["none", *patch[kind]["channels"]] for kind in ("susfs", "nomount")}
     expected_choices = {
         "device": sorted(devices),
         # kernel_source=custom has its own workflow (build-custom.yml), so no dropdown lists it.
@@ -161,6 +185,8 @@ def validate() -> list[str]:
         "toolchain": sorted(["auto", *toolchains.keys()]),
         "lto": ["full", "none", "thin"],
         "build_scope": ["full", "image-menu", "image-only"],
+        "susfs": sorted(patch_choices["susfs"]),
+        "nomount": sorted(patch_choices["nomount"]),
     }
     seen_names = {*managers.keys(), "all"}
     for key, entry in managers.items():
@@ -173,7 +199,7 @@ def validate() -> list[str]:
         require(actual == expected, f"Workflow choice '{input_name}' mismatch. Expected {expected}, found {actual}")
 
     simple_choices = expected_choices
-    for input_name in ("device", "kernel_source", "toolchain", "lto", "build_scope"):
+    for input_name in ("device", "kernel_source", "toolchain", "lto", "build_scope", "susfs", "nomount"):
         actual = sorted(workflow_choice_options(workflow, input_name))
         require(
             actual == simple_choices[input_name],
@@ -200,7 +226,7 @@ def validate() -> list[str]:
     for name in custom_names:
         require(name in custom_inputs, f"build-custom.yml must declare {name}")
     require(sorted(workflow_choice_options(custom_workflow, "custom_type")) == ["git", "manifest"], "build-custom.yml custom_type must offer exactly manifest and git")
-    for input_name in ("device", "toolchain", "lto", "build_scope"):
+    for input_name in ("device", "toolchain", "lto", "build_scope", "susfs", "nomount"):
         actual = sorted(workflow_choice_options(custom_workflow, input_name))
         require(actual == expected_choices[input_name], f"build-custom.yml choice '{input_name}' mismatch. Expected {expected_choices[input_name]}, found {actual}")
     custom_forward = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", custom_workflow)
@@ -230,8 +256,7 @@ def validate() -> list[str]:
 
     required_inputs = {
         "kernel_name", "source_ref",
-        "manager_ref", "enable_susfs", "enable_nomount",
-        "susfs_branch", "susfs_ref", "nomount_ref",
+        "manager_ref", "susfs", "nomount",
         "lto", "build_scope", "ccache", "uname_hash", "uname_run_id", "draft_release",
     }
     for input_name in sorted(required_inputs):
