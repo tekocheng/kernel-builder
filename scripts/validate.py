@@ -105,8 +105,11 @@ def validate() -> list[str]:
         if source["fetch"] == "git":
             require(bool(source.get("repo")) and bool(source.get("ref")), f"Git source '{key}' needs repo and ref")
         else:
-            for field in ("manifest_repo", "manifest_ref", "manifest_file", "kernel_path"):
+            # The custom template gets its manifest repository and branch from custom_source at run time.
+            template = key == "custom"
+            for field in ("manifest_file", "kernel_path") if template else ("manifest_repo", "manifest_ref", "manifest_file", "kernel_path"):
                 require(bool(source.get(field)), f"Manifest source '{key}' needs {field}")
+            require(not template or not any(source.get(field) for field in ("manifest_repo", "manifest_ref")), "The custom source template must not have a manifest_repo or manifest_ref; custom_source provides them")
         if source.get("defconfig_mode") == "single":
             require(bool(source.get("defconfig")), f"Single-defconfig source '{key}' needs defconfig")
         if source.get("modules_list"):

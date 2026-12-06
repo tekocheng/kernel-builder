@@ -20,7 +20,7 @@ on:
           - manifest
           - git
       custom_source:
-        description: "Repo to build: username/repo#branch (or a full https link). Branch is needed for manifest"
+        description: "Required. Repo to build: username/repo#branch (or a full https link). Branch is needed for manifest"
         type: string
         default: ""
       custom_path:

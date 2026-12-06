@@ -22,8 +22,6 @@
     "display": "Custom",
     "rom": "Custom manifest or Git source",
     "fetch": "manifest",
-    "manifest_repo": "aospa-shadedark/kernel_manifest",
-    "manifest_ref": "beryl-xiaomi-sm8450",
     "manifest_file": "default.xml",
     "kernel_path": "kernel_platform/xiaomi/sm8450",
     "manifest_skip": [
@@ -35,7 +33,7 @@
     "toolchain": "android-r596125",
     "modules_src": "../sm8450-modules/qcom/opensource",
     "modules_list": "config/techpack-sm8450.txt",
-    "notes": "Template for kernel_source=custom. The custom_* inputs of Build Kernel Advanced replace the manifest/Git location; with them empty this entry builds the aospa-shadedark beryl manifest."
+    "notes": "Settings that the custom_* inputs of Build Kernel Custom do not cover. The manifest or Git repository itself has no default here: custom_source must be filled in at run time."
   },
   "lineage": {
     "display": "LineageOS",

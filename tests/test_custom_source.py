@@ -39,11 +39,16 @@ class CustomSourceTests(unittest.TestCase):
     def entry(self, **values: str) -> dict:
         return plan.source_entry("custom", args(**values))
 
-    def test_empty_inputs_keep_the_template(self) -> None:
-        entry = self.entry()
-        self.assertEqual(entry["fetch"], "manifest")
-        self.assertEqual(entry["manifest_repo"], plan.SOURCES["custom"]["manifest_repo"])
-        self.assertEqual(entry["kernel_path"], plan.SOURCES["custom"]["kernel_path"])
+    def test_the_template_has_no_location_of_its_own(self) -> None:
+        template = plan.SOURCES["custom"]
+        for field in ("manifest_repo", "manifest_ref", "repo", "ref"):
+            self.assertNotIn(field, template)
+
+    def test_an_empty_custom_source_is_refused(self) -> None:
+        for kind in ("manifest", "git"):
+            with self.subTest(kind=kind):
+                self.assertIn("custom_source is empty", self._fail_entry(custom_type=kind))
+        self.assertIn("custom_source is empty", self._fail_entry(custom_path="kernel/sm8450", custom_source="  "))
 
     def test_manifest_source_with_a_branch(self) -> None:
         entry = self.entry(custom_source="aospa-shadedark/kernel_manifest#beryl-xiaomi-sm8450")
@@ -78,7 +83,7 @@ class CustomSourceTests(unittest.TestCase):
 
     def test_git_source_defaults_to_the_default_branch_and_needs_a_repo(self) -> None:
         self.assertEqual(self.entry(custom_type="git", custom_source="me/kernel")["ref"], "HEAD")
-        self.assertIn("needs custom_source", self._fail_entry(custom_type="git"))
+        self.assertIn("custom_source is empty", self._fail_entry(custom_type="git"))
 
     def test_the_template_is_not_changed_by_a_custom_build(self) -> None:
         before = dict(plan.SOURCES["custom"])

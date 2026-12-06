@@ -152,7 +152,7 @@ def custom_ref(value: str, label: str) -> str:
 
 
 def custom_entry(entry: dict, args: argparse.Namespace) -> dict:
-    """Fill the custom template from the custom_* inputs. Empty inputs keep the template's values."""
+    """Fill the custom template from the custom_* inputs. custom_source has no default and must be given."""
     kind = (getattr(args, "custom_type", "") or "manifest").strip().lower()
     # owner/repo#branch (or a URL#branch): the part after the first '#' is the branch, tag or commit.
     source, _, ref = (getattr(args, "custom_source", "") or "").strip().partition("#")
@@ -160,21 +160,17 @@ def custom_entry(entry: dict, args: argparse.Namespace) -> dict:
     ref = custom_ref(ref, "the #ref part of custom_source")
     path = (getattr(args, "custom_path", "") or "").strip()
     entry = dict(entry)
+    if not source:
+        die("custom_source is empty. Write the repository to build, for example username/repo#branch")
     if kind == "manifest":
-        if source:
-            entry["manifest_repo"] = source
-            # A different manifest has no reason to share the template's branch.
-            entry["manifest_ref"] = ref
-        elif ref:
-            entry["manifest_ref"] = ref
-        if not entry.get("manifest_ref"):
-            die("custom_source needs a #branch (for example owner/repo#branch) with custom_type=manifest")
+        if not ref:
+            die("custom_source needs a #branch (for example username/repo#branch) with custom_type=manifest")
+        entry["manifest_repo"] = source
+        entry["manifest_ref"] = ref
         if path:
             entry["kernel_path"] = safe_relative_path(path, "custom_path")
         entry["rom"] = f"Custom manifest {entry['manifest_repo']} @ {entry['manifest_ref']}"
     elif kind == "git":
-        if not source:
-            die("custom_type=git needs custom_source (the kernel repository)")
         for field in ("manifest_repo", "manifest_ref", "manifest_file", "manifest_skip", "modules_src", "modules_list"):
             entry.pop(field, None)
         entry["fetch"] = "git"

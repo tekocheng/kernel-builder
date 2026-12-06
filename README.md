@@ -107,7 +107,7 @@ The predefined sources are declared in [`config/sources.json`](config/sources.js
 | Input | Values | Description |
 |---|---|---|
 | `custom_type` | `manifest` (default), `git` | `manifest` = a repo that lists other repos (it has a `default.xml`). `git` = one kernel repository. |
-| `custom_source` | Text | The repository as `username/repo#branch` (GitHub), or an `https://`, `ssh://`, `git://` or `git@host:path` URL followed by `#branch`. The `#branch` can also be a tag or a commit. It is needed for `manifest`; for `git` an empty branch means the default branch. Left empty, the template entry `custom` in `config/sources.json` is built (the `aospa-shadedark` beryl manifest). |
+| `custom_source` | Text (required) | The repository as `username/repo#branch` (GitHub), or an `https://`, `ssh://`, `git://` or `git@host:path` URL followed by `#branch`. The `#branch` can also be a tag or a commit. Required: there is no default repository. The branch is needed for `manifest`; for `git` an empty branch means the default branch. |
 | `custom_path` | Text / empty | `manifest`: path of the kernel project inside the manifest (empty = `kernel_platform/xiaomi/sm8450`). `git`: folder that holds the kernel (empty = repository root). |
 
 | You want to build | `custom_type` | `custom_source` | `custom_path` |
