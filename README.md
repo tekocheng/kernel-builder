@@ -248,7 +248,7 @@ The ZIP holds the stock `Image`, one diff per variant in `bs_patches/` (`<manage
 - No to every manager, or no key within 20 seconds per question, installs the plain kernel. So an install from an app without key input never hangs.
 - The stock image is checked before patching and the result after patching. A mismatch aborts before anything is flashed. The Telegram message of a successful `image-menu` build carries a short version of these steps.
 
-The builder verifies every diff on the runner too: it applies the diff to the stock Image and compares the SHA-1 with the variant it came from. The ZIP is named `<device>-<source>-multi-menu-<date>.zip` whatever managers it holds (the manager list is in `build-manifest.json` and the Telegram message), and `build-manifest.json` lists the manager commits as `key=commit` pairs.
+The builder verifies every diff on the runner too: it applies the diff to the stock Image and compares the SHA-1 with the variant it came from. The ZIP is named `<device>-<source>-multi-<date>.zip` whatever managers it holds (the manager list is in `build-manifest.json` and the Telegram message), and `build-manifest.json` lists the manager commits as `key=commit` pairs.
 
 Limits:
 

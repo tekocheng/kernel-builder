@@ -1094,7 +1094,7 @@ package_patch_zip() {
   cp -f "${ROOT}/ak3/tools-extra/hpatchz" "${ROOT}/ak3/tools-extra/keycheck" "${ak}/tools/"
   chmod 755 "${ak}/tools/hpatchz" "${ak}/tools/keycheck"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
-  local name="${DEVICE}-${SOURCE_KEY}-multi-menu-${BUILD_DATE}.zip"
+  local name="${DEVICE}-${SOURCE_KEY}-multi-${BUILD_DATE}.zip"
   (
     cd "${ak}"
     zip -r9 "${RELEASE}/${name}" . -x '.git/*'
