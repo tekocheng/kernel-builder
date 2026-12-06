@@ -17,7 +17,7 @@ class ZipNameTests(unittest.TestCase):
         names = self.names()
         self.assertEqual(
             names,
-            ["${DEVICE}-${SOURCE_KEY}-${MANAGER}-${BUILD_DATE}.zip", "${DEVICE}-${SOURCE_KEY}-${slug}-menu-${BUILD_DATE}.zip"],
+            ["${DEVICE}-${SOURCE_KEY}-${MANAGER}-${BUILD_DATE}.zip", "${DEVICE}-${SOURCE_KEY}-multi-menu-${BUILD_DATE}.zip"],
         )
 
     def test_names_have_no_susfs_nomount_or_run_number(self) -> None:

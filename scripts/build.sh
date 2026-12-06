@@ -1075,7 +1075,7 @@ package_patch_zip() {
   }
 
   # bs_patches/managers.txt: key;display name;sha1 of the manager image;sha1 of the SUSFS image or "-"
-  local key display wants sha_m sha_s slug="" shown=""
+  local key display wants sha_m sha_s shown=""
   : > "${ak}/bs_patches/managers.txt"
   while IFS=';' read -r key display wants; do
     sha_m="$(sha1sum "${v}/Image_${key}" | awk '{print $1}')"
@@ -1087,7 +1087,6 @@ package_patch_zip() {
       make_diff "${key}-susfs" "${v}/Image_${key}-susfs" "${sha_s}"
     fi
     printf '%s;%s;%s;%s\n' "${key}" "${display}" "${sha_m}" "${sha_s}" >> "${ak}/bs_patches/managers.txt"
-    slug+="${slug:+_}${key}"
     shown+="${shown:+, }\`${key}.p\`"
     [[ "${wants}" == "true" ]] && shown+=", \`${key}-susfs.p\`"
   done < "${SRC}/menu/entries.txt"
@@ -1095,7 +1094,7 @@ package_patch_zip() {
   cp -f "${ROOT}/ak3/tools-extra/hpatchz" "${ROOT}/ak3/tools-extra/keycheck" "${ak}/tools/"
   chmod 755 "${ak}/tools/hpatchz" "${ak}/tools/keycheck"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
-  local name="${DEVICE}-${SOURCE_KEY}-${slug}-menu-${BUILD_DATE}.zip"
+  local name="${DEVICE}-${SOURCE_KEY}-multi-menu-${BUILD_DATE}.zip"
   (
     cd "${ak}"
     zip -r9 "${RELEASE}/${name}" . -x '.git/*'
