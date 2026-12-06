@@ -59,7 +59,7 @@ class NotifyTelegramTests(unittest.TestCase):
             args = (tmp / "args.txt").read_text()
             self.assertIn("\u274c Build failed: marble / aospa-shadedark / kernelsu (r62)", args)
             self.assertIn("uname: 5.10.272-vertex-gabc-ab1", args)
-            self.assertIn("zip: marble-aospa-shadedark-r62.zip", args)
+            self.assertNotIn("zip:", args)  # the attachment already shows the file name
             self.assertNotIn("SECRET", args)
             self.assertIn("bot123:SECRET/sendMessage", (tmp / "stdin.txt").read_text())
 
