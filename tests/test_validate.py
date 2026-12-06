@@ -46,10 +46,6 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.change_simple("          - melt\n", "")
         self.assert_rejected("build.yml choice 'kernel_source'")
 
-    def test_a_scope_missing_from_the_simple_menu_is_rejected(self):
-        self.change_simple("          - image-menu\n", "")
-        self.assert_rejected("build.yml choice 'build_scope'")
-
     def test_the_simple_menu_must_not_offer_a_custom_source(self):
         self.change_simple("          - melt\n", "          - melt\n          - custom\n")
         self.assert_rejected("build.yml choice 'kernel_source'")
@@ -80,6 +76,18 @@ class WorkflowConsistencyTests(unittest.TestCase):
         managers["kernelsu-next"]["susfs_fallback_repo"] = "owner/repo"
         path.write_text(json.dumps(managers), encoding="utf-8")
         self.assert_rejected("unknown fields ['susfs_fallback_repo']")
+
+    def test_a_manager_missing_from_the_simple_dropdown_is_rejected(self):
+        self.change_simple("          - bakasu\n", "")
+        self.assert_rejected("build.yml choice 'manager'")
+
+    def test_the_simple_menu_must_stay_image_only(self):
+        self.change_simple("      build_scope: image-only\n", "      build_scope: full\n")
+        self.assert_rejected("build_scope: image-only")
+
+    def test_the_manager_ref_must_be_forwarded(self):
+        self.change_simple("      manager_ref: ${{ inputs.manager_ref }}\n", "      manager_ref: \"\"\n")
+        self.assert_rejected("never forwarded")
 
 
 class PatchConfigTests(unittest.TestCase):

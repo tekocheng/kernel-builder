@@ -21,7 +21,7 @@ The AnyKernel3 installer has `do.modules=0`, so the flashable ZIP installs the k
 
 1. Push or fork this repository to GitHub.
 2. Open **Actions** → **Build Kernel** → **Run workflow** for the recommended compact menu. Use **Build Kernel Advanced** when you need other managers, manager or source refs, or compiler/SUSFS/NoMount overrides.
-3. In the simple workflow, choose the device, source, and build options. It builds official KernelSU; use Build Kernel Advanced for the other managers.
+3. In the simple workflow, choose the device, source, manager, and build options. It builds one image-only ZIP for the manager you pick; use Build Kernel Advanced for several managers, `image-menu`, or `full`.
 4. Open the completed workflow run and download the artifact: one per source in `image-menu` mode, or one per source/manager pair in the other modes.
 5. Check `build-info.txt` and the ZIP name before flashing. Only flash a build that matches the device and ROM/kernel base it was built for.
 
@@ -31,7 +31,7 @@ Runner disk cleanup and swap setup are implemented in the reusable composite act
 
 ### Simple workflow inputs
 
-`Build Kernel` keeps a short menu: device, kernel source, SUSFS and NoMount (each a dropdown: none, or a version from `config/patch.json`), toolchain, LTO, the kernel name and two uname switches, build scope, and draft release. It always builds official KernelSU (tiann); KernelSU-Next, SukiSU Nova and BakaSU are in Build Kernel Advanced. `kernel_name` sets the `-name` part of the uname; empty uses the source's own name. The compiler cache uses its safe default automatically. By default the uname gets `-g<commit>` and `-ab<run id>`; tick `uname_match_source` to keep it exactly as the source builds it, which is the same as `uname_hash=false` and `uname_run_id=off` in Build Kernel Advanced. Tick `uname_aospa_style` (AOSPA source only) for the official AOSPA uname, the same as `uname_style=aospa` in Build Kernel Advanced; it wins over `uname_match_source`.
+`Build Kernel` keeps a short menu: device, kernel source, root manager (a dropdown: `kernelsu` is the official tiann one, plus `kernelsu-next`, `sukisu-nova` and `bakasu`) with an optional `manager_ref` (branch, tag or commit), SUSFS and NoMount (each a dropdown: none, or a version from `config/patch.json`), toolchain, LTO, the kernel name and two uname switches, and draft release. It always builds image-only: one flashable ZIP for the one manager you pick. Several managers at once, `image-menu`, `full` and `source_ref` are in Build Kernel Advanced. `kernel_name` sets the `-name` part of the uname; empty uses the source's own name. The compiler cache uses its safe default automatically. By default the uname gets `-g<commit>` and `-ab<run id>`; tick `uname_match_source` to keep it exactly as the source builds it, which is the same as `uname_hash=false` and `uname_run_id=off` in Build Kernel Advanced. Tick `uname_aospa_style` (AOSPA source only) for the official AOSPA uname, the same as `uname_style=aospa` in Build Kernel Advanced; it wins over `uname_match_source`.
 
 ### Advanced workflow
 

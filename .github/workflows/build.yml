@@ -21,6 +21,19 @@ on:
           - lunaris
           - melt
           - bouquet
+      manager:
+        description: "Root manager (kernelsu = official tiann)"
+        type: choice
+        default: kernelsu
+        options:
+          - kernelsu
+          - kernelsu-next
+          - sukisu-nova
+          - bakasu
+      manager_ref:
+        description: "Manager branch, tag or commit (empty = the preset's)"
+        type: string
+        default: ""
       susfs:
         description: "SUSFS (none, latest = branch tip, stable = the version pinned in config/patch.json)"
         type: choice
@@ -67,14 +80,6 @@ on:
         description: "AOSPA-style uname: -<branch>-<kernel>-m<modules>-d<devicetrees> (AOSPA source only)"
         type: boolean
         default: false
-      build_scope:
-        description: "What to build (image-menu = one ZIP with a volume-key menu)"
-        type: choice
-        default: image-menu
-        options:
-          - image-only
-          - full
-          - image-menu
       draft_release:
         description: "Make a draft GitHub release"
         type: boolean
@@ -93,13 +98,16 @@ jobs:
       kernel_name: ${{ inputs.kernel_name }}
       kernel_source: ${{ inputs.kernel_source }}
       source_ref: ""
-      build_kernelsu: true
-      manager_ref: ""
+      build_kernelsu: ${{ inputs.manager == 'kernelsu' }}
+      build_kernelsu_next: ${{ inputs.manager == 'kernelsu-next' }}
+      build_sukisu_nova: ${{ inputs.manager == 'sukisu-nova' }}
+      build_bakasu: ${{ inputs.manager == 'bakasu' }}
+      manager_ref: ${{ inputs.manager_ref }}
       susfs: ${{ inputs.susfs }}
       nomount: ${{ inputs.nomount }}
       toolchain: ${{ inputs.toolchain }}
       lto: ${{ inputs.lto }}
-      build_scope: ${{ inputs.build_scope }}
+      build_scope: image-only
       ccache: true
       uname_hash: ${{ !inputs.uname_match_source }}
       uname_run_id: ${{ inputs.uname_match_source && 'off' || 'auto' }}

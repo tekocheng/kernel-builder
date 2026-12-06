@@ -198,13 +198,17 @@ def validate() -> list[str]:
         actual = sorted(workflow_choice_options(advanced_workflow, input_name))
         require(actual == expected, f"Workflow choice '{input_name}' mismatch. Expected {expected}, found {actual}")
 
-    simple_choices = expected_choices
-    for input_name in ("device", "kernel_source", "toolchain", "lto", "build_scope", "susfs", "nomount"):
+    # The simple menu also picks one manager from a dropdown, where build-advanced.yml has one checkbox per manager.
+    simple_choices = {**expected_choices, "manager": sorted(key for key in managers if key != "none")}
+    for input_name in ("device", "kernel_source", "manager", "toolchain", "lto", "susfs", "nomount"):
         actual = sorted(workflow_choice_options(workflow, input_name))
         require(
             actual == simple_choices[input_name],
             f"build.yml choice '{input_name}' mismatch. Expected {simple_choices[input_name]}, found {actual}",
         )
+
+    # build.yml focuses on image-only: one flashable ZIP for the one manager picked. The other scopes are in build-advanced.yml.
+    require(re.search(r"(?m)^      build_scope: image-only\s*$", workflow) is not None, "build.yml must pass build_scope: image-only to build-advanced.yml")
 
     # GitHub rejects a workflow_dispatch with more than 25 inputs, and the whole workflow then fails to load.
     simple_inputs = section_inputs(workflow, "workflow_dispatch", "build.yml")
