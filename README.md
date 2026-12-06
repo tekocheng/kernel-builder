@@ -91,12 +91,12 @@ The predefined sources are declared in [`config/sources.json`](config/sources.js
 | Key | Repository / revision | Fetch method | Intended ROM / base | Toolchain (`auto`) |
 |---|---|---|---|---|
 | `aospa-shadedark` | [aospa-shadedark/kernel_manifest](https://github.com/aospa-shadedark/kernel_manifest), `calcite-xiaomi-sm8450` | `manifest` | Paranoid Android (Calcite) | `android-r596125` |
-| `infinityx` | [aosp-pablo/android_kernel_xiaomi_sm8450](https://github.com/aosp-pablo/android_kernel_xiaomi_sm8450), `17` | `git` | AOSP / LOS-based | `llvm-23.1.6` |
-| `lineage` | [LineageOS/android_kernel_xiaomi_sm8450](https://github.com/LineageOS/android_kernel_xiaomi_sm8450), `lineage-24.0` | `git` | LineageOS official | `llvm-23.1.6` |
-| `shinkai` | [nekoshirro/platform_kernel_xiaomi_marble](https://github.com/nekoshirro/platform_kernel_xiaomi_marble), `17` (modules and devicetrees from branch `16`) | `git` | AOSP / Shinkai Project | `llvm-23.1.6` |
-| `lunaris` | [dhanush281/android_kernel_xiaomi_sm8450](https://github.com/dhanush281/android_kernel_xiaomi_sm8450), `lineage-23.2` (modules and devicetrees from branch `16.2`) | `git` | Lunaris AOSP | `llvm-23.1.6` |
-| `melt` | [Pzqqt/android_kernel_xiaomi_marble](https://github.com/Pzqqt/android_kernel_xiaomi_marble), `melt-rebase` | `git` | HyperOS | `llvm-23.1.6` |
-| `bouquet` | [Pzqqt/android_kernel_xiaomi_marble](https://github.com/Pzqqt/android_kernel_xiaomi_marble), `bouquet_ci` | `git` | AOSP / LOS-based | `llvm-slim-23.1.6` |
+| `infinityx` | [aosp-pablo/android_kernel_xiaomi_sm8450](https://github.com/aosp-pablo/android_kernel_xiaomi_sm8450), `17` | `git` | AOSP / LOS-based | `llvm-23.1.7` |
+| `lineage` | [LineageOS/android_kernel_xiaomi_sm8450](https://github.com/LineageOS/android_kernel_xiaomi_sm8450), `lineage-24.0` | `git` | LineageOS official | `llvm-23.1.7` |
+| `shinkai` | [nekoshirro/platform_kernel_xiaomi_marble](https://github.com/nekoshirro/platform_kernel_xiaomi_marble), `17` (modules and devicetrees from branch `16`) | `git` | AOSP / Shinkai Project | `llvm-23.1.7` |
+| `lunaris` | [dhanush281/android_kernel_xiaomi_sm8450](https://github.com/dhanush281/android_kernel_xiaomi_sm8450), `lineage-23.2` (modules and devicetrees from branch `16.2`) | `git` | Lunaris AOSP | `llvm-23.1.7` |
+| `melt` | [Pzqqt/android_kernel_xiaomi_marble](https://github.com/Pzqqt/android_kernel_xiaomi_marble), `melt-rebase` | `git` | HyperOS | `llvm-23.1.7` |
+| `bouquet` | [Pzqqt/android_kernel_xiaomi_marble](https://github.com/Pzqqt/android_kernel_xiaomi_marble), `bouquet_ci` | `git` | AOSP / LOS-based | `llvm-slim-23.1.7` |
 
 **ROM compatibility matters.** The `melt` preset is labelled for HyperOS in its source configuration. Do not assume a kernel built for one ROM/base is interchangeable with another.
 
@@ -141,8 +141,8 @@ Toolchain definitions live in [`config/toolchains.json`](config/toolchains.json)
 | Key | Compiler source | Configuration |
 |---|---|---|
 | `android-r596125` | [Google AOSP prebuilts](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86), branch `main-kernel`, directory `clang-r596125` | Official Google clang-r596125. Fetched with a sparse git checkout of that one directory, so no checksum applies; the checked-out commit is recorded instead. |
-| `llvm-23.1.6` | [LLVM Project](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.6) | Upstream LLVM 23.1.6; `max_jobs=2` caps parallel make jobs for this toolchain. It is marked as the global default. |
-| `llvm-slim-23.1.6` | [kernel.org slim LLVM](https://mirrors.edge.kernel.org/pub/tools/llvm/) | Slim LLVM 23.1.6 (`llvm-23.1.6-x86_64.tar.xz`); `max_jobs=2`. Not a global default. Used automatically for the `bouquet` source, matching the upstream `bouquet_ci` workflow. |
+| `llvm-23.1.7` | [LLVM Project](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.7) | Upstream LLVM 23.1.7; `max_jobs=2` caps parallel make jobs for this toolchain. It is marked as the global default. |
+| `llvm-slim-23.1.7` | [kernel.org slim LLVM](https://mirrors.edge.kernel.org/pub/tools/llvm/) | Slim LLVM 23.1.7 (`llvm-23.1.7-x86_64.tar.xz`); `max_jobs=2`. Not a global default. Used automatically for the `bouquet` source, matching the upstream `bouquet_ci` workflow. |
 | `alchemist-llvm-23` | [nekoshirro/Alchemist-LLVM](https://github.com/nekoshirro/Alchemist-LLVM) | Alchemist LLVM 23 (clang 23.0.1), release `lto-20261105`, pinned by SHA-256; `max_jobs=2`. Not a default. |
 
 A toolchain entry is either an archive (`url`) or a git directory (`git`, `branch`, `dir`). For a git entry the builder runs a shallow, filtered clone of the branch and checks out only `dir`, then records the commit in `toolchain-commit.txt` and in `build-manifest.json`. The first run downloads the whole clang directory, which is large; later runs reuse the Actions cache. A git checkout has no archive to hash, so `sha256` applies to archive entries only.
@@ -306,7 +306,7 @@ Add a source object to [`config/sources.json`](config/sources.json). To select i
   "repo": "LineageOS/android_kernel_xiaomi_sm8450",
   "ref": "lineage-23.2",
   "defconfig_mode": "gki_fragments",
-  "toolchain": "llvm-23.1.6",
+  "toolchain": "llvm-23.1.7",
   "modules_src": "../sm8450-modules/qcom/opensource",
   "modules_list": "config/techpack-sm8450.txt",
   "extra": [

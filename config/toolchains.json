@@ -5,16 +5,16 @@
     "dir": "clang-r596125",
     "notes": "Official Google AOSP clang-r596125 from android.googlesource.com (branch main-kernel), fetched with a sparse git checkout of that one directory."
   },
-  "llvm-23.1.6": {
-    "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-Linux-X64.tar.xz",
+  "llvm-23.1.7": {
+    "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-X64.tar.xz",
     "max_jobs": 2,
     "default": true,
-    "notes": "Upstream LLVM 23.1.6 release. Make jobs are capped to stay inside runner memory."
+    "notes": "Upstream LLVM 23.1.7 release. Make jobs are capped to stay inside runner memory."
   },
-  "llvm-slim-23.1.6": {
-    "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.6-x86_64.tar.xz",
+  "llvm-slim-23.1.7": {
+    "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz",
     "max_jobs": 2,
-    "notes": "Slim LLVM 23.1.6 from kernel.org (smaller download, built for kernel use). Make jobs are capped like the upstream LLVM entry."
+    "notes": "Slim LLVM 23.1.7 from kernel.org (smaller download, built for kernel use). Make jobs are capped like the upstream LLVM entry."
   },
   "alchemist-llvm-23": {
     "url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261105/Alchemist-LLVM-23-20261105.tar.xz",

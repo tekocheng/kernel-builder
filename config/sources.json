@@ -44,7 +44,7 @@
     "repo": "LineageOS/android_kernel_xiaomi_sm8450",
     "ref": "lineage-24.0",
     "defconfig_mode": "gki_fragments",
-    "toolchain": "llvm-23.1.6",
+    "toolchain": "llvm-23.1.7",
     "modules_src": "../sm8450-modules/qcom/opensource",
     "modules_list": "config/techpack-sm8450.txt",
     "extra": [
@@ -67,7 +67,7 @@
     "repo": "aosp-pablo/android_kernel_xiaomi_sm8450",
     "ref": "17",
     "defconfig_mode": "gki_fragments",
-    "toolchain": "llvm-23.1.6",
+    "toolchain": "llvm-23.1.7",
     "modules_src": "../sm8450-modules/qcom/opensource",
     "modules_list": "config/techpack-sm8450.txt",
     "extra": [
@@ -97,7 +97,7 @@
       "vendor/extra.config"
     ],
     "builtin_nomount": true,
-    "toolchain": "llvm-23.1.6",
+    "toolchain": "llvm-23.1.7",
     "modules_src": "../sm8450-modules/qcom/opensource",
     "modules_list": "config/techpack-sm8450.txt",
     "extra": [
@@ -121,7 +121,7 @@
     "repo": "dhanush281/android_kernel_xiaomi_sm8450",
     "ref": "lineage-23.2",
     "defconfig_mode": "gki_fragments",
-    "toolchain": "llvm-23.1.6",
+    "toolchain": "llvm-23.1.7",
     "modules_src": "../sm8450-modules/qcom/opensource",
     "modules_list": "config/techpack-sm8450.txt",
     "extra": [
@@ -146,7 +146,7 @@
     "ref": "melt-rebase",
     "defconfig_mode": "single",
     "defconfig": "marble_defconfig",
-    "toolchain": "llvm-23.1.6",
+    "toolchain": "llvm-23.1.7",
     "notes": "Single-tree HyperOS kernel. Flash the Image on stock HyperOS only."
   },
   "bouquet": {
@@ -157,6 +157,6 @@
     "ref": "bouquet_ci",
     "defconfig_mode": "single",
     "defconfig": "marble_defconfig",
-    "toolchain": "llvm-slim-23.1.6"
+    "toolchain": "llvm-slim-23.1.7"
   }
 }

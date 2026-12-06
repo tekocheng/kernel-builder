@@ -68,8 +68,8 @@ on:
         options:
           - auto
           - android-r596125
-          - llvm-23.1.6
-          - llvm-slim-23.1.6
+          - llvm-23.1.7
+          - llvm-slim-23.1.7
           - alchemist-llvm-23
       lto:
         description: "LTO (thin is safe, full needs ~30 GB RAM+swap and is slow on hosted runners)"

@@ -57,7 +57,7 @@ class NotifyTelegramTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0)
             args = (tmp / "args.txt").read_text()
-            self.assertIn("\u274c Build failed: marble / aospa-shadedark / kernelsu (r62)", args)
+            self.assertIn("\u274c Build failed: marble / aospa-shadedark / kernelsu", args)
             self.assertIn("uname: 5.10.272-vertex-gabc-ab1", args)
             self.assertNotIn("zip:", args)  # the attachment already shows the file name
             self.assertNotIn("SECRET", args)
@@ -197,7 +197,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("--http1.1", args)
             self.assertIn("Expect:", args)
             self.assertIn("--speed-time", args)
-            self.assertIn("\u2705 Build succeeded: marble / aospa-shadedark / kernelsu (r62)", args)
+            self.assertIn("\u2705 Build succeeded: marble / aospa-shadedark / kernelsu", args)
             self.assertIn("sha256: " + "a" * 64, args)
             self.assertIn("bot123:SECRET/sendDocument", stdin)
             self.assertNotIn("sendMessage", stdin)

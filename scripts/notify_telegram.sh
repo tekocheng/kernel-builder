@@ -35,7 +35,7 @@ zip_name="${zip_path##*/}"
 # The Bot API accepts uploads up to 50 MB. Stay a little below it.
 max_zip_bytes="${MAX_ZIP_BYTES:-51380224}"
 
-text="${icon} ${word}: ${DEVICE:-?} / ${SOURCE:-?} / ${MANAGER:-?} (r${RUN_NUMBER:-?})"
+text="${icon} ${word}: ${DEVICE:-?} / ${SOURCE:-?} / ${MANAGER:-?}"
 [[ -n "${uname_line}" ]] && text+=$'\n'"uname: ${uname_line}"
 # The ZIP is sent as the attachment, so its name is not repeated in the text.
 # A successful build needs no run link; a failed or cancelled one keeps it for the logs.
