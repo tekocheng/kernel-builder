@@ -117,7 +117,7 @@
     "rom": "Lunaris AOSP",
     "fetch": "git",
     "repo": "dhanush281/android_kernel_xiaomi_sm8450",
-    "ref": "lineage-23.2",
+    "ref": "5.10.276",
     "defconfig_mode": "gki_fragments",
     "toolchain": "llvm-23.1.7",
     "modules_src": "../sm8450-modules/qcom/opensource",
@@ -134,7 +134,7 @@
         "dest": "../sm8450-devicetrees"
       }
     ],
-    "notes": "Kernel branch lineage-23.2 (Android 16 QPR2) with the matching 16.2 modules and devicetrees branches. The kernel branch lineage-24.0 is identical to the official LineageOS source."
+    "notes": "Kernel branch 5.10.276 of dhanush281/android_kernel_xiaomi_sm8450, with the modules and devicetrees from their 16.2 branches."
   },
   "melt": {
     "display": "Melt",

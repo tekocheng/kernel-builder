@@ -94,7 +94,7 @@ The predefined sources are declared in [`config/sources.json`](config/sources.js
 | `infinityx` | [aosp-pablo/android_kernel_xiaomi_sm8450](https://github.com/aosp-pablo/android_kernel_xiaomi_sm8450), `17` | `git` | AOSP / LOS-based | `llvm-23.1.7` |
 | `lineage` | [LineageOS/android_kernel_xiaomi_sm8450](https://github.com/LineageOS/android_kernel_xiaomi_sm8450), `lineage-24.0` | `git` | LineageOS official | `llvm-23.1.7` |
 | `shinkai` | [nekoshirro/platform_kernel_xiaomi_marble](https://github.com/nekoshirro/platform_kernel_xiaomi_marble), `17` (modules and devicetrees from branch `16`) | `git` | AOSP / Shinkai Project | `llvm-23.1.7` |
-| `lunaris` | [dhanush281/android_kernel_xiaomi_sm8450](https://github.com/dhanush281/android_kernel_xiaomi_sm8450), `lineage-23.2` (modules and devicetrees from branch `16.2`) | `git` | Lunaris AOSP | `llvm-23.1.7` |
+| `lunaris` | [dhanush281/android_kernel_xiaomi_sm8450](https://github.com/dhanush281/android_kernel_xiaomi_sm8450), `5.10.276` (modules and devicetrees from branch `16.2`) | `git` | Lunaris AOSP | `llvm-23.1.7` |
 | `melt` | [Pzqqt/android_kernel_xiaomi_marble](https://github.com/Pzqqt/android_kernel_xiaomi_marble), `melt-rebase` | `git` | HyperOS | `llvm-23.1.7` |
 | `bouquet` | [Pzqqt/android_kernel_xiaomi_marble](https://github.com/Pzqqt/android_kernel_xiaomi_marble), `bouquet_ci` | `git` | AOSP / LOS-based | `llvm-slim-23.1.7` |
 
@@ -441,7 +441,7 @@ This repository coordinates and automates the work of the projects below. Credit
 **Kernel sources**
 
 - [aospa-shadedark](https://github.com/aospa-shadedark): AOSPA kernel manifest and SM8450 kernel trees; the manifest also pulls build tooling from [pa-gr](https://github.com/pa-gr).
-- [dhanush281](https://github.com/dhanush281): Lunaris AOSP kernel, modules, and device trees (`lineage-23.2` and `16.2`).
+- [dhanush281](https://github.com/dhanush281): Lunaris AOSP kernel, modules, and device trees (`5.10.276` and `16.2`).
 - [nekoshirro](https://github.com/nekoshirro): Shinkai Project kernel (`platform_kernel_xiaomi_marble`) with its modules and devicetrees, and the Alchemist LLVM toolchain.
 - [LineageOS](https://github.com/LineageOS): official SM8450 kernel, modules, and device trees (`lineage-24.0`).
 - [aosp-pablo](https://github.com/aosp-pablo): AOSP / LineageOS-based SM8450 kernel, modules, and device trees.
