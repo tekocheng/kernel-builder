@@ -12,6 +12,7 @@ custom_* inputs of Build Kernel Advanced.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shlex
@@ -255,6 +256,12 @@ def resolve_toolchain(name: str, source: dict) -> tuple[str, dict]:
     if name not in TOOLCHAINS:
         die(f"Unknown toolchain '{name}'. Known: auto, {', '.join(TOOLCHAINS)}. Add it to config/toolchains.json")
     return name, dict(TOOLCHAINS[name])
+
+
+def toolchain_cache_id(entry: dict) -> str:
+    """12 hex characters that change when the place a toolchain is downloaded from changes."""
+    where = {key: entry.get(key, "") for key in ("url", "sha256", "git", "branch", "dir")}
+    return hashlib.sha256(json.dumps(where, sort_keys=True).encode("utf-8")).hexdigest()[:12]
 
 
 PLACEHOLDER = "CHANGE_ME"
@@ -611,15 +618,19 @@ def emit_matrix(args: argparse.Namespace) -> None:
             managers.remove("none")
     load_device(args.device)
     # Validate common build options once, before any matrix jobs are scheduled.
+    toolchain_name, toolchain_entry = "", {}
     for entry in selected_entries:
-        resolve_toolchain(args.toolchain, entry)
+        toolchain_name, toolchain_entry = resolve_toolchain(args.toolchain, entry)
     if len(managers) > 1 and args.manager_ref.strip():
         print("::warning::manager_ref is shared by every manager in this matrix; verify that the ref exists in each selected manager", file=sys.stderr)
+    # The toolchain name and an id of where it comes from key the toolchain cache in the workflow. The id changes
+    # only when that toolchain's download settings change, not when any other file does.
+    toolchain = {"toolchain": toolchain_name, "toolchain_id": toolchain_cache_id(toolchain_entry)}
     if getattr(args, "build_scope", "image-only") == "image-menu":
         # One runner builds every manager of a source and ships them in a single menu ZIP.
-        include = [{"source": source, "manager": ",".join(managers)} for source in sources]
+        include = [{"source": source, "manager": ",".join(managers), **toolchain} for source in sources]
     else:
-        include = [{"source": source, "manager": manager} for source in sources for manager in managers]
+        include = [{"source": source, "manager": manager, **toolchain} for source in sources for manager in managers]
     payload = json.dumps({"include": include}, separators=(",", ":"))
     if args.github_output:
         delimiter = "MATRIX_JSON"

@@ -291,17 +291,24 @@ jobs:
           build_scope: ${{ inputs.build_scope }}
           config: config/runner.json
 
-      - name: Restore toolchain and ccache
+      - name: Restore toolchain
+        uses: actions/cache@v6
+        with:
+          path: toolchains/${{ matrix.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ matrix.toolchain }}-${{ matrix.toolchain_id }}
+
+      # A new ccache is saved after every run, under a key with the run id. The next run restores the newest one
+      # of the same device and source (restore-keys), so the cache rolls forward and old ones are evicted.
+      - name: Restore ccache
+        if: ${{ inputs.ccache }}
         uses: actions/cache@v6
         with:
           path: |
-            toolchains
             /home/runner/.ccache
             /home/runner/.cache/thinlto
-          key: kernel-tools-v2-${{ runner.os }}-${{ inputs.toolchain }}-${{ hashFiles('scripts/build.sh', 'scripts/plan.py', 'scripts/safe_extract.py', 'config/sources.json', 'config/toolchains.json') }}
+          key: ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ github.run_id }}-${{ strategy.job-index }}
           restore-keys: |
-            kernel-tools-v2-${{ runner.os }}-${{ inputs.toolchain }}-
-            kernel-tools-v2-${{ runner.os }}-
+            ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-
 
       - name: Build
         env:

@@ -593,7 +593,8 @@ make_kernel() {
     export CCACHE_DIR="${CCACHE_DIR:-${HOME}/.ccache}"
     export CCACHE_COMPILERCHECK=content
     export CCACHE_NOHASHDIR=true
-    ccache -M 6G >/dev/null
+    # Small enough that the rolling ccache of a source fits several times into the 10 GB cache limit of a repository.
+    ccache -M "${CCACHE_MAXSIZE:-2G}" >/dev/null
     ccache -o compression=true || true
     ccache -z || true
     cc="ccache clang"
