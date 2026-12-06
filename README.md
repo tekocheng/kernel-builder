@@ -123,7 +123,7 @@ Notes:
 - **Toolchain:** `auto` uses `android-r596125`, the same as `aospa-shadedark`. Pick another toolchain in the `toolchain` input if the kernel needs it.
 - **uname:** `uname_style=aospa` works with a custom manifest that has the kernel, `sm8450-modules` and `sm8450-devicetrees` projects.
 - **Public repositories only.** Credentials in a URL, query strings and unknown transports (`ext::`, `file://`, plain `http://`) are refused before any download. The plan job checks the inputs, so a typo fails in seconds.
-- Artifact and ZIP names use `custom` as the source, for example `marble-custom-kernelsu-r<run-number>`. `build-info.txt` and the metadata record the real repository and revision.
+- Artifact and ZIP names use `custom` as the source, for example the ZIP `marble-custom-kernelsu-20261206.zip`. `build-info.txt` and the metadata record the real repository and revision.
 - The `custom_*` inputs exist in `build-advanced.yml` only as `workflow_call` inputs (25 of 25), so its own form stays at 22 of 25 inputs.
 
 ### Source-specific fetch details
@@ -248,7 +248,7 @@ The ZIP holds the stock `Image`, one diff per variant in `bs_patches/` (`<manage
 - No to every manager, or no key within 20 seconds per question, installs the plain kernel. So an install from an app without key input never hangs.
 - The stock image is checked before patching and the result after patching. A mismatch aborts before anything is flashed. The Telegram message of a successful `image-menu` build carries a short version of these steps.
 
-The builder verifies every diff on the runner too: it applies the diff to the stock Image and compares the SHA-1 with the variant it came from. The ZIP is named `<device>-<source>-<manager>_<manager>-menu-r<run>.zip`, and `build-manifest.json` lists the manager commits as `key=commit` pairs.
+The builder verifies every diff on the runner too: it applies the diff to the stock Image and compares the SHA-1 with the variant it came from. The ZIP is named `<device>-<source>-<manager>_<manager>-menu-<date>.zip`, and `build-manifest.json` lists the manager commits as `key=commit` pairs.
 
 Limits:
 
@@ -266,7 +266,7 @@ Each build writes to `release/` and the workflow uploads that directory as its A
 
 | Output | Description |
 |---|---|
-| `<device>-<source>-<manager>-<susfs-tag>-<nomount-tag>-r<run>.zip` | Flashable AnyKernel3 ZIP containing the kernel image. `susfs-tag` is `susfs` or `nosusfs`; `nomount-tag` is `nm-on` or `nm-off`. |
+| `<device>-<source>-<manager>-<date>.zip` | Flashable AnyKernel3 ZIP containing the kernel image. `date` is the build date as `YYYYMMDD` (time zone `Asia/Makassar`; set `BUILD_TZ` to change it, or `BUILD_DATE` to set the date). Whether SUSFS and NoMount are in the build is in `build-info.txt` and the Telegram message, not in the file name. |
 | `<zip-name>.sha256` | SHA-256 checksum for the ZIP. |
 | `Image`, `Image.gz`, or `Image.gz-dtb` | The raw compiled image copied into `release/`, when that is the image produced by the kernel tree. |
 | `build-info.txt` | Human-readable summary, including ZIP checksum and links to provenance files. |

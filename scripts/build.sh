@@ -27,6 +27,8 @@ CUSTOM_PATH="${CUSTOM_PATH:-}"
 MANAGER="${MANAGER:-kernelsu}"
 MANAGER_REF="${MANAGER_REF:-}"
 MANAGER_REF_INPUT="${MANAGER_REF}"
+# Date in the ZIP file names (YYYYMMDD). BUILD_TZ picks the time zone; BUILD_DATE sets the date itself.
+BUILD_DATE="${BUILD_DATE:-$(TZ="${BUILD_TZ:-Asia/Makassar}" date +%Y%m%d)}"
 # none, or a channel from config/patch.json. The old true and false still work.
 SUSFS_CHOICE="${SUSFS_CHOICE:-true}"
 NOMOUNT_CHOICE="${NOMOUNT_CHOICE:-${NOMOUNT:-false}}"
@@ -882,8 +884,7 @@ PYAK
   [[ -n "${image}" ]] || die "No packaged kernel image found in ${RELEASE}"
   cp -f "${image}" "${ak}/"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
-  local run="${GITHUB_RUN_NUMBER:-local}"
-  local name="${DEVICE}-${SOURCE_KEY}-${MANAGER}-${susfs_tag}-${nm_tag}-r${run}.zip"
+  local name="${DEVICE}-${SOURCE_KEY}-${MANAGER}-${BUILD_DATE}.zip"
   (
     cd "${ak}"
     zip -r9 "${RELEASE}/${name}" . -x '.git/*'
@@ -1094,8 +1095,7 @@ package_patch_zip() {
   cp -f "${ROOT}/ak3/tools-extra/hpatchz" "${ROOT}/ak3/tools-extra/keycheck" "${ak}/tools/"
   chmod 755 "${ak}/tools/hpatchz" "${ak}/tools/keycheck"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
-  local run="${GITHUB_RUN_NUMBER:-local}"
-  local name="${DEVICE}-${SOURCE_KEY}-${slug}-menu-r${run}.zip"
+  local name="${DEVICE}-${SOURCE_KEY}-${slug}-menu-${BUILD_DATE}.zip"
   (
     cd "${ak}"
     zip -r9 "${RELEASE}/${name}" . -x '.git/*'
