@@ -41,7 +41,10 @@ TOOLCHAIN_SHA256="${TOOLCHAIN_SHA256:-}"
 # kernel-only: one Image per ZIP (default). patch-menu: stock Image plus ksu/susfs diffs and a Vol+/Vol- menu.
 # The workflow selects patch-menu with build_scope=image-menu (GitHub allows at most 25 dispatch inputs).
 AK3_STYLE="${AK3_STYLE:-kernel-only}"
-HDIFFPATCH_REF="${HDIFFPATCH_REF:-v5.1.3}"
+# hdiffz/hpatchz come from the official HDiffPatch release ZIP. v4.12.x is the generation of the hpatchz
+# in ak3/tools-extra (from the Bouquet Kernel ZIP). HDIFFPATCH_SHA256 (optional) pins the ZIP.
+HDIFFPATCH_VERSION="${HDIFFPATCH_VERSION:-v4.12.2}"
+HDIFFPATCH_SHA256="${HDIFFPATCH_SHA256:-}"
 
 SRC="${ROOT}/src"
 RELEASE="${ROOT}/release"
@@ -913,16 +916,20 @@ PYAK
 build_hdiffz() {
   # hdiffz writes the diffs; hpatchz on the host checks that they apply.
   local dir="${SRC}/HDiffPatch"
-  if [[ "${SKIP_APT:-}" != "1" ]]; then
-    sudo_cmd apt-get install -y --no-install-recommends libzstd-dev
-  fi
-  clone_ref "https://github.com/sisong/HDiffPatch.git" "${dir}" "${HDIFFPATCH_REF}"
-  git -C "${dir}" rev-parse HEAD > "${RELEASE}/hdiffpatch-commit.txt"
-  make -C "${dir}" -j"$(nproc)" hdiffz hpatchz \
-    LDEF=0 ZLIB=0 LZMA=0 BSD=0 BZIP2=0 VCD=0 DIR_DIFF=0 MD5=0 XXH=0 ZSTD=2 >/dev/null
+  local url="https://github.com/sisong/HDiffPatch/releases/download/${HDIFFPATCH_VERSION}/hdiffpatch_${HDIFFPATCH_VERSION}_bin_linux64.zip"
+  [[ "$(uname -m)" == "x86_64" ]] || die "The HDiffPatch release binaries are for x86_64, not $(uname -m)"
+  mkdir -p "${dir}"
+  log "Downloading HDiffPatch ${HDIFFPATCH_VERSION}"
+  curl -fL --retry 3 --retry-all-errors -o "${dir}/hdiffpatch.zip" "${url}"
+  {
+    echo "version=${HDIFFPATCH_VERSION}"
+    echo "url=${url}"
+    python3 "${ROOT}/scripts/fetch_hdiffpatch.py" "${dir}/hdiffpatch.zip" "${dir}" ${HDIFFPATCH_SHA256:+--sha256 "${HDIFFPATCH_SHA256}"}
+  } > "${RELEASE}/hdiffpatch-version.txt"
+  log "HDiffPatch: $(tr '\n' ' ' < "${RELEASE}/hdiffpatch-version.txt")"
   HDIFFZ="${dir}/hdiffz"
   HPATCHZ_HOST="${dir}/hpatchz"
-  [[ -x "${HDIFFZ}" && -x "${HPATCHZ_HOST}" ]] || die "HDiffPatch build did not produce hdiffz and hpatchz"
+  [[ -x "${HDIFFZ}" && -x "${HPATCHZ_HOST}" ]] || die "HDiffPatch archive did not give hdiffz and hpatchz"
 }
 
 save_variant() {
