@@ -73,6 +73,58 @@ class FetchScriptTests(unittest.TestCase):
             self.assertFalse(Path(tmp, "evil").exists() or Path(tmp, "evil2").exists())
 
 
+PIN = "432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a"
+
+
+def pin_block() -> str:
+    match = re.search(r'^HDIFFPATCH_VERSION=.*?^fi\n', BUILD, re.S | re.M)
+    assert match, "HDIFFPATCH_VERSION block not found in build.sh"
+    return match.group(0)
+
+
+def resolve(**env: str) -> tuple[str, str]:
+    script = pin_block() + '\nprintf "%s|%s" "${HDIFFPATCH_VERSION}" "${HDIFFPATCH_SHA256}"\n'
+    done = subprocess.run(["bash", "-euc", script], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", **env})
+    assert done.returncode == 0, done.stderr
+    version, _, sha = done.stdout.partition("|")
+    return version, sha
+
+
+class PinTests(unittest.TestCase):
+    def test_the_default_version_is_pinned_to_the_checked_zip(self) -> None:
+        self.assertEqual(resolve(), ("v4.12.2", PIN))
+        self.assertRegex(PIN, r"^[0-9a-f]{64}$")
+        self.assertIn(PIN, (ROOT / "README.md").read_text(encoding="utf-8"))
+
+    def test_another_version_is_not_held_to_the_v4_12_2_hash(self) -> None:
+        self.assertEqual(resolve(HDIFFPATCH_VERSION="v4.12.1"), ("v4.12.1", ""))
+
+    def test_the_hash_can_be_replaced_or_turned_off(self) -> None:
+        self.assertEqual(resolve(HDIFFPATCH_SHA256="ab" * 32)[1], "ab" * 32)
+        self.assertEqual(resolve(HDIFFPATCH_SHA256="")[1], "")
+        self.assertEqual(resolve(HDIFFPATCH_VERSION="v5.1.3", HDIFFPATCH_SHA256=PIN)[1], PIN)
+
+    @unittest.skipUnless(platform.machine() == "x86_64", "the release binaries are x86_64 only")
+    def test_a_different_zip_stops_the_build_with_the_default_pin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "fixture.zip"
+            make_zip(fixture, GOOD)
+            body = re.search(r"^build_hdiffz\(\) \{\n.*?^\}\n", BUILD, re.S | re.M).group(0)
+            script = f'''
+set -euo pipefail
+ROOT="{ROOT}"; SRC="{tmp}/src"; RELEASE="{tmp}/release"; mkdir -p "$RELEASE"
+log() {{ echo "log: $*"; }}
+die() {{ echo "die: $*" >&2; exit 1; }}
+curl() {{ local out; while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done; cp "{fixture}" "$out"; }}
+{pin_block()}
+{body}
+build_hdiffz
+'''
+            done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn(f"expected {PIN}", done.stderr)
+
+
 class BuildFunctionTests(unittest.TestCase):
     def function_text(self) -> str:
         match = re.search(r"^build_hdiffz\(\) \{\n.*?^\}\n", BUILD, re.S | re.M)

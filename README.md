@@ -258,7 +258,7 @@ Limits:
 - Every extra manager adds about 3 MB to the ZIP for its diff, and as much again for its SUSFS diff. The Telegram upload limit is 50 MB.
 - The same build number and timestamp are used for all variants so the diffs stay small.
 - `ak3/tools-extra/` holds prebuilt `hpatchz` (aarch64) and `keycheck` (ARM) taken from the Bouquet Kernel v5.3 ZIP. See the README in that folder.
-- The CI runner downloads `hdiffz` and `hpatchz` from the official [HDiffPatch](https://github.com/sisong/HDiffPatch) release ZIP `hdiffpatch_v4.12.2_bin_linux64.zip` (`HDIFFPATCH_VERSION`), the same version and source as the Bouquet Kernel CI, and the same generation as the on-device `hpatchz` (4.12.0). The version and the ZIP's SHA-256 are written to `hdiffpatch-version.txt`. To lock the ZIP, set `HDIFFPATCH_SHA256` to that SHA-256; a different file then stops the build.
+- The CI runner downloads `hdiffz` and `hpatchz` from the official [HDiffPatch](https://github.com/sisong/HDiffPatch) release ZIP `hdiffpatch_v4.12.2_bin_linux64.zip` (`HDIFFPATCH_VERSION`), the same version and source as the Bouquet Kernel CI, and the same generation as the on-device `hpatchz` (4.12.0). The version and the ZIP's SHA-256 are written to `hdiffpatch-version.txt`. The ZIP of `v4.12.2` is locked to SHA-256 `432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`: a different file stops the build with `expected ..., got ...`. For another `HDIFFPATCH_VERSION`, set `HDIFFPATCH_SHA256` to that ZIP's SHA-256 (or to an empty value to skip the check).
 
 ## Build outputs
 

@@ -42,9 +42,17 @@ TOOLCHAIN_SHA256="${TOOLCHAIN_SHA256:-}"
 # The workflow selects patch-menu with build_scope=image-menu (GitHub allows at most 25 dispatch inputs).
 AK3_STYLE="${AK3_STYLE:-kernel-only}"
 # hdiffz/hpatchz come from the official HDiffPatch release ZIP. v4.12.x is the generation of the hpatchz
-# in ak3/tools-extra (from the Bouquet Kernel ZIP). HDIFFPATCH_SHA256 (optional) pins the ZIP.
+# in ak3/tools-extra (from the Bouquet Kernel ZIP).
 HDIFFPATCH_VERSION="${HDIFFPATCH_VERSION:-v4.12.2}"
-HDIFFPATCH_SHA256="${HDIFFPATCH_SHA256:-}"
+# SHA-256 of hdiffpatch_v4.12.2_bin_linux64.zip. It applies only to that version; set HDIFFPATCH_SHA256 to
+# pin another version, or to an empty value to turn the check off.
+if [[ -z "${HDIFFPATCH_SHA256+x}" ]]; then
+  if [[ "${HDIFFPATCH_VERSION}" == "v4.12.2" ]]; then
+    HDIFFPATCH_SHA256="432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a"
+  else
+    HDIFFPATCH_SHA256=""
+  fi
+fi
 
 SRC="${ROOT}/src"
 RELEASE="${ROOT}/release"
