@@ -94,7 +94,7 @@ Prefer text summaries without uploading the ZIP? Set the repo variable `TELEGRAM
 | What you see in the log | What probably happened & how to fix it |
 |---|---|
 | `Unable to fetch ... @ ...` | The repo URL, branch, tag, or commit does not exist or has a typo. Double-check `source_ref` or `manager_ref`. |
-| `SUSFS ... patch does not apply` | The kernel or manager moved ahead of the SUSFS branch. Pin a working commit in `config/patch.json`. |
+| `SUSFS ... patch does not apply` | Upstream backports drifted from GKI 5.10 context. Leave `susfs_compat_fixup` enabled (runs `scripts/apply_susfs_compat.py` for `fs/namespace.c`, `fs/stat.c`, and `scripts/kallsyms.c`) or pin a commit in `config/patch.json`. |
 | `CONFIG_NOMOUNT=y did not stay enabled` | `olddefconfig` dropped the NoMount option. Check if the NoMount patch actually matches your kernel tree. |
 | Runner OOM / killed during `lto=full` | The linker ran out of RAM. Switch to `lto=thin`. |
 | `config/devices/marble.conf` (or `.env`) missing | Make sure your device config file is tracked in git and not being ignored by `.gitignore`. |

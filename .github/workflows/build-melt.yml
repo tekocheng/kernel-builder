@@ -30,6 +30,10 @@ on:
         description: "SUSFS commit or branch on simonpunk/susfs4ksu (leave blank for latest gki-android12-5.10)"
         type: string
         default: ""
+      susfs_compat_fixup:
+        description: "Auto-adapt SUSFS kernel patch if upstream backports conflict (fs/namespace.c, fs/stat.c, scripts/kallsyms.c)"
+        type: boolean
+        default: true
       ccache:
         description: "Keep ccache between runs to speed up rebuilds"
         type: boolean
@@ -155,6 +159,11 @@ jobs:
             https://gitlab.com/simonpunk/susfs4ksu.git /home/runner/susfs4ksu
           if [ -n "${{ inputs.susfs_ref }}" ]; then
             git -C /home/runner/susfs4ksu checkout "${{ inputs.susfs_ref }}"
+          fi
+          if [ "${{ inputs.susfs_compat_fixup }}" = "true" ]; then
+            python3 scripts/apply_susfs_compat.py \
+              --kernel-dir /home/runner/melt-kernel \
+              --patch /home/runner/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch
           fi
           bash scripts/build_melt.sh --noclean --susfs -- Image
 
