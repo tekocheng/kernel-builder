@@ -34,6 +34,10 @@ on:
         description: "Auto-adapt SUSFS kernel patch if upstream backports conflict (fs/namespace.c, fs/stat.c, scripts/kallsyms.c)"
         type: boolean
         default: true
+      susfs_continue_on_error:
+        description: "Still pack Stock + KernelSU if the SUSFS build fails"
+        type: boolean
+        default: true
       ccache:
         description: "Keep ccache between runs to speed up rebuilds"
         type: boolean
@@ -44,7 +48,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-melt-${{ github.ref }}
@@ -140,13 +144,15 @@ jobs:
           KERNELSU_REPO: /home/runner/KernelSU
           USE_CCACHE: ${{ inputs.ccache }}
         run: |
+          mkdir -p "${GITHUB_WORKSPACE}/release"
           git clone --depth=1 --branch "${{ inputs.ksu_ref }}" \
             "https://github.com/${{ inputs.ksu_repo }}.git" /home/runner/KernelSU
+          git -C /home/runner/KernelSU rev-parse HEAD > "${GITHUB_WORKSPACE}/release/manager-commit.txt"
           bash scripts/build_melt.sh --noclean --ksu -- Image
 
       - name: Build KernelSU + SUSFS image
         if: ${{ inputs.build_susfs }}
-        continue-on-error: true
+        continue-on-error: ${{ inputs.susfs_continue_on_error }}
         env:
           KDIR: /home/runner/melt-kernel
           OUTPUT_DIR: /home/runner/melt-out
@@ -159,6 +165,11 @@ jobs:
             https://gitlab.com/simonpunk/susfs4ksu.git /home/runner/susfs4ksu
           if [ -n "${{ inputs.susfs_ref }}" ]; then
             git -C /home/runner/susfs4ksu checkout "${{ inputs.susfs_ref }}"
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/release"
+          git -C /home/runner/susfs4ksu rev-parse HEAD > "${GITHUB_WORKSPACE}/release/susfs-commit.txt"
+          if [ -f /home/runner/susfs4ksu/kernel_patches/include/linux/susfs.h ]; then
+            grep -m1 "SUSFS_VERSION" /home/runner/susfs4ksu/kernel_patches/include/linux/susfs.h > "${GITHUB_WORKSPACE}/release/susfs-version.txt" || true
           fi
           if [ "${{ inputs.susfs_compat_fixup }}" = "true" ]; then
             python3 scripts/apply_susfs_compat.py \
@@ -194,27 +205,87 @@ jobs:
           # Point make_package.py at our freshly built vmlinux.symvers
           sed -i "s|^VMLINUX_SYMVERS_FILE = .*|VMLINUX_SYMVERS_FILE = '/home/runner/melt-out/Image_vmlinux.symvers'|" ./make_package.py
 
+          mkdir -p "${GITHUB_WORKSPACE}/release"
+          gzip -cdf /home/runner/melt-out/Image 2>/dev/null | grep -a -m1 -o "Linux version [0-9][[:print:]]*" > "${GITHUB_WORKSPACE}/release/proc-version.txt" || true
+          awk "NR==1 {print \$3}" "${GITHUB_WORKSPACE}/release/proc-version.txt" > "${GITHUB_WORKSPACE}/release/kernel-release.txt" || true
+          if [ ! -f /home/runner/melt-out/Image_susfs ]; then
+            rm -f "${GITHUB_WORKSPACE}/release/susfs-commit.txt" "${GITHUB_WORKSPACE}/release/susfs-version.txt"
+          fi
+
           BUILD_VER="ci-${BUILD_DATE}-${SHORT_SHA}"
           python3 ./make_package.py "${BUILD_VER}"
-          mkdir -p "${GITHUB_WORKSPACE}/release"
-          cp -f "./Melt-marble-${BUILD_VER}-multi.zip" "${GITHUB_WORKSPACE}/release/"
-          (cd "${GITHUB_WORKSPACE}/release" && sha256sum "Melt-marble-${BUILD_VER}-multi.zip" > "Melt-marble-${BUILD_VER}-multi.zip.sha256")
+          zip_name="Melt-marble-${BUILD_VER}-multi.zip"
+          [ -s "./${zip_name}" ] || { echo "::error::Missing ${zip_name}"; exit 1; }
+          cp -f "./${zip_name}" "${GITHUB_WORKSPACE}/release/${zip_name}"
+          (cd "${GITHUB_WORKSPACE}/release" && sha256sum "${zip_name}" > "${zip_name}.sha256")
+
+          {
+            echo "### ${zip_name}"
+            echo
+            echo "**Kernel ref:** \`${{ inputs.kernel_ref }}\` (\`${SHORT_SHA}\`)"
+            echo "**AnyKernel3:** \`Pzqqt/AnyKernel3@${{ inputs.ak3_ref }}\`"
+            echo "**SUSFS included:** $([ -f /home/runner/melt-out/Image_susfs ] && echo yes || echo no)"
+            echo "**Kernel uname:** \`$(cat "${GITHUB_WORKSPACE}/release/kernel-release.txt" 2>/dev/null)\`"
+            echo
+            echo '```'
+            cat "${GITHUB_WORKSPACE}/release/proc-version.txt" 2>/dev/null || true
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload Melt ZIP
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: marble-melt-r${{ github.run_number }}
           path: release/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          JOB_STATUS: ${{ job.status }}
+          DEVICE: marble
+          SOURCE: melt
+          MANAGER: kernelsu
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_SCOPE: full
+        run: bash scripts/notify_telegram.sh
+
+  release:
+    name: Draft release
+    needs: build
+    if: ${{ inputs.draft_release && !failure() && !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out builder scripts
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download ZIP
+        uses: actions/download-artifact@v8
+        with:
+          name: marble-melt-r${{ github.run_number }}
+          path: artifacts
       - name: Create draft release
-        if: ${{ inputs.draft_release }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "marble-melt-r${GITHUB_RUN_NUMBER}" release/*.zip release/*.sha256 \
+          mapfile -t files < <(find artifacts -type f \( -name "*.zip" -o -name "*.sha256" \))
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No zip files were produced"
+            exit 1
+          fi
+          gh release create "marble-melt-r${GITHUB_RUN_NUMBER}" "${files[@]}" \
             --draft \
             --target "${GITHUB_SHA}" \
-            --title "Melt marble r${GITHUB_RUN_NUMBER} (${SHORT_SHA})" \
+            --title "Melt marble r${GITHUB_RUN_NUMBER}" \
             --notes "Built from ${{ inputs.kernel_ref }} and packed with Pzqqt AnyKernel3 (${{ inputs.ak3_ref }})."
