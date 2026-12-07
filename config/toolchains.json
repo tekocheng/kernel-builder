@@ -3,12 +3,12 @@
     "git": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",
     "branch": "main-kernel",
     "dir": "clang-r596125",
+    "default": true,
     "notes": "Official Google AOSP clang-r596125 from android.googlesource.com (branch main-kernel), fetched with a sparse git checkout of that one directory."
   },
   "llvm-23.1.7": {
     "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-X64.tar.xz",
     "max_jobs": 2,
-    "default": true,
     "notes": "Upstream LLVM 23.1.7 release. Make jobs are capped to stay inside runner memory."
   },
   "llvm-slim-23.1.7": {

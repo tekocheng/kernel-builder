@@ -52,12 +52,12 @@ So if SUSFS conflicts on KernelSU-Next, you'll see green checks on `Build Kernel
 | Key | Repo / Branch | Type | Target ROM | Default Toolchain (`auto`) |
 |---|---|---|---|---|
 | `aospa-shadedark` | `aospa-shadedark/kernel_manifest` (`calcite-xiaomi-sm8450`) | `manifest` | Paranoid Android (Calcite) | `android-r596125` |
-| `infinityx` | `aosp-pablo/android_kernel_xiaomi_sm8450` (`17`) | `git` | AOSP / LOS-based | `llvm-23.1.7` |
-| `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | `git` | Official LineageOS | `llvm-23.1.7` |
-| `shinkai` | `nekoshirro/platform_kernel_xiaomi_marble` (`17`) | `git` | AOSP / Shinkai Project | `llvm-23.1.7` |
-| `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `llvm-23.1.7` |
+| `infinityx` | `aosp-pablo/android_kernel_xiaomi_sm8450` (`17`) | `git` | AOSP / LOS-based | `android-r596125` |
+| `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | `git` | Official LineageOS | `android-r596125` |
+| `shinkai` | `nekoshirro/platform_kernel_xiaomi_marble` (`17`) | `git` | AOSP / Shinkai Project | `alchemist-llvm-23` |
+| `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `android-r596125` |
 | `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (WIP 6.6) | `android-r596125` |
-| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase`) | `git` | HyperOS | `llvm-23.1.7` |
+| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase`) | `git` | HyperOS | `llvm-slim-23.1.7` |
 | `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | `git` | AOSP / LOS-based | `llvm-slim-23.1.7` |
 
 > **Heads up:** Match the kernel source with the ROM on your phone (e.g., `melt` is specifically for HyperOS).

@@ -56,6 +56,24 @@ class PlanResolutionTests(unittest.TestCase):
         susfs = plan.resolve_patch("susfs", "latest", device, evox)
         self.assertEqual((susfs["enabled"], susfs["branch"]), (True, "gki-android15-6.6"))
 
+    def test_auto_toolchain_defaults_per_source(self) -> None:
+        expected = {
+            "aospa-shadedark": "android-r596125",
+            "custom": "android-r596125",
+            "lineage": "android-r596125",
+            "infinityx": "android-r596125",
+            "lunaris": "android-r596125",
+            "evolutionx": "android-r596125",
+            "shinkai": "alchemist-llvm-23",
+            "melt": "llvm-slim-23.1.7",
+            "bouquet": "llvm-slim-23.1.7",
+        }
+        for key, tc in expected.items():
+            resolved, _ = plan.resolve_toolchain("auto", plan.SOURCES[key])
+            self.assertEqual(resolved, tc, key)
+        fallback, _ = plan.resolve_toolchain("auto", {})
+        self.assertEqual(fallback, "android-r596125")
+
     def test_builtin_nomount_is_opt_in_per_source(self) -> None:
         self.assertFalse(plan.builtin_nomount({}))
         self.assertFalse(plan.builtin_nomount(plan.SOURCES["infinityx"]))
