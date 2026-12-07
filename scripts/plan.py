@@ -352,6 +352,11 @@ def write_plan(args: argparse.Namespace) -> None:
         kernel_ref = args.source_ref.strip()
     kernel_ref = require_single_line(kernel_ref, "kernel_ref")
     kernel_name = require_single_line(args.kernel_name.strip() or device.get("KERNEL_NAME", ""), "kernel_name")
+    uname_hash, uname_run_id = resolve_uname_parts(
+        getattr(args, "uname_hash", "true"),
+        getattr(args, "uname_run_id", "auto"),
+        entry,
+    )
 
     values = {
         "DEVICE": args.device,
@@ -374,8 +379,8 @@ def write_plan(args: argparse.Namespace) -> None:
         "MANIFEST_SKIP": " ".join(entry.get("manifest_skip", [])),
         "SOURCE_REF_OVERRIDE": require_single_line(args.source_ref.strip(), "source_ref"),
         "DEFCONFIG_MODE": mode,
-        "UNAME_HASH": "true" if resolve_uname_parts(getattr(args, "uname_hash", "true"), getattr(args, "uname_run_id", "true"), entry)[0] else "false",
-        "UNAME_RUN_ID": resolve_uname_parts(getattr(args, "uname_hash", "true"), getattr(args, "uname_run_id", "auto"), entry)[1],
+        "UNAME_HASH": "true" if uname_hash else "false",
+        "UNAME_RUN_ID": uname_run_id,
         "BUILTIN_NOMOUNT": "true" if builtin_nomount(entry) else "false",
         "TOOLCHAIN": toolchain,
         "TOOLCHAIN_URL": toolchain_entry.get("url", ""),
