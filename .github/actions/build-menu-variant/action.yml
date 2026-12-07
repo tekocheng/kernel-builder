@@ -1,19 +1,19 @@
 name: Build Menu Manager Variant
-description: Run a single image-menu manager variant build stage
+description: Builds one root manager variant for the all-in-one menu ZIP
 inputs:
   manager:
-    description: Root manager key (kernelsu, kernelsu-next, sukisu-nova, bakasu)
+    description: Which root manager to build (kernelsu, kernelsu-next, sukisu-nova, bakasu)
     required: true
   susfs:
-    description: Enable SUSFS for this variant ("true" or "false")
+    description: Turn on SUSFS patches for this build ("true" or "false")
     required: true
   builtin_susfs:
-    description: Whether manager already ships manager-side KSU_SUSFS ("true" or "false")
+    description: Set to "true" if this manager already ships its own SUSFS bits
     required: true
 runs:
   using: composite
   steps:
-    - name: Build variant
+    - name: Compile variant
       shell: bash
       env:
         SKIP_APT: "1"
