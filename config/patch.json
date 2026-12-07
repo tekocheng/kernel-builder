@@ -4,7 +4,7 @@
     "default": "latest",
     "channels": {
       "latest": {
-        "note": "Tip of the device's SUSFS branch (SUSFS_BRANCH in config/devices/<name>.env)."
+        "note": "Tip of the device's SUSFS branch (SUSFS_BRANCH in config/devices/<name>.conf or .env)."
       },
       "stable": {
         "ref": "45a057536ddba12fd59fb583a8f5375f83be703e",

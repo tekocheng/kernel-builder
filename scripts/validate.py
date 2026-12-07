@@ -293,14 +293,18 @@ def validate() -> list[str]:
         require(anykernel.count(placeholder) == 1, f"AnyKernel template must contain exactly one {placeholder}")
 
     # Actions outside the "actions/" organisation run with sudo on the runner, so they must not float.
-    for workflow_file in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+    action_files = [
+        *sorted((ROOT / ".github" / "workflows").glob("*.yml")),
+        *sorted((ROOT / ".github" / "actions").glob("*/action.yml")),
+    ]
+    for workflow_file in action_files:
         for match in re.finditer(r"(?m)^\s*(?:-\s*)?uses:\s*([^\s#]+)", workflow_file.read_text(encoding="utf-8")):
             reference = match.group(1)
             if reference.startswith(("actions/", "./")):
                 continue
             require(
                 re.fullmatch(r".+@[0-9a-f]{40}", reference) is not None,
-                f"{workflow_file.name}: pin {reference} to a full commit SHA instead of a branch or tag",
+                f"{workflow_file.relative_to(ROOT)}: pin {reference} to a full commit SHA instead of a branch or tag",
             )
 
     patch_template = (ROOT / "ak3" / "anykernel-patch.sh").read_text(encoding="utf-8")
@@ -309,7 +313,7 @@ def validate() -> list[str]:
     for tool in ("hpatchz", "keycheck"):
         require((ROOT / "ak3" / "tools-extra" / tool).is_file(), f"Missing ak3/tools-extra/{tool}")
 
-    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
+    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/build_melt.sh", "scripts/apply_susfs_compat.py", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
         require((ROOT / script).is_file(), f"Missing required script: {script}")
     build_script = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
     require("trap redact_plan_artifact EXIT" in build_script, "build.sh must redact plan.env on every exit")

@@ -164,7 +164,7 @@
         "dest": "../sm8450-devicetrees"
       }
     ],
-    "notes": "Experimental Linux 6.6 (cnb-6.6) kernel under active development. Uses susfs_branch=gki-android15-6.6 (choose susfs=latest or none; susfs=stable pins a 5.10 commit)."
+    "notes": "Experimental Linux 6.6 (cnb-6.6) kernel under active development. Uses susfs_branch=gki-android15-6.6 (works with susfs=latest, susfs=stable via per-branch refs in config/patch.json, or none)."
   },
   "melt": {
     "display": "Melt",

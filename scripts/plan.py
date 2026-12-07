@@ -2,7 +2,7 @@
 """Resolve builder inputs into a shell env file, a fetch list, or an Actions matrix.
 
 Adding a kernel is a block in config/sources.json. Adding a device is
-config/devices/<name>.env. This file does not need a workflow edit.
+config/devices/<name>.conf (or .env). This file does not need a workflow edit.
 
 kernel_source=custom is a template entry in config/sources.json whose location
 (a repo manifest or a plain kernel Git repository) is replaced at run time by the
