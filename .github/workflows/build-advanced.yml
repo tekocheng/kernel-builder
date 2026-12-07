@@ -20,7 +20,6 @@ on:
           - shinkai
           - lunaris
           - evolutionx
-          - melt
       source_ref:
         description: "Kernel branch, tag, or commit (leave blank for preset default)"
         type: string

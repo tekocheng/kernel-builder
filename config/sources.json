@@ -165,16 +165,5 @@
       }
     ],
     "notes": "Experimental Linux 6.6 (cnb-6.6) kernel under active development. Uses susfs_branch=gki-android15-6.6 (works with susfs=latest, susfs=stable via per-branch refs in config/patch.json, or none)."
-  },
-  "melt": {
-    "display": "Melt",
-    "rom": "HyperOS",
-    "fetch": "git",
-    "repo": "Pzqqt/android_kernel_xiaomi_marble",
-    "ref": "melt-rebase-4LazyGoogle",
-    "defconfig_mode": "single",
-    "defconfig": "marble_defconfig",
-    "toolchain": "llvm-slim-23.1.7",
-    "notes": "Single-tree HyperOS kernel (melt-rebase-4LazyGoogle). Also supported via the unified Bouquet / Melt workflow (build-pzqqt.yml) with Pzqqt/AnyKernel3 (Marble-Melt)."
   }
 }

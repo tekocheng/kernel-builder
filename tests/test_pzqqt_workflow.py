@@ -56,9 +56,9 @@ class PzqqtWorkflowTests(unittest.TestCase):
         self.assertIn("bash scripts/notify_telegram.sh", text)
         self.assertIn("GITHUB_STEP_SUMMARY", text)
 
-    def test_bouquet_stays_outside_sources_and_melt_references_unified_workflow(self) -> None:
+    def test_bouquet_and_melt_stay_outside_sources_json(self) -> None:
         self.assertNotIn("bouquet", SOURCES)
-        self.assertIn("build-pzqqt.yml", SOURCES["melt"]["notes"])
+        self.assertNotIn("melt", SOURCES)
 
     def test_build_melt_script_supports_custom_localversion_and_valid_syntax(self) -> None:
         self.assertTrue(MELT_SCRIPT.is_file(), "scripts/build_melt.sh missing")
