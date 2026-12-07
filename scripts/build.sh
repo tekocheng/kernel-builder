@@ -6,6 +6,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
+BUILD_STAGE="${BUILD_STAGE:-all}"
+STAGE_MANAGER="${STAGE_MANAGER:-}"
+STAGE_SUSFS="${STAGE_SUSFS:-false}"
+STAGE_MANAGER_BUILTIN_SUSFS="${STAGE_MANAGER_BUILTIN_SUSFS:-false}"
+MANIFEST_FETCH_JOBS="${MANIFEST_FETCH_JOBS:-4}"
+
 DEVICE="${DEVICE:-marble}"
 KERNEL_NAME="${KERNEL_NAME:-}"
 UNAME_HASH="${UNAME_HASH:-true}"
@@ -80,29 +86,33 @@ if [[ -n "${GITHUB_OUTPUT:-}" && "${MATRIX_ONLY:-}" == "1" ]]; then
   exit 0
 fi
 
-# Never let files from a previous local build leak into this run's artifact.
-rm -rf "${RELEASE}"
-mkdir -p "${RELEASE}"
+STAGE_ENV_FILE="${SRC}/stage.env"
+if [[ "${BUILD_STAGE}" == "all" || "${BUILD_STAGE}" == "prepare" || ! -f "${RELEASE}/plan.env" ]]; then
+  # Never let files from a previous local build leak into this run's artifact.
+  rm -rf "${RELEASE}"
+  mkdir -p "${RELEASE}"
+  rm -f "${STAGE_ENV_FILE}"
 
-python3 "${ROOT}/scripts/plan.py" write-plan \
-  --device "${DEVICE}" \
-  --kernel-name "${KERNEL_NAME}" \
-  --kernel-source "${KERNEL_SOURCE}" \
-  --source-ref "${SOURCE_REF}" \
-  --custom-type "${CUSTOM_TYPE}" \
-  --custom-source "${CUSTOM_SOURCE}" \
-  --custom-path "${CUSTOM_PATH}" \
-  --manager "${MANAGER}" \
-  --manager-ref "${MANAGER_REF}" \
-  --susfs "${SUSFS_CHOICE}" \
-  --nomount "${NOMOUNT_CHOICE}" \
-  --toolchain "${TOOLCHAIN}" \
-  --lto "${LTO}" \
-  --build-scope "${BUILD_SCOPE}" \
-  --ccache "${USE_CCACHE}" \
-  --uname-hash "${USE_UNAME_HASH}" \
-  --uname-run-id "${USE_UNAME_RUN_ID}" \
-  --out "${RELEASE}/plan.env"
+  python3 "${ROOT}/scripts/plan.py" write-plan \
+    --device "${DEVICE}" \
+    --kernel-name "${KERNEL_NAME}" \
+    --kernel-source "${KERNEL_SOURCE}" \
+    --source-ref "${SOURCE_REF}" \
+    --custom-type "${CUSTOM_TYPE}" \
+    --custom-source "${CUSTOM_SOURCE}" \
+    --custom-path "${CUSTOM_PATH}" \
+    --manager "${MANAGER}" \
+    --manager-ref "${MANAGER_REF}" \
+    --susfs "${SUSFS_CHOICE}" \
+    --nomount "${NOMOUNT_CHOICE}" \
+    --toolchain "${TOOLCHAIN}" \
+    --lto "${LTO}" \
+    --build-scope "${BUILD_SCOPE}" \
+    --ccache "${USE_CCACHE}" \
+    --uname-hash "${USE_UNAME_HASH}" \
+    --uname-run-id "${USE_UNAME_RUN_ID}" \
+    --out "${RELEASE}/plan.env"
+fi
 
 redact_plan_artifact() {
   if [[ -f "${RELEASE}/plan.env" ]]; then
@@ -116,6 +126,10 @@ trap redact_plan_artifact EXIT
 # shellcheck disable=SC1091
 set -a
 source "${RELEASE}/plan.env"
+if [[ "${BUILD_STAGE}" != "all" && "${BUILD_STAGE}" != "prepare" && -f "${STAGE_ENV_FILE}" ]]; then
+  # shellcheck disable=SC1090
+  source "${STAGE_ENV_FILE}"
+fi
 set +a
 if [[ "${BUILD_SCOPE}" == "image-menu" ]]; then
   AK3_STYLE="patch-menu"
@@ -255,12 +269,23 @@ fetch_tree() {
       --kernel-path "${KERNEL_PATH}" \
       --kernel-ref "${SOURCE_REF_OVERRIDE}" \
       > "${RELEASE}/projects.tsv"
+    clone_manifest_project_row() {
+      local url="$1" rev="$2" path="$3" project_dir
+      project_dir="$(safe_join "${SRC}/tree" "${path}")"
+      log "Clone ${url} @ ${rev} -> ${path}"
+      clone_ref "${url}" "${project_dir}" "${rev}"
+    }
+    export -f clone_manifest_project_row clone_ref safe_join log die
+    export SRC ROOT
+    xargs -P "${MANIFEST_FETCH_JOBS}" -I {} bash -c '
+      IFS=$'"'"'\t'"'"' read -r u r p <<< "$1"
+      [[ -n "${u}" ]] || exit 0
+      clone_manifest_project_row "${u}" "${r}" "${p}"
+    ' _ {} < "${RELEASE}/projects.tsv"
     while IFS=$'\t' read -r url rev path; do
       [[ -n "${url}" ]] || continue
       local project_dir
       project_dir="$(safe_join "${SRC}/tree" "${path}")"
-      log "Clone ${url} @ ${rev} -> ${path}"
-      clone_ref "${url}" "${project_dir}" "${rev}"
       record_project_commit "${url}" "${rev}" "${path}" "${project_dir}"
     done < "${RELEASE}/projects.tsv"
     KERNEL_DIR="$(safe_join "${SRC}/tree" "${KERNEL_PATH}")"
@@ -1134,20 +1159,173 @@ package_patch_zip() {
   fi
 }
 
-install_deps
-fetch_tree
-resolve_defconfig_if_auto
-fetch_toolchain
-if [[ "${AK3_STYLE}" == "patch-menu" ]]; then
-  build_patch_variants
-  package_patch_zip
-else
+persist_stage_env() {
+  {
+    printf 'KERNEL_DIR=%q\n' "${KERNEL_DIR}"
+    printf 'TOOLCHAIN_BIN=%q\n' "${TOOLCHAIN_BIN}"
+    printf 'AK3_STYLE=%q\n' "${AK3_STYLE}"
+    printf 'BUILD_SCOPE=%q\n' "${BUILD_SCOPE}"
+    printf 'DEFCONFIG_MODE=%q\n' "${DEFCONFIG_MODE}"
+    printf 'DEFCONFIG_SINGLE=%q\n' "${DEFCONFIG_SINGLE:-}"
+  } > "${STAGE_ENV_FILE}"
+  if [[ -n "${GITHUB_PATH:-}" && -n "${TOOLCHAIN_BIN:-}" && -d "${TOOLCHAIN_BIN}" ]]; then
+    printf '%s\n' "${TOOLCHAIN_BIN}" >> "${GITHUB_PATH}"
+  fi
+}
+
+menu_stock_stage() {
+  [[ "${MANAGER}" != "none" ]] || die "build_scope=image-menu needs a root manager"
+  [[ "${BUILD_SCOPE}" == "image-only" ]] || die "build_scope=image-menu needs an image-only build"
+  local -a managers
+  read -r -a managers <<< "${MANAGER_LIST:-${MANAGER}}"
+  rm -rf "${SRC}/variants" "${SRC}/menu"
+  mkdir -p "${SRC}/menu"
+  : > "${SRC}/menu/entries.txt"
+  : > "${RELEASE}/manager-commits.txt"
+  : > "${RELEASE}/manager-versions.txt"
+  date -u > "${SRC}/menu/timestamp.txt"
+  export KBUILD_BUILD_VERSION=1
+  export KBUILD_BUILD_TIMESTAMP="$(cat "${SRC}/menu/timestamp.txt")"
+  if [[ "${LTO}" == "full" && "${#managers[@]}" -gt 1 ]]; then
+    log "::warning::${#managers[@]} managers with lto=full means $(( 1 + 2 * ${#managers[@]} )) full-LTO links in one job; lto=thin is much safer on a 16 GB runner"
+  fi
+  load_manager "${managers[0]}"
+  log "Preparing manager Kconfig for the stock variant: ${MANAGER_DISPLAY}"
   apply_manager
-  apply_susfs
-  record_manager_commit
-  apply_nomount
+  if [[ ! -e "${KERNEL_DIR}/fs/nomount/Kconfig" && ! -L "${KERNEL_DIR}/fs/nomount" ]]; then
+    apply_nomount
+  fi
+  log "Variant stock (no manager)"
+  MANAGER=none
+  ENABLE_SUSFS=false
+  rm -f "${RELEASE}"/Image*
   make_kernel
-  record_manager_version
-  package_zip
-fi
+  save_variant stock
+  log "Resetting the kernel tree after the stock variant"
+  reset_kernel_tree
+  apply_nomount
+}
+
+menu_manager_stage() {
+  local key="$1" want_susfs="$2"
+  [[ -n "${key}" ]] || die "BUILD_STAGE=menu-manager requires STAGE_MANAGER"
+  export KBUILD_BUILD_VERSION=1
+  export KBUILD_BUILD_TIMESTAMP="$(cat "${SRC}/menu/timestamp.txt")"
+  load_manager "${key}"
+  local manager_wants_susfs="${ENABLE_SUSFS}"
+  if [[ "${want_susfs}" != "true" ]]; then
+    ENABLE_SUSFS=false
+    reset_kernel_tree
+    apply_nomount
+    log "Variant ${key}: ${MANAGER_DISPLAY}"
+    apply_manager
+    record_manager_commit
+    printf '%s=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt")" >> "${RELEASE}/manager-commits.txt"
+    rm -f "${RELEASE}"/Image*
+    make_kernel
+    record_manager_version
+    printf '%s=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-version.txt")" >> "${RELEASE}/manager-versions.txt"
+    save_variant "${key}"
+    if [[ "${manager_wants_susfs}" != "true" || "${SUSFS_CHOICE}" == "none" || "${SUSFS_CHOICE}" == "false" ]]; then
+      printf '%s;%s;false\n' "${key}" "${MANAGER_DISPLAY}" >> "${SRC}/menu/entries.txt"
+    fi
+  else
+    if [[ "${manager_wants_susfs}" != "true" ]]; then
+      log "Skipping SUSFS variant for ${MANAGER_DISPLAY} (not supported)"
+      return 0
+    fi
+    reset_kernel_tree
+    apply_nomount
+    log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
+    apply_manager
+    ENABLE_SUSFS=true
+    apply_susfs
+    rm -f "${RELEASE}"/Image*
+    make_kernel
+    save_variant "${key}-susfs"
+    printf '%s;%s;true\n' "${key}" "${MANAGER_DISPLAY}" >> "${SRC}/menu/entries.txt"
+  fi
+}
+
+menu_package_stage() {
+  local -a managers displays=()
+  local key display wants any_susfs=false
+  read -r -a managers <<< "${MANAGER_LIST:-${MANAGER}}"
+  while IFS=';' read -r key display wants; do
+    [[ -n "${key}" ]] || continue
+    displays+=("${display}")
+    [[ "${wants}" == "true" ]] && any_susfs=true
+  done < "${SRC}/menu/entries.txt"
+  local joined_displays="" name
+  for name in "${displays[@]}"; do joined_displays+="${joined_displays:+, }${name}"; done
+  MANAGER="${managers[*]}"
+  MANAGER="${MANAGER// /,}"
+  MANAGER_DISPLAY="${joined_displays}"
+  MANAGER_REPO=""
+  MANAGER_REF=""
+  ENABLE_SUSFS="${any_susfs}"
+  paste -sd, "${RELEASE}/manager-commits.txt" > "${RELEASE}/manager-commit.txt"
+  paste -sd, "${RELEASE}/manager-versions.txt" > "${RELEASE}/manager-version.txt"
+  cp -f "${SRC}/variants/Image_stock" "${RELEASE}/Image"
+  package_patch_zip
+}
+
+case "${BUILD_STAGE}" in
+  all)
+    install_deps
+    fetch_tree
+    resolve_defconfig_if_auto
+    fetch_toolchain
+    if [[ "${AK3_STYLE}" == "patch-menu" ]]; then
+      build_patch_variants
+      package_patch_zip
+    else
+      apply_manager
+      apply_susfs
+      record_manager_commit
+      apply_nomount
+      make_kernel
+      record_manager_version
+      package_zip
+    fi
+    ;;
+  prepare)
+    install_deps
+    fetch_tree
+    resolve_defconfig_if_auto
+    fetch_toolchain
+    persist_stage_env
+    ;;
+  patch-nomount)
+    apply_nomount
+    ;;
+  patch-susfs)
+    apply_manager
+    record_manager_commit
+    apply_susfs
+    ;;
+  build-kernel)
+    if [[ "${ENABLE_SUSFS}" != "true" || "${MANAGER}" == "none" ]]; then
+      if [[ ! -s "${RELEASE}/manager-commit.txt" ]]; then
+        apply_manager
+        record_manager_commit
+      fi
+    fi
+    make_kernel
+    record_manager_version
+    package_zip
+    ;;
+  menu-stock)
+    menu_stock_stage
+    ;;
+  menu-manager)
+    menu_manager_stage "${STAGE_MANAGER}" "${STAGE_SUSFS}"
+    ;;
+  menu-package)
+    menu_package_stage
+    ;;
+  *)
+    die "Unknown BUILD_STAGE '${BUILD_STAGE}'"
+    ;;
+esac
 log "Done"
