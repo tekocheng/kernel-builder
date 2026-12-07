@@ -145,6 +145,7 @@ def validate() -> list[str]:
             require(not toolchain.get("sha256"), f"Toolchain '{key}' is a git toolchain, so sha256 does not apply")
         else:
             require(str(toolchain.get("url", "")).startswith("https://"), f"Toolchain '{key}' needs an HTTPS url (or git, branch and dir)")
+            require(bool(toolchain.get("sha256")), f"Toolchain '{key}' needs a sha256 checksum pin")
         if "max_jobs" in toolchain:
             require(isinstance(toolchain["max_jobs"], int) and toolchain["max_jobs"] > 0, f"Toolchain '{key}' max_jobs must be a positive integer")
         if toolchain.get("sha256"):

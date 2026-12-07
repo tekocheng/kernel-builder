@@ -8,11 +8,13 @@
   },
   "llvm-23.1.7": {
     "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-X64.tar.xz",
+    "sha256": "18d3b71c62d87d2593e10fb8043b2c7484f3467fd2628c0055ff4629bfe48d78",
     "max_jobs": 2,
     "notes": "Upstream LLVM 23.1.7 release. Make jobs are capped to stay inside runner memory."
   },
   "llvm-slim-23.1.7": {
     "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz",
+    "sha256": "2b55a30e714fb04e5e54d4952c14942eec8f1af5885bcd119ef32276d2200d72",
     "max_jobs": 2,
     "notes": "Slim LLVM 23.1.7 from kernel.org (smaller download, built for kernel use). Make jobs are capped like the upstream LLVM entry."
   },
