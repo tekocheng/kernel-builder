@@ -46,6 +46,7 @@ jobs:
     env:
       CCACHE_DIR: /home/runner/.ccache
       DIST_DIR: /home/runner/dist
+      SLIM_LLVM_SHA256: 2b55a30e714fb04e5e54d4952c14942eec8f1af5885bcd119ef32276d2200d72
 
     steps:
       - name: Checkout builder
@@ -83,6 +84,7 @@ jobs:
       - name: Prepare toolchain and HDiffPatch
         run: |
           mkdir -p "${HOME}/.local/bin" "${DIST_DIR}" release
+          echo "${SLIM_LLVM_SHA256}  ${HOME}/build_toolchain/llvm-23.1.7-x86_64.tar.xz" | sha256sum -c -
           tar -xJf "${HOME}/build_toolchain/llvm-23.1.7-x86_64.tar.xz" -C "${HOME}/build_toolchain"
           curl -fL --retry 3 --retry-all-errors -o /tmp/hdiffpatch.zip \
             https://github.com/sisong/HDiffPatch/releases/download/v4.12.2/hdiffpatch_v4.12.2_bin_linux64.zip
