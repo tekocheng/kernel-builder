@@ -171,8 +171,8 @@ install_deps() {
   fi
   sudo_cmd apt-get update
   sudo_cmd apt-get install -y --no-install-recommends \
-    bc bison build-essential ca-certificates ccache clang cpio curl file flex \
-    git jq kmod libelf-dev libncurses-dev libssl-dev lld llvm patch python3 python-is-python3 rsync \
+    bc bison build-essential ca-certificates ccache cpio curl file flex \
+    git jq kmod libelf-dev libncurses-dev libssl-dev patch python3 python-is-python3 rsync \
     unzip xz-utils zip zstd device-tree-compiler
 }
 clone_ref() {
@@ -751,7 +751,10 @@ make_kernel() {
   fi
 
   if [[ "${LTO}" == "thin" ]]; then
-    local wrapper="${RELEASE}/ld-thinlto-wrapper" jobs_lto="${THINLTO_JOBS:-2}"
+    local default_lto_jobs
+    default_lto_jobs="$(nproc --all)"
+    (( default_lto_jobs > 4 )) && default_lto_jobs=4
+    local wrapper="${RELEASE}/ld-thinlto-wrapper" jobs_lto="${THINLTO_JOBS:-${default_lto_jobs}}"
     local cache="${HOME}/.cache/thinlto"
     mkdir -p "${cache}"
     cat > "${wrapper}" <<EOF

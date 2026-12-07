@@ -285,6 +285,28 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    env:
+      DEVICE: ${{ inputs.device }}
+      KERNEL_NAME: ${{ inputs.kernel_name }}
+      KERNEL_SOURCE: ${{ matrix.source }}
+      SOURCE_REF: ${{ inputs.source_ref }}
+      CUSTOM_TYPE: ${{ inputs.custom_type }}
+      CUSTOM_SOURCE: ${{ inputs.custom_source }}
+      CUSTOM_PATH: ${{ inputs.custom_path }}
+      MANAGER: ${{ matrix.manager }}
+      MANAGER_REF: ${{ inputs.manager_ref }}
+      SUSFS_CHOICE: ${{ inputs.susfs }}
+      NOMOUNT_CHOICE: ${{ inputs.nomount }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      LTO: ${{ inputs.lto }}
+      BUILD_SCOPE: ${{ inputs.build_scope }}
+      USE_CCACHE: ${{ inputs.ccache }}
+      CCACHE_MAXSIZE: "2G"
+      MANIFEST_FETCH_JOBS: "4"
+      JOBS_FORCE: "1"
+      USE_UNAME_HASH: ${{ inputs.uname_hash }}
+      USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
+      USE_UNAME_STYLE: ${{ inputs.uname_style }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -317,54 +339,12 @@ jobs:
 
       - name: Prepare & Fetch
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           BUILD_STAGE: prepare
         run: bash scripts/build.sh
 
       - name: Patch NoMount
         if: ${{ inputs.nomount != 'none' }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: patch-nomount
         run: bash scripts/build.sh
@@ -372,27 +352,6 @@ jobs:
       - name: Patch SUSFS
         if: ${{ inputs.susfs != 'none' && matrix.manager != 'none' }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: patch-susfs
           STAGE_MANAGER: ${{ matrix.manager }}
@@ -402,27 +361,6 @@ jobs:
 
       - name: Build Kernel
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: build-kernel
         run: bash scripts/build.sh
@@ -462,6 +400,28 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    env:
+      DEVICE: ${{ inputs.device }}
+      KERNEL_NAME: ${{ inputs.kernel_name }}
+      KERNEL_SOURCE: ${{ matrix.source }}
+      SOURCE_REF: ${{ inputs.source_ref }}
+      CUSTOM_TYPE: ${{ inputs.custom_type }}
+      CUSTOM_SOURCE: ${{ inputs.custom_source }}
+      CUSTOM_PATH: ${{ inputs.custom_path }}
+      MANAGER: ${{ matrix.manager }}
+      MANAGER_REF: ${{ inputs.manager_ref }}
+      SUSFS_CHOICE: ${{ inputs.susfs }}
+      NOMOUNT_CHOICE: ${{ inputs.nomount }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      LTO: ${{ inputs.lto }}
+      BUILD_SCOPE: ${{ inputs.build_scope }}
+      USE_CCACHE: ${{ inputs.ccache }}
+      CCACHE_MAXSIZE: "2G"
+      MANIFEST_FETCH_JOBS: "4"
+      JOBS_FORCE: "1"
+      USE_UNAME_HASH: ${{ inputs.uname_hash }}
+      USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
+      USE_UNAME_STYLE: ${{ inputs.uname_style }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -494,81 +454,18 @@ jobs:
 
       - name: Prepare & Fetch
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           BUILD_STAGE: prepare
         run: bash scripts/build.sh
 
       - name: Patch NoMount
         if: ${{ inputs.nomount != 'none' }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: patch-nomount
         run: bash scripts/build.sh
 
       - name: Build Kernel (Stock)
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-stock
         run: bash scripts/build.sh
@@ -576,27 +473,6 @@ jobs:
       - name: Build KernelSU
         if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu,') }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-manager
           STAGE_MANAGER: kernelsu
@@ -607,27 +483,6 @@ jobs:
       - name: Build KernelSU + SUSFS
         if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu,') && inputs.susfs != 'none' }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-manager
           STAGE_MANAGER: kernelsu
@@ -637,27 +492,6 @@ jobs:
       - name: Build KernelSU-Next
         if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu-next,') }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-manager
           STAGE_MANAGER: kernelsu-next
@@ -668,27 +502,6 @@ jobs:
       - name: Build KernelSU-Next + SUSFS
         if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu-next,') && inputs.susfs != 'none' }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-manager
           STAGE_MANAGER: kernelsu-next
@@ -698,27 +511,6 @@ jobs:
       - name: Build SukiSU Nova
         if: ${{ contains(format(',{0},', matrix.manager), ',sukisu-nova,') }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-manager
           STAGE_MANAGER: sukisu-nova
@@ -729,27 +521,6 @@ jobs:
       - name: Build SukiSU Nova + SUSFS
         if: ${{ contains(format(',{0},', matrix.manager), ',sukisu-nova,') && inputs.susfs != 'none' }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-manager
           STAGE_MANAGER: sukisu-nova
@@ -759,27 +530,6 @@ jobs:
       - name: Build BakaSU
         if: ${{ contains(format(',{0},', matrix.manager), ',bakasu,') }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-manager
           STAGE_MANAGER: bakasu
@@ -790,27 +540,6 @@ jobs:
       - name: Build BakaSU + SUSFS
         if: ${{ contains(format(',{0},', matrix.manager), ',bakasu,') && inputs.susfs != 'none' }}
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-manager
           STAGE_MANAGER: bakasu
@@ -820,27 +549,6 @@ jobs:
 
       - name: Package Menu ZIP & Metadata
         env:
-          DEVICE: ${{ inputs.device }}
-          KERNEL_NAME: ${{ inputs.kernel_name }}
-          KERNEL_SOURCE: ${{ matrix.source }}
-          SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
-          MANAGER: ${{ matrix.manager }}
-          MANAGER_REF: ${{ inputs.manager_ref }}
-          SUSFS_CHOICE: ${{ inputs.susfs }}
-          NOMOUNT_CHOICE: ${{ inputs.nomount }}
-          TOOLCHAIN: ${{ inputs.toolchain }}
-          LTO: ${{ inputs.lto }}
-          BUILD_SCOPE: ${{ inputs.build_scope }}
-          USE_CCACHE: ${{ inputs.ccache }}
-          CCACHE_MAXSIZE: "2G"
-          MANIFEST_FETCH_JOBS: "4"
-          JOBS_FORCE: "1"
-          USE_UNAME_HASH: ${{ inputs.uname_hash }}
-          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-          USE_UNAME_STYLE: ${{ inputs.uname_style }}
           SKIP_APT: "1"
           BUILD_STAGE: menu-package
         run: bash scripts/build.sh
