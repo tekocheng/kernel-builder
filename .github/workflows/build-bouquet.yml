@@ -1,0 +1,268 @@
+name: Build Kernel Bouquet
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_ref:
+        description: "Branch, tag, or commit of Pzqqt/android_kernel_xiaomi_marble"
+        type: string
+        default: "bouquet_ci"
+      ak3_ref:
+        description: "Branch, tag, or commit of Pzqqt/AnyKernel3"
+        type: string
+        default: "Marble-Bouquet"
+      susfs:
+        description: "Also build Image_susfs using simonpunk/susfs4ksu (gki-android12-5.10)"
+        type: boolean
+        default: true
+      susfs_continue_on_error:
+        description: "Continue packaging Stock + KernelSU even if the SUSFS build fails"
+        type: boolean
+        default: true
+      ccache:
+        description: "Reuse the compiler cache between runs"
+        type: boolean
+        default: true
+      draft_release:
+        description: "Make a draft GitHub release with the zip"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Bouquet (Stock + KSU + SUSFS)
+    runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: /home/runner/.ccache
+      DIST_DIR: /home/runner/dist
+
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v7
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: full
+          build_scope: full
+          config: config/runner.json
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            aria2 bc bison build-essential ca-certificates ccache cpio curl \
+            device-tree-compiler flex git kmod libelf-dev libncurses-dev libssl-dev \
+            p7zip-full python3 python-is-python3 python3-rich rsync unzip xz-utils zip
+
+      - name: Restore Slim LLVM 23.1.7
+        id: slim-llvm-cache
+        uses: actions/cache@v6
+        with:
+          path: /home/runner/build_toolchain/llvm-23.1.7-x86_64.tar.xz
+          key: bouquet-llvm-23.1.7-x86_64
+
+      - name: Download Slim LLVM 23.1.7
+        if: steps.slim-llvm-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "${HOME}/build_toolchain"
+          aria2c -x 4 -s 4 -d "${HOME}/build_toolchain" -o llvm-23.1.7-x86_64.tar.xz \
+            https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz
+
+      - name: Prepare toolchain and HDiffPatch
+        run: |
+          mkdir -p "${HOME}/.local/bin" "${DIST_DIR}" release
+          tar -xJf "${HOME}/build_toolchain/llvm-23.1.7-x86_64.tar.xz" -C "${HOME}/build_toolchain"
+          curl -fL --retry 3 --retry-all-errors -o /tmp/hdiffpatch.zip \
+            https://github.com/sisong/HDiffPatch/releases/download/v4.12.2/hdiffpatch_v4.12.2_bin_linux64.zip
+          python3 scripts/fetch_hdiffpatch.py /tmp/hdiffpatch.zip "${HOME}/.local/bin" \
+            --sha256 432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a
+          rm -f /tmp/hdiffpatch.zip
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          if [[ "${{ inputs.ccache }}" == "true" ]]; then
+            ccache --max-size=2G
+            ccache --zero-stats
+          fi
+
+      - name: Checkout Bouquet kernel source
+        uses: actions/checkout@v7
+        with:
+          repository: Pzqqt/android_kernel_xiaomi_marble
+          ref: ${{ inputs.kernel_ref }}
+          path: bouquet-kernel
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Record kernel revision
+        run: |
+          echo "SHORT_SHA=$(git -C bouquet-kernel rev-parse --short=12 HEAD)" >> "${GITHUB_ENV}"
+          echo "BUILD_DATE=$(date +'%Y%m%d')" >> "${GITHUB_ENV}"
+
+      - name: Restore ccache
+        if: ${{ inputs.ccache }}
+        uses: actions/cache@v6
+        with:
+          path: /home/runner/.ccache
+          key: ccache-bouquet-v1-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-bouquet-v1-${{ runner.os }}-
+
+      - name: Build kernel Image, modules, and dtbs
+        run: |
+          ccache_flag=()
+          [[ "${{ inputs.ccache }}" == "true" ]] || ccache_flag+=(--noccache)
+          (
+            cd bouquet-kernel
+            bash ./build_bouquet.sh "${ccache_flag[@]}"
+          )
+          cp -a "${HOME}/Bouquet_marble_out/." "${DIST_DIR}/"
+
+      - name: Build kernel Image with KernelSU
+        run: |
+          rm -rf "${HOME}/KernelSU"
+          git clone https://github.com/tiann/KernelSU.git "${HOME}/KernelSU"
+          git -C "${HOME}/KernelSU" rev-parse HEAD > release/manager-commit.txt
+          ccache_flag=()
+          [[ "${{ inputs.ccache }}" == "true" ]] || ccache_flag+=(--noccache)
+          (
+            cd bouquet-kernel
+            bash ./build_bouquet.sh --noclean --ksu "${ccache_flag[@]}" -- Image
+          )
+          cp -f "${HOME}/Bouquet_marble_out"/Image_ksu* "${DIST_DIR}/"
+
+      - name: Build kernel Image with KernelSU & SUSFS
+        if: ${{ inputs.susfs }}
+        continue-on-error: ${{ inputs.susfs_continue_on_error }}
+        run: |
+          rm -rf "${HOME}/susfs4ksu"
+          git clone --depth=1 -b gki-android12-5.10 https://gitlab.com/simonpunk/susfs4ksu.git "${HOME}/susfs4ksu"
+          git -C "${HOME}/susfs4ksu" rev-parse HEAD > release/susfs-commit.txt
+          if [[ -f "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" ]]; then
+            grep -m1 'SUSFS_VERSION' "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" > release/susfs-version.txt || true
+          fi
+          ccache_flag=()
+          [[ "${{ inputs.ccache }}" == "true" ]] || ccache_flag+=(--noccache)
+          (
+            cd bouquet-kernel
+            bash ./build_bouquet.sh --susfs "${ccache_flag[@]}" -- Image
+          )
+          cp -f "${HOME}/Bouquet_marble_out"/Image_susfs* "${DIST_DIR}/"
+
+      - name: Show ccache stats
+        if: ${{ inputs.ccache }}
+        run: ccache --show-stats || true
+
+      - name: Checkout AnyKernel3 (Marble-Bouquet)
+        uses: actions/checkout@v7
+        with:
+          repository: Pzqqt/AnyKernel3
+          ref: ${{ inputs.ak3_ref }}
+          path: bouquet-ak3
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Package Bouquet AnyKernel3 ZIP
+        run: |
+          gzip -cdf "${DIST_DIR}/Image" 2>/dev/null | grep -a -m1 -o 'Linux version [0-9][[:print:]]*' > release/proc-version.txt || true
+          awk 'NR==1 {print $3}' release/proc-version.txt > release/kernel-release.txt || true
+          if [[ ! -f "${DIST_DIR}/Image_susfs" ]]; then
+            rm -f release/susfs-commit.txt release/susfs-version.txt
+          fi
+
+          (
+            cd bouquet-ak3
+            rm -f ./Image*
+            cp -f "${DIST_DIR}/devicetree/ukee.dtb" ./_dtb/dtb
+            cp -f "${DIST_DIR}/devicetree/dtbo.img" ./_dtb/dtbo.img
+            if compgen -G "${DIST_DIR}/alt_kernel_modules/*" >/dev/null; then
+              cp -f "${DIST_DIR}/alt_kernel_modules/"* ./_modules_hyperos/_alt/
+            fi
+            cp -f "${DIST_DIR}/vendor_boot_modules/"* ./_modules_hyperos/_vendor_boot_modules/
+            cp -f "${DIST_DIR}/vendor_dlkm_modules/"* ./_modules_hyperos/_vendor_dlkm_modules/
+            cp -f "${DIST_DIR}/Image"* ./
+            python3 ./make_package.py "ci-${BUILD_DATE}-${SHORT_SHA}"
+          )
+
+          zip_name="Bouquet-Kernel-ci-${BUILD_DATE}-${SHORT_SHA}.zip"
+          [[ -s "bouquet-ak3/${zip_name}" ]] || { echo "::error::Missing ${zip_name}"; exit 1; }
+          cp -f "bouquet-ak3/${zip_name}" "release/${zip_name}"
+          ( cd release && sha256sum "${zip_name}" > "${zip_name}.sha256" )
+
+          {
+            echo "### ${zip_name}"
+            echo
+            echo "**Kernel ref:** \`${{ inputs.kernel_ref }}\` (\`${SHORT_SHA}\`)"
+            echo "**AnyKernel3:** \`Pzqqt/AnyKernel3@${{ inputs.ak3_ref }}\`"
+            echo "**SUSFS included:** $([[ -f "${DIST_DIR}/Image_susfs" ]] && echo yes || echo no)"
+            echo "**Kernel uname:** \`$(cat release/kernel-release.txt 2>/dev/null)\`"
+            echo
+            echo '```'
+            cat release/proc-version.txt 2>/dev/null || true
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload build outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: marble-bouquet-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          JOB_STATUS: ${{ job.status }}
+          DEVICE: marble
+          SOURCE: bouquet
+          MANAGER: kernelsu
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_SCOPE: full
+        run: bash scripts/notify_telegram.sh
+
+  release:
+    name: Draft release
+    needs: build
+    if: ${{ inputs.draft_release && !failure() && !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download zip
+        uses: actions/download-artifact@v8
+        with:
+          name: marble-bouquet-r${{ github.run_number }}
+          path: artifacts
+      - name: Publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.sha256' \))
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No zip files were produced"
+            exit 1
+          fi
+          tag="marble-bouquet-r${GITHUB_RUN_NUMBER}"
+          gh release create "${tag}" "${files[@]}" \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "marble bouquet r${GITHUB_RUN_NUMBER}" \
+            --notes "Draft Bouquet multi-variant build (Stock / KernelSU / SUSFS) from workflow run ${GITHUB_RUN_NUMBER}."

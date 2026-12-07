@@ -21,7 +21,6 @@ on:
           - lunaris
           - evolutionx
           - melt
-          - bouquet
       source_ref:
         description: "Kernel branch, tag or commit (empty = the preset's)"
         type: string

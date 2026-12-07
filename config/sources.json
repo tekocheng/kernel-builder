@@ -176,15 +176,5 @@
     "defconfig": "marble_defconfig",
     "toolchain": "llvm-slim-23.1.7",
     "notes": "Single-tree HyperOS kernel. Flash the Image on stock HyperOS only."
-  },
-  "bouquet": {
-    "display": "Bouquet",
-    "rom": "AOSP / LOS-based",
-    "fetch": "git",
-    "repo": "Pzqqt/android_kernel_xiaomi_marble",
-    "ref": "bouquet_ci",
-    "defconfig_mode": "single",
-    "defconfig": "marble_defconfig",
-    "toolchain": "llvm-slim-23.1.7"
   }
 }

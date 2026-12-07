@@ -21,6 +21,7 @@ All kernel sources, root managers, toolchains, and device settings live in `conf
    - **Build Kernel**: quick menu for building a single manager (`image-only`).
    - **Build Kernel Advanced**: full menu—select multiple managers at once (`image-menu`), override `source_ref` / `manager_ref`, toggle `ccache`, run `build_scope=full`, and more.
    - **Build Kernel Custom**: build directly from your own manifest or kernel git URL (`owner/repo#branch`).
+   - **Build Kernel Bouquet**: standalone workflow for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) using its native `build_bouquet.sh` and `Pzqqt/AnyKernel3` (`Marble-Bouquet`).
 3. Pick your options and click **Run workflow**.
 4. Once it wraps up, grab the ZIP from **Artifacts** (kept for 14 days) or check **Telegram** if you configured a bot token.
 
@@ -58,7 +59,6 @@ So if SUSFS conflicts on KernelSU-Next, you'll see green checks on `Build Kernel
 | `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `android-r596125` |
 | `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (WIP 6.6) | `android-r596125` |
 | `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase`) | `git` | HyperOS | `llvm-slim-23.1.7` |
-| `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | `git` | AOSP / LOS-based | `llvm-slim-23.1.7` |
 
 > **Heads up:** Match the kernel source with the ROM on your phone (e.g., `melt` is specifically for HyperOS).
 
