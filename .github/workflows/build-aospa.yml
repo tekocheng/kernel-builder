@@ -1,4 +1,4 @@
-name: Build Kernel
+name: Build Kernel AOSPA
 
 on:
   workflow_dispatch:
@@ -9,18 +9,6 @@ on:
         default: marble
         options:
           - marble
-      kernel_source:
-        description: "Kernel source (ROM base)"
-        type: choice
-        default: aospa-shadedark
-        options:
-          - aospa-shadedark
-          - lineage
-          - infinityx
-          - shinkai
-          - lunaris
-          - melt
-          - bouquet
       manager:
         description: "Root manager (kernelsu = official tiann)"
         type: choice
@@ -72,14 +60,6 @@ on:
         description: "Kernel name in uname (empty = the source's own name)"
         type: string
         default: ""
-      uname_match_source:
-        description: "Plain uname, same as the source: no -g<commit>, no -ab<run id>"
-        type: boolean
-        default: false
-      uname_aospa_style:
-        description: "AOSPA-style uname: -<branch>-<kernel>-m<modules>-d<devicetrees> (AOSPA source only)"
-        type: boolean
-        default: false
       draft_release:
         description: "Make a draft GitHub release"
         type: boolean
@@ -90,13 +70,13 @@ permissions:
 
 jobs:
   build:
-    name: Build (simple options)
+    name: Build (AOSPA)
     uses: ./.github/workflows/build-advanced.yml
     secrets: inherit
     with:
       device: ${{ inputs.device }}
       kernel_name: ${{ inputs.kernel_name }}
-      kernel_source: ${{ inputs.kernel_source }}
+      kernel_source: aospa-shadedark
       source_ref: ""
       build_kernelsu: ${{ inputs.manager == 'kernelsu' }}
       build_kernelsu_next: ${{ inputs.manager == 'kernelsu-next' }}
@@ -109,7 +89,7 @@ jobs:
       lto: ${{ inputs.lto }}
       build_scope: image-only
       ccache: true
-      uname_hash: ${{ !inputs.uname_match_source }}
-      uname_run_id: ${{ inputs.uname_match_source && 'off' || 'auto' }}
-      uname_style: ${{ inputs.uname_aospa_style && 'aospa' || 'default' }}
+      uname_hash: true
+      uname_run_id: "auto"
+      uname_style: "aospa"
       draft_release: ${{ inputs.draft_release }}
