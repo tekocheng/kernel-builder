@@ -1,0 +1,478 @@
+name: Build Kernel Bouquet / Melt
+
+# Unified workflow for Pzqqt/android_kernel_xiaomi_marble (Bouquet & Melt)
+# packed with Pzqqt/AnyKernel3 (Marble-Bouquet & Marble-Melt).
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Pzqqt kernel variant to build (Bouquet or Melt)"
+        type: choice
+        default: bouquet
+        options:
+          - bouquet
+          - melt
+      kernel_ref:
+        description: "Kernel branch, tag, or commit (leave blank for bouquet_ci or melt-rebase-4LazyGoogle)"
+        type: string
+        default: ""
+      ak3_ref:
+        description: "AnyKernel3 branch, tag, or commit (leave blank for Marble-Bouquet or Marble-Melt)"
+        type: string
+        default: ""
+      kernel_name:
+        description: "Optional custom uname localversion (e.g. -MyKernel; leave blank for default -Bouquet or -Melt)"
+        type: string
+        default: ""
+      ksu_repo:
+        description: "KernelSU repository (owner/repo)"
+        type: string
+        default: "tiann/KernelSU"
+      ksu_ref:
+        description: "KernelSU branch, tag, or commit"
+        type: string
+        default: "main"
+      susfs:
+        description: "Also build a KernelSU + SUSFS image (simonpunk/susfs4ksu gki-android12-5.10)"
+        type: boolean
+        default: true
+      susfs_ref:
+        description: "Optional SUSFS commit or branch (leave blank for latest gki-android12-5.10)"
+        type: string
+        default: ""
+      susfs_compat_fixup:
+        description: "Auto-adapt SUSFS kernel patch when upstream backports conflict (fs/namespace.c, fs/stat.c, scripts/kallsyms.c)"
+        type: boolean
+        default: true
+      susfs_continue_on_error:
+        description: "Still pack Stock + KernelSU if the SUSFS build fails"
+        type: boolean
+        default: true
+      ccache:
+        description: "Keep ccache between runs to speed up rebuilds"
+        type: boolean
+        default: true
+      draft_release:
+        description: "Upload the finished ZIP as a draft GitHub release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-pzqqt-${{ inputs.variant }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Pzqqt ${{ inputs.variant }} (Stock + KSU + SUSFS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      CCACHE_DIR: /home/runner/.ccache
+      DIST_DIR: /home/runner/dist
+      LLVM_URL: "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz"
+      LLVM_SHA256: "2b55a30e714fb04e5e54d4952c14942eec8f1af5885bcd119ef32276d2200d72"
+      HDIFF_URL: "https://github.com/sisong/HDiffPatch/releases/download/v4.12.2/hdiffpatch_v4.12.2_bin_linux64.zip"
+      HDIFF_SHA256: "432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a"
+
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v7
+
+      - name: Resolve variant defaults and custom uname
+        id: resolve
+        env:
+          INPUT_VARIANT: ${{ inputs.variant }}
+          INPUT_KERNEL_REF: ${{ inputs.kernel_ref }}
+          INPUT_AK3_REF: ${{ inputs.ak3_ref }}
+          INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
+          INPUT_KSU_REPO: ${{ inputs.ksu_repo }}
+        run: |
+          set -euo pipefail
+          variant="${INPUT_VARIANT}"
+          case "${variant}" in
+            bouquet)
+              default_kernel_ref="bouquet_ci"
+              default_ak3_ref="Marble-Bouquet"
+              variant_label="Bouquet"
+              ;;
+            melt)
+              default_kernel_ref="melt-rebase-4LazyGoogle"
+              default_ak3_ref="Marble-Melt"
+              variant_label="Melt"
+              ;;
+            *)
+              echo "::error::Unsupported variant '${variant}' (expected bouquet or melt)"
+              exit 1
+              ;;
+          esac
+
+          kernel_ref="$(printf '%s' "${INPUT_KERNEL_REF}" | xargs)"
+          ak3_ref="$(printf '%s' "${INPUT_AK3_REF}" | xargs)"
+          kernel_name="$(printf '%s' "${INPUT_KERNEL_NAME}" | xargs)"
+          ksu_repo="$(printf '%s' "${INPUT_KSU_REPO}" | xargs)"
+
+          kernel_ref="${kernel_ref:-${default_kernel_ref}}"
+          ak3_ref="${ak3_ref:-${default_ak3_ref}}"
+
+          if [[ ! "${ksu_repo}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid ksu_repo '${ksu_repo}'; expected owner/repo"
+            exit 1
+          fi
+
+          custom_localversion=""
+          if [[ -n "${kernel_name}" ]]; then
+            if [[ ! "${kernel_name}" =~ ^[A-Za-z0-9._+-]{1,48}$ ]]; then
+              echo "::error::Invalid kernel_name '${kernel_name}'; use 1-48 chars from letters, digits, dot, underscore, plus, or dash"
+              exit 1
+            fi
+            if [[ "${kernel_name}" != -* ]]; then
+              custom_localversion="-${kernel_name}"
+            else
+              custom_localversion="${kernel_name}"
+            fi
+          fi
+
+          {
+            echo "variant=${variant}"
+            echo "variant_label=${variant_label}"
+            echo "kernel_ref=${kernel_ref}"
+            echo "ak3_ref=${ak3_ref}"
+            echo "ksu_repo=${ksu_repo}"
+            echo "custom_localversion=${custom_localversion}"
+          } >> "${GITHUB_OUTPUT}"
+
+          {
+            echo "VARIANT=${variant}"
+            echo "VARIANT_LABEL=${variant_label}"
+            echo "KERNEL_REF=${kernel_ref}"
+            echo "AK3_REF=${ak3_ref}"
+            echo "KSU_REPO=${ksu_repo}"
+            echo "CUSTOM_LOCALVERSION=${custom_localversion}"
+          } >> "${GITHUB_ENV}"
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: full
+          build_scope: full
+          config: config/runner.json
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            aria2 bc bison build-essential ca-certificates ccache cpio curl \
+            device-tree-compiler flex git kmod libelf-dev libncurses-dev libssl-dev \
+            p7zip-full python3 python-is-python3 python3-rich rsync unzip xz-utils zip zstd
+
+      - name: Restore Slim LLVM 23.1.7
+        id: slim-llvm-cache
+        uses: actions/cache@v6
+        with:
+          path: /home/runner/build_toolchain/llvm-23.1.7-x86_64.tar.xz
+          key: toolchain-v1-${{ runner.os }}-llvm-slim-23.1.7-2b55a30e714f
+
+      - name: Download Slim LLVM 23.1.7
+        if: steps.slim-llvm-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "${HOME}/build_toolchain"
+          aria2c -x 4 -s 4 -d "${HOME}/build_toolchain" -o llvm-23.1.7-x86_64.tar.xz "${LLVM_URL}"
+
+      - name: Prepare toolchain and HDiffPatch
+        env:
+          INPUT_CCACHE: ${{ inputs.ccache }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.local/bin" "${DIST_DIR}" release
+          echo "${LLVM_SHA256}  ${HOME}/build_toolchain/llvm-23.1.7-x86_64.tar.xz" | sha256sum -c -
+          tar -xJf "${HOME}/build_toolchain/llvm-23.1.7-x86_64.tar.xz" -C "${HOME}/build_toolchain"
+          curl -fL --retry 3 --retry-all-errors -o /tmp/hdiffpatch.zip "${HDIFF_URL}"
+          python3 scripts/fetch_hdiffpatch.py /tmp/hdiffpatch.zip "${HOME}/.local/bin" \
+            --sha256 "${HDIFF_SHA256}"
+          rm -f /tmp/hdiffpatch.zip
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          if [[ "${INPUT_CCACHE}" == "true" ]]; then
+            ccache --max-size=2G
+            ccache --zero-stats
+          fi
+
+      - name: Checkout Pzqqt kernel source
+        uses: actions/checkout@v7
+        with:
+          repository: Pzqqt/android_kernel_xiaomi_marble
+          ref: ${{ steps.resolve.outputs.kernel_ref }}
+          path: pzqqt-kernel
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Record kernel revision and apply optional custom uname
+        run: |
+          set -euo pipefail
+          echo "SHORT_SHA=$(git -C pzqqt-kernel rev-parse --short=12 HEAD)" >> "${GITHUB_ENV}"
+          echo "BUILD_DATE=$(date -u +'%Y%m%d')" >> "${GITHUB_ENV}"
+          if [[ -n "${CUSTOM_LOCALVERSION}" && "${VARIANT}" == "bouquet" ]]; then
+            pzqqt-kernel/scripts/config \
+              --file pzqqt-kernel/arch/arm64/configs/marble_defconfig \
+              --set-str LOCALVERSION "${CUSTOM_LOCALVERSION}"
+            echo "Applied custom Bouquet CONFIG_LOCALVERSION=${CUSTOM_LOCALVERSION}"
+          fi
+
+      - name: Restore ccache
+        if: ${{ inputs.ccache }}
+        uses: actions/cache@v6
+        with:
+          path: /home/runner/.ccache
+          key: ccache-v1-${{ runner.os }}-marble-${{ inputs.variant }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-v1-${{ runner.os }}-marble-${{ inputs.variant }}-
+
+      - name: Build stock Image and modules
+        env:
+          INPUT_CCACHE: ${{ inputs.ccache }}
+        run: |
+          set -euo pipefail
+          if [[ "${VARIANT}" == "bouquet" ]]; then
+            ccache_flag=()
+            [[ "${INPUT_CCACHE}" == "true" ]] || ccache_flag+=(--noccache)
+            (
+              cd pzqqt-kernel
+              bash ./build_bouquet.sh "${ccache_flag[@]}"
+            )
+            cp -a "${HOME}/Bouquet_marble_out/." "${DIST_DIR}/"
+          else
+            KDIR="${GITHUB_WORKSPACE}/pzqqt-kernel" \
+            OUTPUT_DIR="${DIST_DIR}" \
+            CLANG_PATH="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin" \
+            USE_CCACHE="${INPUT_CCACHE}" \
+            CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
+            bash scripts/build_melt.sh
+          fi
+
+      - name: Build kernel Image with KernelSU
+        env:
+          INPUT_CCACHE: ${{ inputs.ccache }}
+          INPUT_KSU_REF: ${{ inputs.ksu_ref }}
+        run: |
+          set -euo pipefail
+          rm -rf "${HOME}/KernelSU"
+          if ! git clone --depth=1 --branch "${INPUT_KSU_REF}" "https://github.com/${KSU_REPO}.git" "${HOME}/KernelSU"; then
+            git clone "https://github.com/${KSU_REPO}.git" "${HOME}/KernelSU"
+            git -C "${HOME}/KernelSU" checkout "${INPUT_KSU_REF}"
+          fi
+          git -C "${HOME}/KernelSU" rev-parse HEAD > release/manager-commit.txt
+          if [[ "${VARIANT}" == "bouquet" ]]; then
+            ccache_flag=()
+            [[ "${INPUT_CCACHE}" == "true" ]] || ccache_flag+=(--noccache)
+            (
+              cd pzqqt-kernel
+              bash ./build_bouquet.sh --noclean --ksu "${ccache_flag[@]}" -- Image
+            )
+            cp -f "${HOME}/Bouquet_marble_out"/Image_ksu* "${DIST_DIR}/"
+          else
+            KDIR="${GITHUB_WORKSPACE}/pzqqt-kernel" \
+            OUTPUT_DIR="${DIST_DIR}" \
+            CLANG_PATH="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin" \
+            KERNELSU_REPO="${HOME}/KernelSU" \
+            USE_CCACHE="${INPUT_CCACHE}" \
+            CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
+            bash scripts/build_melt.sh --noclean --ksu -- Image
+          fi
+
+      - name: Build kernel Image with KernelSU & SUSFS
+        if: ${{ inputs.susfs }}
+        continue-on-error: ${{ inputs.susfs_continue_on_error }}
+        env:
+          INPUT_CCACHE: ${{ inputs.ccache }}
+          INPUT_SUSFS_REF: ${{ inputs.susfs_ref }}
+          INPUT_SUSFS_COMPAT: ${{ inputs.susfs_compat_fixup }}
+        run: |
+          set -euo pipefail
+          rm -rf "${HOME}/susfs4ksu"
+          if [[ -n "${INPUT_SUSFS_REF}" ]]; then
+            git clone -b gki-android12-5.10 https://gitlab.com/simonpunk/susfs4ksu.git "${HOME}/susfs4ksu"
+            git -C "${HOME}/susfs4ksu" checkout "${INPUT_SUSFS_REF}"
+          else
+            git clone --depth=1 -b gki-android12-5.10 https://gitlab.com/simonpunk/susfs4ksu.git "${HOME}/susfs4ksu"
+          fi
+          git -C "${HOME}/susfs4ksu" rev-parse HEAD > release/susfs-commit.txt
+          if [[ -f "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" ]]; then
+            grep -m1 'SUSFS_VERSION' "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" > release/susfs-version.txt || true
+          fi
+          if [[ "${INPUT_SUSFS_COMPAT}" == "true" ]]; then
+            python3 scripts/apply_susfs_compat.py \
+              --kernel-dir pzqqt-kernel \
+              --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch"
+          fi
+          if [[ "${VARIANT}" == "bouquet" ]]; then
+            ccache_flag=()
+            [[ "${INPUT_CCACHE}" == "true" ]] || ccache_flag+=(--noccache)
+            (
+              cd pzqqt-kernel
+              bash ./build_bouquet.sh --susfs "${ccache_flag[@]}" -- Image
+            )
+            cp -f "${HOME}/Bouquet_marble_out"/Image_susfs* "${DIST_DIR}/"
+          else
+            KDIR="${GITHUB_WORKSPACE}/pzqqt-kernel" \
+            OUTPUT_DIR="${DIST_DIR}" \
+            CLANG_PATH="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin" \
+            KERNELSU_REPO="${HOME}/KernelSU" \
+            SUSFS_REPO="${HOME}/susfs4ksu" \
+            USE_CCACHE="${INPUT_CCACHE}" \
+            CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
+            bash scripts/build_melt.sh --noclean --susfs -- Image
+          fi
+
+      - name: Show ccache stats
+        if: ${{ inputs.ccache }}
+        run: ccache --show-stats || true
+
+      - name: Checkout AnyKernel3 (${{ steps.resolve.outputs.ak3_ref }})
+        uses: actions/checkout@v7
+        with:
+          repository: Pzqqt/AnyKernel3
+          ref: ${{ steps.resolve.outputs.ak3_ref }}
+          path: pzqqt-ak3
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Package AnyKernel3 ZIP
+        run: |
+          set -euo pipefail
+          gzip -cdf "${DIST_DIR}/Image" 2>/dev/null | grep -a -m1 -o 'Linux version [0-9][[:print:]]*' > release/proc-version.txt || true
+          awk 'NR==1 {print $3}' release/proc-version.txt > release/kernel-release.txt || true
+          if [[ ! -f "${DIST_DIR}/Image_susfs" ]]; then
+            rm -f release/susfs-commit.txt release/susfs-version.txt
+          fi
+
+          BUILD_VER="ci-${BUILD_DATE}-${SHORT_SHA}"
+
+          if [[ "${VARIANT}" == "bouquet" ]]; then
+            (
+              cd pzqqt-ak3
+              rm -f ./Image*
+              cp -f "${DIST_DIR}/devicetree/ukee.dtb" ./_dtb/dtb
+              cp -f "${DIST_DIR}/devicetree/dtbo.img" ./_dtb/dtbo.img
+              if compgen -G "${DIST_DIR}/alt_kernel_modules/*" >/dev/null; then
+                cp -f "${DIST_DIR}/alt_kernel_modules/"* ./_modules_hyperos/_alt/
+              fi
+              cp -f "${DIST_DIR}/vendor_boot_modules/"* ./_modules_hyperos/_vendor_boot_modules/
+              cp -f "${DIST_DIR}/vendor_dlkm_modules/"* ./_modules_hyperos/_vendor_dlkm_modules/
+              cp -f "${DIST_DIR}/Image"* ./
+              python3 ./make_package.py "${BUILD_VER}"
+            )
+            zip_name="Bouquet-Kernel-${BUILD_VER}.zip"
+          else
+            (
+              cd pzqqt-ak3
+              rm -f ./Image ./Image_ksu ./Image_susfs
+              cp -f "${DIST_DIR}/Image" ./Image
+              cp -f "${DIST_DIR}/Image_ksu" ./Image_ksu
+              [[ -f "${DIST_DIR}/Image_susfs" ]] && cp -f "${DIST_DIR}/Image_susfs" ./Image_susfs
+
+              LLVM_STRIP="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin/llvm-strip"
+              for dir in _modules_hyperos/_vendor_boot_modules _modules_hyperos/_vendor_dlkm_modules _modules_hyperos/_alt; do
+                [[ -d "$dir" ]] || continue
+                for existing in "$dir"/*.ko; do
+                  [[ -f "$existing" ]] || continue
+                  mod_name="$(basename "$existing")"
+                  built="$(find "${GITHUB_WORKSPACE}/pzqqt-kernel/out" -type f -name "$mod_name" | head -n 1)"
+                  if [[ -n "$built" ]]; then
+                    "$LLVM_STRIP" --strip-debug -o "$existing" "$built"
+                  fi
+                done
+              done
+
+              sed -i "s|^VMLINUX_SYMVERS_FILE = .*|VMLINUX_SYMVERS_FILE = '${DIST_DIR}/Image_vmlinux.symvers'|" ./make_package.py
+              python3 ./make_package.py "${BUILD_VER}"
+            )
+            zip_name="Melt-marble-${BUILD_VER}-multi.zip"
+          fi
+
+          [[ -s "pzqqt-ak3/${zip_name}" ]] || { echo "::error::Missing ${zip_name}"; exit 1; }
+          cp -f "pzqqt-ak3/${zip_name}" "release/${zip_name}"
+          ( cd release && sha256sum "${zip_name}" > "${zip_name}.sha256" )
+
+          {
+            echo "### ${zip_name}"
+            echo
+            echo "**Variant:** \`${VARIANT_LABEL}\`"
+            echo "**Kernel ref:** \`${KERNEL_REF}\` (\`${SHORT_SHA}\`)"
+            echo "**AnyKernel3:** \`Pzqqt/AnyKernel3@${AK3_REF}\`"
+            echo "**Custom uname:** \`${CUSTOM_LOCALVERSION:-default}\`"
+            echo "**SUSFS included:** $([[ -f "${DIST_DIR}/Image_susfs" ]] && echo yes || echo no)"
+            echo "**Kernel uname:** \`$(cat release/kernel-release.txt 2>/dev/null)\`"
+            echo
+            echo '```'
+            cat release/proc-version.txt 2>/dev/null || true
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload build outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: marble-${{ inputs.variant }}-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          JOB_STATUS: ${{ job.status }}
+          DEVICE: marble
+          SOURCE: ${{ inputs.variant }}
+          MANAGER: kernelsu
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_SCOPE: full
+        run: bash scripts/notify_telegram.sh
+
+  release:
+    name: Draft release
+    needs: build
+    if: ${{ inputs.draft_release && !failure() && !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download zip
+        uses: actions/download-artifact@v8
+        with:
+          name: marble-${{ inputs.variant }}-r${{ github.run_number }}
+          path: artifacts
+      - name: Publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VARIANT: ${{ inputs.variant }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.sha256' \))
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No zip files were produced"
+            exit 1
+          fi
+          case "${INPUT_VARIANT}" in
+            bouquet) label="Bouquet" ;;
+            melt) label="Melt" ;;
+            *) label="${INPUT_VARIANT}" ;;
+          esac
+          tag="marble-${INPUT_VARIANT}-r${GITHUB_RUN_NUMBER}"
+          gh release create "${tag}" "${files[@]}" \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "${label} marble r${GITHUB_RUN_NUMBER}" \
+            --notes "${label} multi-variant build (Stock / KernelSU / SUSFS) from workflow run ${GITHUB_RUN_NUMBER}."

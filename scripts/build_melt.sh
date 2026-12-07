@@ -10,6 +10,7 @@ CLANG_PATH="${CLANG_PATH:-$HOME/build_toolchain/llvm-23.1.7-x86_64/bin}"
 KERNELSU_REPO="${KERNELSU_REPO:-$HOME/KernelSU}"
 SUSFS_REPO="${SUSFS_REPO:-$HOME/susfs4ksu}"
 USE_CCACHE="${USE_CCACHE:-true}"
+CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION:-}"
 
 use_defconfig="$DEFCONFIG"
 no_mkclean=false
@@ -52,8 +53,8 @@ mkdir -p "$OUTPUT_DIR"
 cd "$KDIR"
 
 export PATH="$(realpath "$CLANG_PATH"):${PATH}"
-export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-github-actions}"
-export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-marble}"
+export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-ubuntu}"
+export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-github}"
 export LOCALVERSION="-$(git rev-parse --short HEAD)"
 
 if $with_ksu; then
@@ -103,6 +104,10 @@ if ! $no_mkclean; then
   make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" mrproper
 fi
 make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" "$use_defconfig"
+
+if [ -n "$CUSTOM_LOCALVERSION" ]; then
+  "${KDIR}/scripts/config" --file "${KDIR}/out/.config" --set-str LOCALVERSION "$CUSTOM_LOCALVERSION"
+fi
 
 if $with_susfs; then
   "${KDIR}/scripts/config" --file "${KDIR}/out/.config" -d UNAME_OVERRIDE

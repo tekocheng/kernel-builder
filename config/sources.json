@@ -175,6 +175,6 @@
     "defconfig_mode": "single",
     "defconfig": "marble_defconfig",
     "toolchain": "llvm-slim-23.1.7",
-    "notes": "Single-tree HyperOS kernel (melt-rebase-4LazyGoogle). Also supported via standalone build-melt.yml with Pzqqt/AnyKernel3 (Marble-Melt)."
+    "notes": "Single-tree HyperOS kernel (melt-rebase-4LazyGoogle). Also supported via the unified Bouquet / Melt workflow (build-pzqqt.yml) with Pzqqt/AnyKernel3 (Marble-Melt)."
   }
 }
