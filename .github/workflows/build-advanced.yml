@@ -278,6 +278,7 @@ jobs:
   build:
     name: ${{ matrix.source }} / ${{ matrix.manager }}
     needs: matrix
+    if: ${{ inputs.build_scope != 'image-menu' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     strategy:
@@ -340,9 +341,8 @@ jobs:
           BUILD_STAGE: prepare
         run: bash scripts/build.sh
 
-      # --- Single build modes (image-only / full) ---
       - name: Patch NoMount
-        if: ${{ inputs.build_scope != 'image-menu' && inputs.nomount != 'none' }}
+        if: ${{ inputs.nomount != 'none' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -370,7 +370,7 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Patch SUSFS
-        if: ${{ inputs.build_scope != 'image-menu' && inputs.susfs != 'none' && matrix.manager != 'none' }}
+        if: ${{ inputs.susfs != 'none' && matrix.manager != 'none' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -401,7 +401,6 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Build Kernel
-        if: ${{ inputs.build_scope != 'image-menu' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -428,9 +427,99 @@ jobs:
           BUILD_STAGE: build-kernel
         run: bash scripts/build.sh
 
-      # --- Menu mode (image-menu, Advanced & Custom) ---
-      - name: Patch NoMount (Menu)
-        if: ${{ inputs.build_scope == 'image-menu' && inputs.nomount != 'none' }}
+      - name: Upload build outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.device }}-${{ matrix.source }}-${{ matrix.manager }}-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          JOB_STATUS: ${{ job.status }}
+          DEVICE: ${{ inputs.device }}
+          SOURCE: ${{ matrix.source }}
+          MANAGER: ${{ matrix.manager }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_SCOPE: ${{ inputs.build_scope }}
+        run: bash scripts/notify_telegram.sh
+
+  build_menu:
+    name: ${{ matrix.source }} / ${{ matrix.manager }} (menu)
+    needs: matrix
+    if: ${{ inputs.build_scope == 'image-menu' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: ${{ inputs.lto }}
+          build_scope: ${{ inputs.build_scope }}
+          config: config/runner.json
+
+      - name: Restore toolchain
+        uses: actions/cache@v6
+        with:
+          path: toolchains/${{ matrix.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ matrix.toolchain }}-${{ matrix.toolchain_id }}
+
+      # A new ccache is saved after every run, under a key with the run id. The next run restores the newest one
+      # of the same device and source (restore-keys), so the cache rolls forward and old ones are evicted.
+      - name: Restore ccache
+        if: ${{ inputs.ccache }}
+        uses: actions/cache@v6
+        with:
+          path: |
+            /home/runner/.ccache
+            /home/runner/.cache/thinlto
+          key: ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ github.run_id }}-${{ strategy.job-index }}
+          restore-keys: |
+            ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-
+
+      - name: Prepare & Fetch
+        env:
+          DEVICE: ${{ inputs.device }}
+          KERNEL_NAME: ${{ inputs.kernel_name }}
+          KERNEL_SOURCE: ${{ matrix.source }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          CUSTOM_TYPE: ${{ inputs.custom_type }}
+          CUSTOM_SOURCE: ${{ inputs.custom_source }}
+          CUSTOM_PATH: ${{ inputs.custom_path }}
+          MANAGER: ${{ matrix.manager }}
+          MANAGER_REF: ${{ inputs.manager_ref }}
+          SUSFS_CHOICE: ${{ inputs.susfs }}
+          NOMOUNT_CHOICE: ${{ inputs.nomount }}
+          TOOLCHAIN: ${{ inputs.toolchain }}
+          LTO: ${{ inputs.lto }}
+          BUILD_SCOPE: ${{ inputs.build_scope }}
+          USE_CCACHE: ${{ inputs.ccache }}
+          CCACHE_MAXSIZE: "2G"
+          MANIFEST_FETCH_JOBS: "4"
+          JOBS_FORCE: "1"
+          USE_UNAME_HASH: ${{ inputs.uname_hash }}
+          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
+          USE_UNAME_STYLE: ${{ inputs.uname_style }}
+          BUILD_STAGE: prepare
+        run: bash scripts/build.sh
+
+      - name: Patch NoMount
+        if: ${{ inputs.nomount != 'none' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -458,7 +547,6 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Build Kernel (Stock)
-        if: ${{ inputs.build_scope == 'image-menu' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -486,7 +574,7 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Build KernelSU
-        if: ${{ inputs.build_scope == 'image-menu' && contains(format(',{0},', matrix.manager), ',kernelsu,') }}
+        if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu,') }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -517,7 +605,7 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Build KernelSU + SUSFS
-        if: ${{ inputs.build_scope == 'image-menu' && contains(format(',{0},', matrix.manager), ',kernelsu,') && inputs.susfs != 'none' }}
+        if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu,') && inputs.susfs != 'none' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -547,7 +635,7 @@ jobs:
           STAGE_MANAGER_BUILTIN_SUSFS: "false"
         run: bash scripts/build.sh
       - name: Build KernelSU-Next
-        if: ${{ inputs.build_scope == 'image-menu' && contains(format(',{0},', matrix.manager), ',kernelsu-next,') }}
+        if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu-next,') }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -578,7 +666,7 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Build KernelSU-Next + SUSFS
-        if: ${{ inputs.build_scope == 'image-menu' && contains(format(',{0},', matrix.manager), ',kernelsu-next,') && inputs.susfs != 'none' }}
+        if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu-next,') && inputs.susfs != 'none' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -608,7 +696,7 @@ jobs:
           STAGE_MANAGER_BUILTIN_SUSFS: "true"
         run: bash scripts/build.sh
       - name: Build SukiSU Nova
-        if: ${{ inputs.build_scope == 'image-menu' && contains(format(',{0},', matrix.manager), ',sukisu-nova,') }}
+        if: ${{ contains(format(',{0},', matrix.manager), ',sukisu-nova,') }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -639,7 +727,7 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Build SukiSU Nova + SUSFS
-        if: ${{ inputs.build_scope == 'image-menu' && contains(format(',{0},', matrix.manager), ',sukisu-nova,') && inputs.susfs != 'none' }}
+        if: ${{ contains(format(',{0},', matrix.manager), ',sukisu-nova,') && inputs.susfs != 'none' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -669,7 +757,7 @@ jobs:
           STAGE_MANAGER_BUILTIN_SUSFS: "true"
         run: bash scripts/build.sh
       - name: Build BakaSU
-        if: ${{ inputs.build_scope == 'image-menu' && contains(format(',{0},', matrix.manager), ',bakasu,') }}
+        if: ${{ contains(format(',{0},', matrix.manager), ',bakasu,') }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -700,7 +788,7 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Build BakaSU + SUSFS
-        if: ${{ inputs.build_scope == 'image-menu' && contains(format(',{0},', matrix.manager), ',bakasu,') && inputs.susfs != 'none' }}
+        if: ${{ contains(format(',{0},', matrix.manager), ',bakasu,') && inputs.susfs != 'none' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -731,7 +819,6 @@ jobs:
         run: bash scripts/build.sh
 
       - name: Package Menu ZIP & Metadata
-        if: ${{ inputs.build_scope == 'image-menu' }}
         env:
           DEVICE: ${{ inputs.device }}
           KERNEL_NAME: ${{ inputs.kernel_name }}
@@ -785,8 +872,8 @@ jobs:
 
   release:
     name: Draft release
-    needs: build
-    if: ${{ inputs.draft_release && needs.build.result == 'success' }}
+    needs: [build, build_menu]
+    if: ${{ inputs.draft_release && !failure() && !cancelled() && (needs.build.result == 'success' || needs.build_menu.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
