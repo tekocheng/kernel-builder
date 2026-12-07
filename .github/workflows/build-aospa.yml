@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: "Device"
+        description: "Target device"
         type: choice
         default: marble
         options:
           - marble
       manager:
-        description: "Root manager (kernelsu = official tiann)"
+        description: "Root manager (kernelsu = official tiann/KernelSU)"
         type: choice
         default: kernelsu
         options:
@@ -19,11 +19,11 @@ on:
           - sukisu-nova
           - bakasu
       manager_ref:
-        description: "Manager branch, tag or commit (empty = the preset's)"
+        description: "Manager branch, tag, or commit (leave blank for preset default)"
         type: string
         default: ""
       susfs:
-        description: "SUSFS (none, latest = branch tip, stable = the version pinned in config/patch.json)"
+        description: "SUSFS patches (none, latest = branch tip, stable = pinned commit in config/patch.json)"
         type: choice
         default: latest
         options:
@@ -31,7 +31,7 @@ on:
           - latest
           - stable
       nomount:
-        description: "NoMount (none, dev = the dev branch, stable = the version pinned in config/patch.json)"
+        description: "NoMount patches (none, dev = dev branch, stable = pinned tag in config/patch.json)"
         type: choice
         default: none
         options:
@@ -39,7 +39,7 @@ on:
           - dev
           - stable
       toolchain:
-        description: "Compiler (auto = whatever the source uses)"
+        description: "Toolchain (auto = use the source's default compiler)"
         type: choice
         default: auto
         options:
@@ -49,7 +49,7 @@ on:
           - llvm-slim-23.1.7
           - alchemist-llvm-23
       lto:
-        description: "LTO (thin is safe, full needs ~30 GB RAM+swap and can crash the runner)"
+        description: "LTO mode (thin is safest; full needs ~30 GB RAM+swap and can OOM the runner)"
         type: choice
         default: thin
         options:
@@ -57,11 +57,11 @@ on:
           - none
           - full
       kernel_name:
-        description: "Kernel name in uname (empty = the source's own name)"
+        description: "Custom kernel name in uname (leave blank for source default)"
         type: string
         default: ""
       draft_release:
-        description: "Make a draft GitHub release"
+        description: "Upload finished ZIP as a draft GitHub release"
         type: boolean
         default: false
 

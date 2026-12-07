@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: "Device (add config/devices/<name>.env first, then list it here)"
+        description: "Target device (add config/devices/<name>.conf first, then list it here)"
         type: choice
         default: marble
         options:
           - marble
       kernel_source:
-        description: "Kernel source (a key in config/sources.json)"
+        description: "Kernel source preset from config/sources.json"
         type: choice
         default: aospa-shadedark
         options:
@@ -22,7 +22,7 @@ on:
           - evolutionx
           - melt
       source_ref:
-        description: "Kernel branch, tag or commit (empty = the preset's)"
+        description: "Kernel branch, tag, or commit (leave blank for preset default)"
         type: string
         default: ""
       build_kernelsu:
@@ -42,11 +42,11 @@ on:
         type: boolean
         default: false
       manager_ref:
-        description: "Manager branch, tag or commit for every picked manager (empty = the preset's)"
+        description: "Manager branch, tag, or commit for all picked managers (leave blank for preset default)"
         type: string
         default: ""
       susfs:
-        description: "SUSFS (none, latest = branch tip, stable = the version pinned in config/patch.json)"
+        description: "SUSFS patches (none, latest = branch tip, stable = pinned commit in config/patch.json)"
         type: choice
         default: latest
         options:
@@ -54,7 +54,7 @@ on:
           - latest
           - stable
       nomount:
-        description: "NoMount (none, dev = the dev branch, stable = the version pinned in config/patch.json)"
+        description: "NoMount patches (none, dev = dev branch, stable = pinned tag in config/patch.json)"
         type: choice
         default: none
         options:
@@ -62,7 +62,7 @@ on:
           - dev
           - stable
       toolchain:
-        description: "Compiler (auto = whatever the source uses)"
+        description: "Toolchain (auto = use the source's default compiler)"
         type: choice
         default: auto
         options:
@@ -72,7 +72,7 @@ on:
           - llvm-slim-23.1.7
           - alchemist-llvm-23
       lto:
-        description: "LTO (thin is safe, full needs ~30 GB RAM+swap and is slow on hosted runners)"
+        description: "LTO mode (thin is safest; full needs ~30 GB RAM+swap and takes much longer)"
         type: choice
         default: thin
         options:
@@ -80,30 +80,30 @@ on:
           - none
           - full
       ccache:
-        description: "Reuse the compiler cache between runs"
+        description: "Keep ccache between runs to speed up rebuilds"
         type: boolean
         default: true
       kernel_name:
-        description: "Kernel name in uname (CONFIG_LOCALVERSION). Empty = the source's own name"
+        description: "Custom kernel name for uname / CONFIG_LOCALVERSION (leave blank for source default)"
         type: string
         default: ""
       uname_hash:
-        description: "Add -g<kernel commit> to uname"
+        description: "Append -g<commit> hash to kernel uname"
         type: boolean
         default: true
       uname_run_id:
-        description: "Run id part of uname: auto = -ab<run id>, off = none, or your own text like r35"
+        description: "Run ID suffix in uname: auto = -ab<run id>, off = none, or custom text like r35"
         type: string
         default: "auto"
       uname_style:
-        description: "AOSPA only: aospa = official AOSPA uname. Other sources ignore it"
+        description: "AOSPA only: pick aospa for official AOSPA uname formatting (ignored by other sources)"
         type: choice
         options:
           - default
           - aospa
         default: default
       build_scope:
-        description: "image-menu = one ZIP with stock + picked variants and a volume-key menu"
+        description: "Build scope (image-menu packs stock + all picked variants into one volume-key menu ZIP)"
         type: choice
         default: image-menu
         options:
@@ -111,7 +111,7 @@ on:
           - full
           - image-menu
       draft_release:
-        description: "Make a draft GitHub release with the zips"
+        description: "Upload finished ZIPs as a draft GitHub release"
         type: boolean
         default: false
 
@@ -258,7 +258,7 @@ jobs:
 
       - name: Warn on full LTO in image-menu mode
         if: ${{ inputs.build_scope == 'image-menu' && inputs.lto == 'full' }}
-        run: echo "::warning::lto=full in image-menu mode compiles multiple full-LTO links in one job; lto=thin is recommended."
+        run: echo "::warning::lto=full in image-menu mode runs several full-LTO links in one job; stick to lto=thin if the runner hits RAM or time limits."
 
       - name: Expand source and manager matrix
         id: gen
@@ -600,6 +600,4 @@ jobs:
             --draft \
             --target "${GITHUB_SHA}" \
             --title "${{ inputs.device }} kernel r${GITHUB_RUN_NUMBER}" \
-            --notes "Draft from workflow run ${GITHUB_RUN_NUMBER}. Flash the zip that matches your ROM."
-
-            
+            --notes "Built from workflow run ${GITHUB_RUN_NUMBER}. Pick the ZIP that matches your ROM."

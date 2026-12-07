@@ -6,15 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       keep_latest:
-        description: "Number of newest finished runs to keep (0 = delete all finished runs)"
+        description: "How many recent finished runs to keep (0 removes all finished runs)"
         required: true
         default: "0"
       dry_run:
-        description: "List runs that would be deleted without deleting them"
+        description: "Preview what would be deleted without actually removing anything"
         type: boolean
         default: false
       prune_ccache:
-        description: "Also prune superseded ccache entries (keeps latest per source and protects toolchain cache)"
+        description: "Clean up older ccache entries (keeps the newest one per source and leaves toolchain caches alone)"
         type: boolean
         default: true
 
@@ -84,11 +84,11 @@ jobs:
           ))
           caches = data.get("actions_caches", [])
 
-          # Leave toolchain-v1-* untouched; only prune older ccache entries per device & source
+          # Leave toolchain-v1-* and bouquet-llvm-* untouched; prune older ccache entries across all workflows
           grouped = {}
           for item in caches:
               key = item.get("key", "")
-              m = re.match(r"^(ccache-v\d+-.+)-\d+-\d+$", key)
+              m = re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d+(?:-\d+)?$", key)
               if not m:
                   continue
               grouped.setdefault(m.group(1), []).append(item)
