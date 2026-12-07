@@ -798,7 +798,7 @@ jobs:
           persist-credentials: false
 
       - name: Download zips
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8
         with:
           pattern: ${{ inputs.device }}-*-r${{ github.run_number }}
           path: artifacts
