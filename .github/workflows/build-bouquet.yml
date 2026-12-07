@@ -4,27 +4,31 @@ on:
   workflow_dispatch:
     inputs:
       kernel_ref:
-        description: "Branch, tag, or commit of Pzqqt/android_kernel_xiaomi_marble"
+        description: "Kernel branch, tag, or commit to build from Pzqqt/android_kernel_xiaomi_marble"
         type: string
         default: "bouquet_ci"
       ak3_ref:
-        description: "Branch, tag, or commit of Pzqqt/AnyKernel3"
+        description: "AnyKernel3 branch, tag, or commit from Pzqqt/AnyKernel3"
         type: string
         default: "Marble-Bouquet"
       susfs:
-        description: "Also build Image_susfs using simonpunk/susfs4ksu (gki-android12-5.10)"
+        description: "Also build a KernelSU + SUSFS image (simonpunk/susfs4ksu gki-android12-5.10)"
+        type: boolean
+        default: true
+      susfs_compat_fixup:
+        description: "Auto-adapt SUSFS patch when Bouquet backports conflict (fs/namespace.c, fs/stat.c, scripts/kallsyms.c)"
         type: boolean
         default: true
       susfs_continue_on_error:
-        description: "Continue packaging Stock + KernelSU even if the SUSFS build fails"
+        description: "Still pack Stock + KernelSU if the SUSFS build fails"
         type: boolean
         default: true
       ccache:
-        description: "Reuse the compiler cache between runs"
+        description: "Keep ccache between runs to speed up rebuilds"
         type: boolean
         default: true
       draft_release:
-        description: "Make a draft GitHub release with the zip"
+        description: "Upload the finished ZIP as a draft GitHub release"
         type: boolean
         default: false
 
@@ -147,6 +151,11 @@ jobs:
           if [[ -f "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" ]]; then
             grep -m1 'SUSFS_VERSION' "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" > release/susfs-version.txt || true
           fi
+          if [[ "${{ inputs.susfs_compat_fixup }}" == "true" ]]; then
+            python3 scripts/apply_susfs_compat.py \
+              --kernel-dir bouquet-kernel \
+              --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch"
+          fi
           ccache_flag=()
           [[ "${{ inputs.ccache }}" == "true" ]] || ccache_flag+=(--noccache)
           (
@@ -265,4 +274,4 @@ jobs:
             --draft \
             --target "${GITHUB_SHA}" \
             --title "marble bouquet r${GITHUB_RUN_NUMBER}" \
-            --notes "Draft Bouquet multi-variant build (Stock / KernelSU / SUSFS) from workflow run ${GITHUB_RUN_NUMBER}."
+            --notes "Bouquet multi-variant build (Stock / KernelSU / SUSFS) from workflow run ${GITHUB_RUN_NUMBER}."
