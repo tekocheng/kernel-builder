@@ -1,0 +1,5 @@
+{
+  "name": "Android Kernel Builder Workbench",
+  "description": "Configurable build planner, matrix generator, manifest parser, and AnyKernel3 renderer for Android kernels targeting Poco F5 / Redmi Note 12 Turbo (marble) and custom sources.",
+  "requestFramePermissions": []
+}
