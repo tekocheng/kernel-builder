@@ -67,6 +67,10 @@ on:
           - none
           - dev
           - stable
+      droidspaces:
+        description: "Enable Droidspaces container support (GKI kABI patches + ABI-safe configs)"
+        type: boolean
+        default: false
       toolchain:
         description: "Toolchain (auto = use the source's default compiler)"
         type: choice
@@ -144,6 +148,7 @@ jobs:
       manager_ref: ${{ inputs.manager_ref }}
       susfs: ${{ inputs.susfs }}
       nomount: ${{ inputs.nomount }}
+      droidspaces: ${{ inputs.droidspaces }}
       toolchain: ${{ inputs.toolchain }}
       lto: ${{ inputs.lto }}
       ccache: ${{ inputs.ccache }}

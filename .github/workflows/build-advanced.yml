@@ -60,6 +60,10 @@ on:
           - none
           - dev
           - stable
+      droidspaces:
+        description: "Enable Droidspaces container support (GKI kABI patches + ABI-safe configs)"
+        type: boolean
+        default: false
       toolchain:
         description: "Toolchain (auto = use the source's default compiler)"
         type: choice
@@ -172,6 +176,10 @@ on:
         required: false
         type: string
         default: "none"
+      droidspaces:
+        required: false
+        type: boolean
+        default: false
       toolchain:
         required: false
         type: string
@@ -296,6 +304,7 @@ jobs:
       MANAGER_REF: ${{ inputs.manager_ref }}
       SUSFS_CHOICE: ${{ inputs.susfs }}
       NOMOUNT_CHOICE: ${{ inputs.nomount }}
+      ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}
       TOOLCHAIN: ${{ inputs.toolchain }}
       LTO: ${{ inputs.lto }}
       BUILD_SCOPE: ${{ inputs.build_scope }}
@@ -346,6 +355,13 @@ jobs:
         env:
           SKIP_APT: "1"
           BUILD_STAGE: patch-nomount
+        run: bash scripts/build.sh
+
+      - name: Patch Droidspaces
+        if: ${{ inputs.droidspaces }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-droidspaces
         run: bash scripts/build.sh
 
       - name: Patch SUSFS
@@ -411,6 +427,7 @@ jobs:
       MANAGER_REF: ${{ inputs.manager_ref }}
       SUSFS_CHOICE: ${{ inputs.susfs }}
       NOMOUNT_CHOICE: ${{ inputs.nomount }}
+      ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}
       TOOLCHAIN: ${{ inputs.toolchain }}
       LTO: ${{ inputs.lto }}
       BUILD_SCOPE: ${{ inputs.build_scope }}
@@ -461,6 +478,13 @@ jobs:
         env:
           SKIP_APT: "1"
           BUILD_STAGE: patch-nomount
+        run: bash scripts/build.sh
+
+      - name: Patch Droidspaces
+        if: ${{ inputs.droidspaces }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-droidspaces
         run: bash scripts/build.sh
 
       - name: Build Kernel (Stock)

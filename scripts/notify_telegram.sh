@@ -118,6 +118,10 @@ PY
     [[ ${#nomount_sha} -ge 8 ]] && nomount_line+=" (${nomount_sha:0:8})"
     text+=$'\n'"${nomount_line}"
   fi
+  droidspaces_tag="$(tr -d '[:space:]' < "${release}/droidspaces-version.txt" 2>/dev/null || true)"
+  if [[ -n "${droidspaces_tag}" ]]; then
+    text+=$'\n'"Droidspaces: ${droidspaces_tag}"
+  fi
 
   # An image-menu ZIP asks for the manager when it is flashed, so say how it works.
   if [[ "${BUILD_SCOPE:-}" == "image-menu" ]]; then

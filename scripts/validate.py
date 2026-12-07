@@ -282,7 +282,7 @@ def validate() -> list[str]:
 
     required_inputs = {
         "kernel_name", "source_ref",
-        "manager_ref", "susfs", "nomount",
+        "manager_ref", "susfs", "nomount", "droidspaces",
         "lto", "build_scope", "ccache", "uname_hash", "uname_run_id", "draft_release",
     }
     for input_name in sorted(required_inputs):
@@ -313,7 +313,7 @@ def validate() -> list[str]:
     for tool in ("hpatchz", "keycheck"):
         require((ROOT / "ak3" / "tools-extra" / tool).is_file(), f"Missing ak3/tools-extra/{tool}")
 
-    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/build_melt.sh", "scripts/apply_susfs_compat.py", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
+    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/build_melt.sh", "scripts/apply_susfs_compat.py", "scripts/apply_droidspaces.py", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
         require((ROOT / script).is_file(), f"Missing required script: {script}")
     build_script = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
     require("trap redact_plan_artifact EXIT" in build_script, "build.sh must redact plan.env on every exit")

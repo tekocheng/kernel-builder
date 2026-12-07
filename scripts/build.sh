@@ -38,6 +38,7 @@ BUILD_DATE="${BUILD_DATE:-$(TZ="${BUILD_TZ:-Asia/Makassar}" date +%Y%m%d)}"
 # none, or a channel from config/patch.json. The old true and false still work.
 SUSFS_CHOICE="${SUSFS_CHOICE:-true}"
 NOMOUNT_CHOICE="${NOMOUNT_CHOICE:-${NOMOUNT:-false}}"
+ENABLE_DROIDSPACES="${ENABLE_DROIDSPACES:-false}"
 TOOLCHAIN="${TOOLCHAIN:-auto}"
 LTO="${LTO:-thin}"
 BUILD_SCOPE="${BUILD_SCOPE:-image-only}"
@@ -105,6 +106,7 @@ if [[ "${BUILD_STAGE}" == "all" || "${BUILD_STAGE}" == "prepare" || ! -f "${RELE
     --manager-ref "${MANAGER_REF}" \
     --susfs "${SUSFS_CHOICE}" \
     --nomount "${NOMOUNT_CHOICE}" \
+    --droidspaces "${ENABLE_DROIDSPACES}" \
     --toolchain "${TOOLCHAIN}" \
     --lto "${LTO}" \
     --build-scope "${BUILD_SCOPE}" \
@@ -148,7 +150,7 @@ if [[ "${LTO}" == "full" ]]; then
   fi
 fi
 
-log "Plan: ${SOURCE_DISPLAY} (${SOURCE_KEY}) ${FETCH} + ${MANAGER_DISPLAY} susfs=${ENABLE_SUSFS} nomount=${ENABLE_NOMOUNT} name=${KERNEL_NAME:-default} toolchain=${TOOLCHAIN} lto=${LTO} scope=${BUILD_SCOPE}"
+log "Plan: ${SOURCE_DISPLAY} (${SOURCE_KEY}) ${FETCH} + ${MANAGER_DISPLAY} susfs=${ENABLE_SUSFS} nomount=${ENABLE_NOMOUNT} droidspaces=${ENABLE_DROIDSPACES} name=${KERNEL_NAME:-default} toolchain=${TOOLCHAIN} lto=${LTO} scope=${BUILD_SCOPE}"
 if [[ "${RESOLVE_ONLY:-}" == "1" ]]; then
   redact_plan_artifact
   cat "${RELEASE}/plan.env"
@@ -608,6 +610,16 @@ apply_nomount() {
   printf '%s %s\n' "${NOMOUNT_REF}" "${nomount_sha}" > "${RELEASE}/nomount-version.txt"
 }
 
+apply_droidspaces() {
+  if [[ "${ENABLE_DROIDSPACES}" != "true" ]]; then
+    return
+  fi
+  log "Applying Droidspaces GKI kABI patches"
+  python3 "${ROOT}/scripts/apply_droidspaces.py" \
+    --kernel-dir "${KERNEL_DIR}" \
+    --record "${RELEASE}/droidspaces-version.txt"
+}
+
 setlocalversion_uses_scmversion() {
   [[ -f "${KERNEL_DIR}/scripts/setlocalversion" ]] && grep -q '\.scmversion' "${KERNEL_DIR}/scripts/setlocalversion"
 }
@@ -749,6 +761,12 @@ make_kernel() {
   else
     ( cd "${KERNEL_DIR}" && "${cfg[@]}" -d NOMOUNT ) || true
   fi
+
+  if [[ "${ENABLE_DROIDSPACES}" == "true" ]]; then
+    python3 "${ROOT}/scripts/apply_droidspaces.py" \
+      --kernel-dir "${KERNEL_DIR}" \
+      --config-file "${out}/.config"
+  fi
   case "${LTO}" in
     none)
       ( cd "${KERNEL_DIR}" && "${cfg[@]}" -d LTO_CLANG -d LTO_CLANG_THIN -d LTO_CLANG_FULL -e LTO_NONE ) || true
@@ -774,6 +792,12 @@ make_kernel() {
   fi
   if [[ "${ENABLE_NOMOUNT}" == "true" ]] && ! grep -q '^CONFIG_NOMOUNT=y$' "${out}/.config"; then
     die "CONFIG_NOMOUNT=y did not stay enabled"
+  fi
+  if [[ "${ENABLE_DROIDSPACES}" == "true" ]]; then
+    local ds_opt
+    for ds_opt in CONFIG_SYSVIPC CONFIG_POSIX_MQUEUE CONFIG_IPC_NS CONFIG_PID_NS CONFIG_DEVTMPFS; do
+      grep -q "^${ds_opt}=y$" "${out}/.config" || die "Droidspaces required option ${ds_opt}=y did not stay enabled"
+    done
   fi
 
   if [[ "${LTO}" == "thin" ]]; then
@@ -916,6 +940,7 @@ package_zip() {
   local string="${DEVICE} ${SOURCE_DISPLAY}"
   [[ -n "${KERNEL_NAME}" ]] && string="${string} (${KERNEL_NAME#-})"
   string="${string} ${MANAGER_DISPLAY} ${susfs_tag} ${nm_tag}"
+  [[ "${ENABLE_DROIDSPACES}" == "true" ]] && string="${string} droidspaces"
   [[ -n "${version}" ]] && string="${string} ${version}"
   export AK_KERNEL_STRING="${string}" AK_DEVICE_NAME_1="${DEVICE_NAME_1}" AK_DEVICE_NAME_2="${DEVICE_NAME_2}"
   python3 - "${ROOT}/ak3/anykernel.sh" "${ak}/anykernel.sh" <<'PYAK'
@@ -1045,8 +1070,9 @@ build_patch_variants() {
   log "Preparing manager Kconfig for the stock variant: ${MANAGER_DISPLAY}"
   apply_manager
 
-  # NoMount is part of every variant, so it goes in before the stock build.
+  # NoMount and Droidspaces are part of every variant, so they go in before the stock build.
   apply_nomount
+  apply_droidspaces
 
   log "Variant stock (no manager)"
   MANAGER=none
@@ -1060,6 +1086,7 @@ build_patch_variants() {
   log "Resetting the kernel tree after the stock variant"
   reset_kernel_tree
   apply_nomount
+  apply_droidspaces
 
   # One manager after the other, each on a clean tree: manager only, then manager plus SUSFS.
   for key in "${managers[@]}"; do
@@ -1070,6 +1097,7 @@ build_patch_variants() {
       log "Resetting the kernel tree before ${MANAGER_DISPLAY}"
       reset_kernel_tree
       apply_nomount
+      apply_droidspaces
     fi
     first=false
     log "Variant ${key}: ${MANAGER_DISPLAY}"
@@ -1122,6 +1150,7 @@ package_patch_zip() {
   [[ -n "${KERNEL_NAME}" ]] && string="${string} (${KERNEL_NAME#-})"
   string="${string} menu: ${MANAGER_DISPLAY}"
   [[ "${ENABLE_SUSFS}" == "true" ]] && string="${string} + susfs"
+  [[ "${ENABLE_DROIDSPACES}" == "true" ]] && string="${string} + droidspaces"
   [[ -n "${version}" ]] && string="${string} ${version}"
   AK_KERNEL_STRING="${string}" AK_DEVICE_NAME_1="${DEVICE_NAME_1}" AK_DEVICE_NAME_2="${DEVICE_NAME_2}" \
     python3 "${ROOT}/scripts/render_ak3.py" "${ROOT}/ak3/anykernel-patch.sh" "${ak}/anykernel.sh"
@@ -1224,6 +1253,7 @@ menu_stock_stage() {
   if [[ ! -e "${KERNEL_DIR}/fs/nomount/Kconfig" && ! -L "${KERNEL_DIR}/fs/nomount" ]]; then
     apply_nomount
   fi
+  apply_droidspaces
   log "Variant stock (no manager)"
   MANAGER=none
   ENABLE_SUSFS=false
@@ -1233,6 +1263,7 @@ menu_stock_stage() {
   log "Resetting the kernel tree after the stock variant"
   reset_kernel_tree
   apply_nomount
+  apply_droidspaces
 }
 
 menu_manager_stage() {
@@ -1246,6 +1277,7 @@ menu_manager_stage() {
     ENABLE_SUSFS=false
     reset_kernel_tree
     apply_nomount
+    apply_droidspaces
     log "Variant ${key}: ${MANAGER_DISPLAY}"
     apply_manager
     record_manager_commit
@@ -1265,6 +1297,7 @@ menu_manager_stage() {
     fi
     reset_kernel_tree
     apply_nomount
+    apply_droidspaces
     log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
     apply_manager
     ENABLE_SUSFS=true
@@ -1313,6 +1346,7 @@ case "${BUILD_STAGE}" in
       apply_susfs
       record_manager_commit
       apply_nomount
+      apply_droidspaces
       make_kernel
       record_manager_version
       package_zip
@@ -1327,6 +1361,9 @@ case "${BUILD_STAGE}" in
     ;;
   patch-nomount)
     apply_nomount
+    ;;
+  patch-droidspaces)
+    apply_droidspaces
     ;;
   patch-susfs)
     apply_manager

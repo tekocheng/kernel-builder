@@ -32,8 +32,9 @@ Rather than lumping everything into one huge `Build` step, each run is broken in
 ### `image-only` and `full`
 1. **Prepare & Fetch**: generate `plan.env`, install packages once, clone the source (in parallel for repo manifests), and unpack the toolchain.
 2. **Patch NoMount** *(skipped when `nomount=none`)*: run the NoMount setup script and make sure `CONFIG_NOMOUNT=y` sticks.
-3. **Patch SUSFS** *(skipped when `susfs=none`)*: pull `susfs4ksu` and apply the kernel and manager SUSFS patches.
-4. **Build Kernel**: compile the kernel (plus modules and DTBs in `full` mode), pack the AnyKernel3 ZIP, and save the build info files.
+3. **Patch Droidspaces** *(skipped unless `droidspaces=true`)*: apply the official Droidspaces GKI kABI padding patches (`scripts/apply_droidspaces.py`) and enable the ABI-safe GKI options (`CONFIG_SYSVIPC`, `CONFIG_POSIX_MQUEUE`, `CONFIG_IPC_NS`, `CONFIG_PID_NS`, `CONFIG_DEVTMPFS`, `CONFIG_USER_NS`, NAT66/UFW/Fail2ban/tmpfs ACL). Bouquet and Melt already ship with Droidspaces enabled upstream.
+4. **Patch SUSFS** *(skipped when `susfs=none`)*: pull `susfs4ksu` and apply the kernel and manager SUSFS patches.
+5. **Build Kernel**: compile the kernel (plus modules and DTBs in `full` mode), pack the AnyKernel3 ZIP, and save the build info files.
 
 ### `image-menu` (Advanced & Custom)
 1. **Prepare & Fetch**: clone the tree and set up the toolchain.

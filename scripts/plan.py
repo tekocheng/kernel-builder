@@ -410,6 +410,7 @@ def write_plan(args: argparse.Namespace) -> None:
         "ENABLE_NOMOUNT": "true" if nomount else "false",
         "NOMOUNT_REPO": nomount_patch["repo"],
         "NOMOUNT_REF": nomount_patch["ref"],
+        "ENABLE_DROIDSPACES": "true" if truthy(getattr(args, "droidspaces", "false")) else "false",
         "ANYKERNEL_REPO": device.get("ANYKERNEL_REPO", "https://github.com/osm0sis/AnyKernel3.git"),
         "ANYKERNEL_REF": device.get("ANYKERNEL_REF", "master"),
         "KBUILD_BUILD_USER": device.get("KBUILD_BUILD_USER", args.device),
@@ -691,6 +692,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--manager-ref", default="")
     plan.add_argument("--susfs", default="true")
     plan.add_argument("--nomount", default="false")
+    plan.add_argument("--droidspaces", default="false")
     plan.add_argument("--toolchain", default="auto")
     plan.add_argument("--lto", default="thin")
     plan.add_argument("--build-scope", default="image-only")
