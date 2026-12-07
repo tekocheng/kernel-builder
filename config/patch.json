@@ -1,0 +1,29 @@
+{
+  "susfs": {
+    "repo": "https://gitlab.com/simonpunk/susfs4ksu.git",
+    "default": "latest",
+    "channels": {
+      "latest": {
+        "note": "Tip of the device's SUSFS branch (SUSFS_BRANCH in config/devices/<name>.env)."
+      },
+      "stable": {
+        "ref": "45a057536ddba12fd59fb583a8f5375f83be703e",
+        "note": "Put the commit or tag you trust in ref. Add \"branch\" too when it is not on the device's branch."
+      }
+    }
+  },
+  "nomount": {
+    "repo": "https://github.com/maxsteeel/nomount",
+    "default": "dev",
+    "channels": {
+      "dev": {
+        "ref": "dev",
+        "note": "The dev branch."
+      },
+      "stable": {
+        "ref": "v2.3.1",
+        "note": "Put the release tag or commit you trust in ref."
+      }
+    }
+  }
+}

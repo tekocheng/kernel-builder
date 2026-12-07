@@ -1,0 +1,398 @@
+name: Build Kernel Advanced
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: "Device (add config/devices/<name>.env first, then list it here)"
+        type: choice
+        default: marble
+        options:
+          - marble
+      kernel_source:
+        description: "Kernel source (a key in config/sources.json)"
+        type: choice
+        default: aospa-shadedark
+        options:
+          - aospa-shadedark
+          - lineage
+          - infinityx
+          - shinkai
+          - lunaris
+          - melt
+          - bouquet
+      source_ref:
+        description: "Kernel branch, tag or commit (empty = the preset's)"
+        type: string
+        default: ""
+      build_kernelsu:
+        description: "Build official KernelSU (tiann)"
+        type: boolean
+        default: true
+      build_kernelsu_next:
+        description: "Build KernelSU-Next"
+        type: boolean
+        default: false
+      build_sukisu_nova:
+        description: "Build SukiSU Nova"
+        type: boolean
+        default: false
+      build_bakasu:
+        description: "Build BakaSU"
+        type: boolean
+        default: false
+      manager_ref:
+        description: "Manager branch, tag or commit for every picked manager (empty = the preset's)"
+        type: string
+        default: ""
+      susfs:
+        description: "SUSFS (none, latest = branch tip, stable = the version pinned in config/patch.json)"
+        type: choice
+        default: latest
+        options:
+          - none
+          - latest
+          - stable
+      nomount:
+        description: "NoMount (none, dev = the dev branch, stable = the version pinned in config/patch.json)"
+        type: choice
+        default: none
+        options:
+          - none
+          - dev
+          - stable
+      toolchain:
+        description: "Compiler (auto = whatever the source uses)"
+        type: choice
+        default: auto
+        options:
+          - auto
+          - android-r596125
+          - llvm-23.1.7
+          - llvm-slim-23.1.7
+          - alchemist-llvm-23
+      lto:
+        description: "LTO (thin is safe, full needs ~30 GB RAM+swap and is slow on hosted runners)"
+        type: choice
+        default: thin
+        options:
+          - thin
+          - none
+          - full
+      ccache:
+        description: "Reuse the compiler cache between runs"
+        type: boolean
+        default: true
+      kernel_name:
+        description: "Kernel name in uname (CONFIG_LOCALVERSION). Empty = the source's own name"
+        type: string
+        default: ""
+      uname_hash:
+        description: "Add -g<kernel commit> to uname"
+        type: boolean
+        default: true
+      uname_run_id:
+        description: "Run id part of uname: auto = -ab<run id>, off = none, or your own text like r35"
+        type: string
+        default: "auto"
+      uname_style:
+        description: "AOSPA only: aospa = official AOSPA uname. Other sources ignore it"
+        type: choice
+        options:
+          - default
+          - aospa
+        default: default
+      build_scope:
+        description: "image-menu = one ZIP with stock + picked variants and a volume-key menu"
+        type: choice
+        default: image-menu
+        options:
+          - image-only
+          - full
+          - image-menu
+      draft_release:
+        description: "Make a draft GitHub release with the zips"
+        type: boolean
+        default: false
+
+  workflow_call:
+    inputs:
+      device:
+        required: false
+        type: string
+        default: "marble"
+      kernel_name:
+        required: false
+        type: string
+        default: ""
+      kernel_source:
+        required: false
+        type: string
+        default: "aospa-shadedark"
+      source_ref:
+        required: false
+        type: string
+        default: ""
+      custom_type:
+        required: false
+        type: string
+        default: "manifest"
+      custom_source:
+        required: false
+        type: string
+        default: ""
+      custom_path:
+        required: false
+        type: string
+        default: ""
+      build_kernelsu:
+        required: false
+        type: boolean
+        default: true
+      build_kernelsu_next:
+        required: false
+        type: boolean
+        default: false
+      build_sukisu_nova:
+        required: false
+        type: boolean
+        default: false
+      build_bakasu:
+        required: false
+        type: boolean
+        default: false
+      manager_ref:
+        required: false
+        type: string
+        default: ""
+      susfs:
+        required: false
+        type: string
+        default: "latest"
+      nomount:
+        required: false
+        type: string
+        default: "none"
+      toolchain:
+        required: false
+        type: string
+        default: "auto"
+      lto:
+        required: false
+        type: string
+        default: "thin"
+      build_scope:
+        required: false
+        type: string
+        default: "image-menu"
+      ccache:
+        required: false
+        type: boolean
+        default: true
+      uname_hash:
+        required: false
+        type: boolean
+        default: true
+      uname_run_id:
+        required: false
+        type: string
+        default: "auto"
+      uname_style:
+        required: false
+        type: string
+        default: "default"
+      draft_release:
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  matrix:
+    name: Plan
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Validate builder configuration and tests
+        run: |
+          python3 scripts/validate.py
+          python3 -m unittest discover -s tests -v
+          bash -n scripts/build.sh
+
+      - name: Normalize manager selections
+        env:
+          BUILD_KERNELSU: ${{ inputs.build_kernelsu }}
+          BUILD_KERNELSU_NEXT: ${{ inputs.build_kernelsu_next }}
+          BUILD_SUKISU_NOVA: ${{ inputs.build_sukisu_nova }}
+          BUILD_BAKASU: ${{ inputs.build_bakasu }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          managers = [
+              ("BUILD_KERNELSU", "kernelsu"),
+              ("BUILD_KERNELSU_NEXT", "kernelsu-next"),
+              ("BUILD_SUKISU_NOVA", "sukisu-nova"),
+              ("BUILD_BAKASU", "bakasu"),
+          ]
+          selected = [key for env, key in managers if os.environ.get(env, "").lower() == "true"]
+          if not selected:
+              raise SystemExit("::error::Select at least one KernelSU manager checkbox.")
+
+          lines = ["MANAGER=" + ",".join(selected)]
+          with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as env_file:
+              env_file.write("\n".join(lines) + "\n")
+          print("Selected managers: " + ", ".join(selected))
+          PY
+
+      - name: Expand source and manager matrix
+        id: gen
+        env:
+          MATRIX_ONLY: "1"
+          DEVICE: ${{ inputs.device }}
+          KERNEL_SOURCE: ${{ inputs.kernel_source }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          CUSTOM_TYPE: ${{ inputs.custom_type }}
+          CUSTOM_SOURCE: ${{ inputs.custom_source }}
+          CUSTOM_PATH: ${{ inputs.custom_path }}
+          MANAGER_REF: ${{ inputs.manager_ref }}
+          TOOLCHAIN: ${{ inputs.toolchain }}
+          BUILD_SCOPE: ${{ inputs.build_scope }}
+        run: bash scripts/build.sh
+
+  build:
+    name: ${{ matrix.source }} / ${{ matrix.manager }}
+    needs: matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: ${{ inputs.lto }}
+          build_scope: ${{ inputs.build_scope }}
+          config: config/runner.json
+
+      - name: Restore toolchain
+        uses: actions/cache@v6
+        with:
+          path: toolchains/${{ matrix.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ matrix.toolchain }}-${{ matrix.toolchain_id }}
+
+      # A new ccache is saved after every run, under a key with the run id. The next run restores the newest one
+      # of the same device and source (restore-keys), so the cache rolls forward and old ones are evicted.
+      - name: Restore ccache
+        if: ${{ inputs.ccache }}
+        uses: actions/cache@v6
+        with:
+          path: |
+            /home/runner/.ccache
+            /home/runner/.cache/thinlto
+          key: ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ github.run_id }}-${{ strategy.job-index }}
+          restore-keys: |
+            ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-
+
+      - name: Build
+        env:
+          DEVICE: ${{ inputs.device }}
+          KERNEL_NAME: ${{ inputs.kernel_name }}
+          KERNEL_SOURCE: ${{ matrix.source }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          CUSTOM_TYPE: ${{ inputs.custom_type }}
+          CUSTOM_SOURCE: ${{ inputs.custom_source }}
+          CUSTOM_PATH: ${{ inputs.custom_path }}
+          MANAGER: ${{ matrix.manager }}
+          MANAGER_REF: ${{ inputs.manager_ref }}
+          SUSFS_CHOICE: ${{ inputs.susfs }}
+          NOMOUNT_CHOICE: ${{ inputs.nomount }}
+          TOOLCHAIN: ${{ inputs.toolchain }}
+          LTO: ${{ inputs.lto }}
+          BUILD_SCOPE: ${{ inputs.build_scope }}
+          USE_CCACHE: ${{ inputs.ccache }}
+          JOBS_FORCE: "1"
+          USE_UNAME_HASH: ${{ inputs.uname_hash }}
+          USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
+          USE_UNAME_STYLE: ${{ inputs.uname_style }}
+        run: bash scripts/build.sh
+
+      - name: Upload build outputs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.device }}-${{ matrix.source }}-${{ matrix.manager }}-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          JOB_STATUS: ${{ job.status }}
+          DEVICE: ${{ inputs.device }}
+          SOURCE: ${{ matrix.source }}
+          MANAGER: ${{ matrix.manager }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_SCOPE: ${{ inputs.build_scope }}
+        run: bash scripts/notify_telegram.sh
+
+  release:
+    name: Draft release
+    needs: build
+    if: ${{ inputs.draft_release && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download zips
+        uses: actions/download-artifact@v6
+        with:
+          pattern: ${{ inputs.device }}-*-r${{ github.run_number }}
+          path: artifacts
+          merge-multiple: false
+
+      - name: Publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.sha256' \))
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No zip files were produced"
+            exit 1
+          fi
+          tag="${{ inputs.device }}-r${GITHUB_RUN_NUMBER}"
+          gh release create "${tag}" "${files[@]}" \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "${{ inputs.device }} kernel r${GITHUB_RUN_NUMBER}" \
+            --notes "Draft from workflow run ${GITHUB_RUN_NUMBER}. Flash the zip that matches your ROM."
+
+            

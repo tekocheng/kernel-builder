@@ -1,0 +1,50 @@
+{
+  "none": {
+    "display": "No manager",
+    "repo": "",
+    "ref": "",
+    "setup": "",
+    "susfs": false
+  },
+  "kernelsu": {
+    "aliases": ["ksu"],
+    "display": "KernelSU",
+    "repo": "tiann/KernelSU",
+    "apk": "https://t.me/KernelSU_group/3234",
+    "ref": "main",
+    "setup": "kernel/setup.sh",
+    "susfs": true,
+    "notes": "Official KernelSU. SUSFS is the gki-android12-5.10 kernel patch plus 10_enable_susfs_for_ksu.patch from the same commit."
+  },
+  "kernelsu-next": {
+    "aliases": ["ksunext", "next"],
+    "display": "KernelSU-Next",
+    "repo": "pershoot/KernelSU-Next",
+    "apk": "https://t.me/ksunext_ci",
+    "ref": "dev-susfs",
+    "setup": "kernel/setup.sh",
+    "susfs": true,
+    "notes": "Always built from pershoot's dev-susfs fork. That branch already carries manager-side KSU_SUSFS, so the official SUSFS patch is not needed (it did not apply to KernelSU-Next's own dev)."
+  },
+  "sukisu-nova": {
+    "aliases": ["sukisu", "suki", "nova"],
+    "display": "SukiSU Nova",
+    "repo": "SukiSU-Nova/SukiSU-Nova",
+    "apk": "https://t.me/Sukiksu/7114",
+    "ref": "main",
+    "susfs_ref": "builtin",
+    "setup": "kernel/setup.sh",
+    "susfs": true,
+    "notes": "SUSFS builds check out the builtin branch, which already carries manager-side KSU_SUSFS."
+  },
+  "bakasu": {
+    "aliases": ["baka"],
+    "display": "BakaSU",
+    "repo": "Baka-SU/BakaSU",
+    "apk": "https://t.me/BakaSU_Grp/4",
+    "ref": "main",
+    "setup": "kernel/setup.sh",
+    "susfs": true,
+    "notes": "Official main already contains manager-side KSU_SUSFS."
+  }
+}

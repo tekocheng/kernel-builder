@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Validate repository configuration against the workflow's exposed choices."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MANAGER_FIELDS = {"aliases", "display", "repo", "ref", "setup", "susfs", "susfs_ref", "notes", "apk"}
+
+
+class ValidationError(Exception):
+    pass
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValidationError(message)
+
+
+def read_json(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValidationError(f"Unable to read valid JSON from {path.relative_to(ROOT)}: {exc}") from exc
+    require(isinstance(value, dict), f"{path.relative_to(ROOT)} must contain a JSON object")
+    return value
+
+
+def read_env(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        require(bool(re.fullmatch(r"[A-Z][A-Z0-9_]*", key)), f"Invalid env key at {path.relative_to(ROOT)}:{number}")
+        require(key not in values, f"Duplicate env key '{key}' at {path.relative_to(ROOT)}:{number}")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+            value = value[1:-1]
+        require(not any(c in value for c in "\x00\n\r\t"), f"Control character in {key} at {path.relative_to(ROOT)}:{number}")
+        values[key] = value
+    return values
+
+
+def section_inputs(text: str, section: str, label: str) -> list[str]:
+    """Names of the inputs declared under `on.<section>` (workflow_dispatch or workflow_call)."""
+    match = re.search(rf"(?ms)^  {section}:\n    inputs:\n(.*?)(?=^ {{0,4}}\S|\Z)", text)
+    require(match is not None, f"{label} must declare {section} inputs")
+    return re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):\s*$", match.group(1))
+
+
+def workflow_choice_options(text: str, input_name: str) -> list[str]:
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if re.match(rf"^      {re.escape(input_name)}:\s*$", line):
+            start = index
+            break
+    require(start is not None, f"Workflow is missing input '{input_name}'")
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        if re.match(r"^      [A-Za-z0-9_-]+:\s*$", lines[index]):
+            end = index
+            break
+    section = lines[start:end]
+    type_choice = any(re.match(r"^        type:\s*choice\s*$", line) for line in section)
+    if not type_choice:
+        return []
+    options_at = next((i for i, line in enumerate(section) if re.match(r"^        options:\s*$", line)), None)
+    require(options_at is not None, f"Choice input '{input_name}' has no options list")
+    result: list[str] = []
+    for line in section[options_at + 1:]:
+        match = re.match(r"^          -\s+([^\s#]+)\s*$", line)
+        if match:
+            result.append(match.group(1))
+        elif line.strip() and not line.startswith("          "):
+            break
+    return result
+
+
+def validate() -> list[str]:
+    sources = read_json(ROOT / "config" / "sources.json")
+    managers = read_json(ROOT / "config" / "managers.json")
+    toolchains = read_json(ROOT / "config" / "toolchains.json")
+    patch = read_json(ROOT / "config" / "patch.json")
+    device_dir = ROOT / "config" / "devices"
+    devices = {path.stem: read_env(path) for path in sorted(device_dir.glob("*.env"))}
+    require(bool(devices), "No device .env files found")
+
+    for key, source in sources.items():
+        require(bool(re.fullmatch(r"[a-z0-9][a-z0-9-]*", key)), f"Invalid source key: {key}")
+        require(source.get("fetch") in {"git", "manifest"}, f"Source '{key}' has invalid fetch method")
+        require(bool(source.get("display")), f"Source '{key}' needs display")
+        require(bool(source.get("rom")), f"Source '{key}' needs rom label")
+        require(source.get("defconfig_mode", "auto") in {"auto", "single", "gki_fragments"}, f"Source '{key}' has invalid defconfig_mode")
+        require(source.get("toolchain", "") in toolchains, f"Source '{key}' refers to unknown toolchain '{source.get('toolchain')}'")
+        require(isinstance(source.get("builtin_nomount", False), bool), f"Source '{key}' builtin_nomount must be true or false")
+        require(isinstance(source.get("uname_suffix", True), bool), f"Source '{key}' uname_suffix must be true or false")
+        if source["fetch"] == "git":
+            require(bool(source.get("repo")) and bool(source.get("ref")), f"Git source '{key}' needs repo and ref")
+        else:
+            # The custom template gets its manifest repository and branch from custom_source at run time.
+            template = key == "custom"
+            for field in ("manifest_file", "kernel_path") if template else ("manifest_repo", "manifest_ref", "manifest_file", "kernel_path"):
+                require(bool(source.get(field)), f"Manifest source '{key}' needs {field}")
+            require(not template or not any(source.get(field) for field in ("manifest_repo", "manifest_ref")), "The custom source template must not have a manifest_repo or manifest_ref; custom_source provides them")
+        if source.get("defconfig_mode") == "single":
+            require(bool(source.get("defconfig")), f"Single-defconfig source '{key}' needs defconfig")
+        if source.get("modules_list"):
+            require((ROOT / source["modules_list"]).is_file(), f"Source '{key}' modules_list does not exist: {source['modules_list']}")
+        for item in source.get("extra", []):
+            require(all(item.get(field) for field in ("repo", "ref", "dest")), f"Source '{key}' has an incomplete extra repository entry")
+            require(not item["dest"].startswith("/") and "\\" not in item["dest"], f"Source '{key}' has unsafe extra destination '{item['dest']}'")
+
+    for key, manager in managers.items():
+        require(bool(re.fullmatch(r"[a-z0-9][a-z0-9-]*", key)), f"Invalid manager key: {key}")
+        require(bool(manager.get("display")), f"Manager '{key}' needs display")
+        unknown_fields = sorted(set(manager) - MANAGER_FIELDS)
+        require(not unknown_fields, f"Manager '{key}' has unknown fields {unknown_fields}; known fields are {sorted(MANAGER_FIELDS)}")
+        if manager.get("apk"):
+            require(str(manager["apk"]).startswith("https://"), f"Manager '{key}' apk must be an HTTPS URL")
+        if key == "none":
+            continue
+        for field in ("repo", "ref", "setup"):
+            require(bool(manager.get(field)), f"Manager '{key}' needs {field}")
+
+    for key, toolchain in toolchains.items():
+        require(bool(re.fullmatch(r"[a-z0-9][a-z0-9.-]*", key)), f"Invalid toolchain key: {key}")
+        if toolchain.get("git"):
+            require(str(toolchain["git"]).startswith("https://"), f"Toolchain '{key}' needs an HTTPS git URL")
+            require(not toolchain.get("url"), f"Toolchain '{key}' must use either url or git, not both")
+            require(bool(re.fullmatch(r"[A-Za-z0-9._-]+", str(toolchain.get("branch", "")))), f"Toolchain '{key}' needs a valid git branch")
+            require(bool(re.fullmatch(r"[A-Za-z0-9._-]+", str(toolchain.get("dir", "")))), f"Toolchain '{key}' needs the clang directory name in 'dir'")
+            require(not toolchain.get("sha256"), f"Toolchain '{key}' is a git toolchain, so sha256 does not apply")
+        else:
+            require(str(toolchain.get("url", "")).startswith("https://"), f"Toolchain '{key}' needs an HTTPS url (or git, branch and dir)")
+        if "max_jobs" in toolchain:
+            require(isinstance(toolchain["max_jobs"], int) and toolchain["max_jobs"] > 0, f"Toolchain '{key}' max_jobs must be a positive integer")
+        if toolchain.get("sha256"):
+            require(bool(re.fullmatch(r"[0-9a-fA-F]{64}", toolchain["sha256"])), f"Toolchain '{key}' sha256 must contain 64 hex characters")
+
+    for key, device in devices.items():
+        require(bool(device.get("ARCH")), f"Device '{key}' needs ARCH")
+        require(bool(device.get("DEVICE_NAME_1")), f"Device '{key}' needs DEVICE_NAME_1")
+        require(bool(device.get("DEFCONFIG_SINGLE") or device.get("GKI_FRAGMENTS")), f"Device '{key}' needs a defconfig or GKI fragments")
+        for field in ("DEVICE_NAME_1", "DEVICE_NAME_2"):
+            require(not any(c in device.get(field, "") for c in "\x00\n\r\t"), f"Device '{key}' has an invalid {field}")
+
+    workflow_path = ROOT / ".github" / "workflows" / "build.yml"
+    workflow = workflow_path.read_text(encoding="utf-8")
+    advanced_workflow_path = ROOT / ".github" / "workflows" / "build-advanced.yml"
+    advanced_workflow = advanced_workflow_path.read_text(encoding="utf-8")
+    require("workflow_dispatch:" in workflow and "jobs:" in workflow, "build.yml must define workflow_dispatch and jobs")
+    require("workflow_dispatch:" in advanced_workflow and "workflow_call:" in advanced_workflow and "jobs:" in advanced_workflow, "build-advanced.yml must define workflow_dispatch, workflow_call, and jobs")
+    # config/patch.json: the SUSFS and NoMount versions the menus offer.
+    reserved = {"none", "off", "no", "false", "0", "true", "yes", "on", "1"}
+    for kind in ("susfs", "nomount"):
+        spec = patch.get(kind)
+        require(isinstance(spec, dict), f"config/patch.json needs a '{kind}' object")
+        repo = spec.get("repo")
+        require(isinstance(repo, str) and repo.startswith(("https://", "git@")), f"config/patch.json: {kind} repo must be an https:// or git@ address")
+        channels = spec.get("channels")
+        require(isinstance(channels, dict) and bool(channels), f"config/patch.json: {kind} needs at least one channel")
+        require(spec.get("default") in channels, f"config/patch.json: the {kind} default must be one of its channels")
+        allowed = {"ref", "branch", "note"} if kind == "susfs" else {"ref", "note"}
+        for name, channel in channels.items():
+            where = f"config/patch.json: {kind} channel '{name}'"
+            require(re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) is not None, f"{where} has a bad name; use lowercase letters, digits and dashes")
+            require(name not in reserved, f"{where} uses a reserved name")
+            require(isinstance(channel, dict), f"{where} must be an object")
+            require(set(channel) <= allowed, f"{where} has unknown fields {sorted(set(channel) - allowed)}; known fields are {sorted(allowed)}")
+            for field in ("ref", "branch"):
+                if field in channel:
+                    require(isinstance(channel[field], str) and re.fullmatch(r"\S*", channel[field]) is not None, f"{where}: {field} must be one word")
+            if kind == "nomount":
+                require(bool(channel.get("ref")), f"{where} needs a ref")
+    patch_choices = {kind: ["none", *patch[kind]["channels"]] for kind in ("susfs", "nomount")}
+    expected_choices = {
+        "device": sorted(devices),
+        # kernel_source=custom has its own workflow (build-custom.yml), so no dropdown lists it.
+        "kernel_source": sorted(key for key in sources if key != "custom"),
+        "toolchain": sorted(["auto", *toolchains.keys()]),
+        "lto": ["full", "none", "thin"],
+        "build_scope": ["full", "image-menu", "image-only"],
+        "susfs": sorted(patch_choices["susfs"]),
+        "nomount": sorted(patch_choices["nomount"]),
+    }
+    seen_names = {*managers.keys(), "all"}
+    for key, entry in managers.items():
+        for alias in entry.get("aliases", []):
+            require(bool(re.fullmatch(r"[a-z0-9-]+", alias)), f"Manager '{key}' has a bad short name '{alias}'")
+            require(alias not in seen_names, f"Short name '{alias}' of manager '{key}' is already used")
+            seen_names.add(alias)
+    for input_name, expected in expected_choices.items():
+        actual = sorted(workflow_choice_options(advanced_workflow, input_name))
+        require(actual == expected, f"Workflow choice '{input_name}' mismatch. Expected {expected}, found {actual}")
+
+    # The simple menu also picks one manager from a dropdown, where build-advanced.yml has one checkbox per manager.
+    simple_choices = {**expected_choices, "manager": sorted(key for key in managers if key != "none")}
+    for input_name in ("device", "kernel_source", "manager", "toolchain", "lto", "susfs", "nomount"):
+        actual = sorted(workflow_choice_options(workflow, input_name))
+        require(
+            actual == simple_choices[input_name],
+            f"build.yml choice '{input_name}' mismatch. Expected {simple_choices[input_name]}, found {actual}",
+        )
+
+    # build.yml focuses on image-only: one flashable ZIP for the one manager picked. The other scopes are in build-advanced.yml.
+    require(re.search(r"(?m)^      build_scope: image-only\s*$", workflow) is not None, "build.yml must pass build_scope: image-only to build-advanced.yml")
+
+    # GitHub rejects a workflow_dispatch with more than 25 inputs, and the whole workflow then fails to load.
+    simple_inputs = section_inputs(workflow, "workflow_dispatch", "build.yml")
+    advanced_inputs = section_inputs(advanced_workflow, "workflow_dispatch", "build-advanced.yml")
+    for label, names in (("build.yml", simple_inputs), ("build-advanced.yml", advanced_inputs)):
+        require(len(names) <= 25, f"{label} declares {len(names)} workflow_dispatch inputs; GitHub allows at most 25")
+
+    # Build Kernel Custom: the same build with kernel_source=custom. The custom_* inputs live there and are
+    # only passed to build-advanced.yml through workflow_call, so they do not use up its 25 dispatch inputs.
+    custom_workflow = (ROOT / ".github" / "workflows" / "build-custom.yml").read_text(encoding="utf-8")
+    call_inputs = section_inputs(advanced_workflow, "workflow_call", "build-advanced.yml")
+    require(len(call_inputs) <= 25, f"build-advanced.yml declares {len(call_inputs)} workflow_call inputs; keep it at 25 or fewer")
+    custom_names = ("custom_type", "custom_source", "custom_path")
+    for name in custom_names:
+        require(name in call_inputs, f"build-advanced.yml must declare {name} for workflow_call")
+        require(name not in advanced_inputs, f"{name} belongs to build-custom.yml, not to the build-advanced.yml dispatch form")
+    custom_inputs = section_inputs(custom_workflow, "workflow_dispatch", "build-custom.yml")
+    require(len(custom_inputs) <= 25, f"build-custom.yml declares {len(custom_inputs)} workflow_dispatch inputs; GitHub allows at most 25")
+    for name in custom_names:
+        require(name in custom_inputs, f"build-custom.yml must declare {name}")
+    require(sorted(workflow_choice_options(custom_workflow, "custom_type")) == ["git", "manifest"], "build-custom.yml custom_type must offer exactly manifest and git")
+    for input_name in ("device", "toolchain", "lto", "build_scope", "susfs", "nomount"):
+        actual = sorted(workflow_choice_options(custom_workflow, input_name))
+        require(actual == expected_choices[input_name], f"build-custom.yml choice '{input_name}' mismatch. Expected {expected_choices[input_name]}, found {actual}")
+    custom_forward = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", custom_workflow)
+    require(custom_forward is not None, "build-custom.yml must pass its inputs to build-advanced.yml with a 'with:' block")
+    require(re.search(r"(?m)^    secrets: inherit\s*$", custom_workflow) is not None, "build-custom.yml must pass secrets to build-advanced.yml with 'secrets: inherit'")
+    require(re.search(r"(?m)^      kernel_source:\s*custom\s*$", custom_forward.group(1)) is not None, "build-custom.yml must build with kernel_source: custom")
+    custom_passed = re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):", custom_forward.group(1))
+    require(not sorted(set(custom_passed) - set(call_inputs)), f"build-custom.yml passes inputs that build-advanced.yml does not declare for workflow_call: {sorted(set(custom_passed) - set(call_inputs))}")
+    custom_used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", custom_forward.group(1)))
+    require(not sorted(custom_used - set(custom_inputs)), f"build-custom.yml forwards inputs it does not declare: {sorted(custom_used - set(custom_inputs))}")
+    require(not sorted(set(custom_inputs) - custom_used), f"build-custom.yml declares inputs that are never forwarded: {sorted(set(custom_inputs) - custom_used)}")
+
+    # build.yml only forwards its inputs to build-advanced.yml, so a mistake here is silent or breaks loading.
+    forwarded = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", workflow)
+    require(forwarded is not None, "build.yml must pass its inputs to build-advanced.yml with a 'with:' block")
+    # A called workflow gets no repository secrets unless the caller passes them. Without this the Telegram step finds an empty token.
+    require(re.search(r"(?m)^    secrets: inherit\s*$", workflow) is not None, "build.yml must pass secrets to build-advanced.yml with 'secrets: inherit'")
+    passed = re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):", forwarded.group(1))
+    callable_inputs = section_inputs(advanced_workflow, "workflow_call", "build-advanced.yml")
+    unknown = sorted(set(passed) - set(callable_inputs))
+    require(not unknown, f"build.yml passes inputs that build-advanced.yml does not declare for workflow_call: {unknown}")
+    used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", forwarded.group(1)))
+    missing = sorted(used - set(simple_inputs))
+    require(not missing, f"build.yml forwards inputs it does not declare: {missing}")
+    dead = sorted(set(simple_inputs) - used)
+    require(not dead, f"build.yml declares inputs that are never forwarded to build-advanced.yml: {dead}")
+
+    required_inputs = {
+        "kernel_name", "source_ref",
+        "manager_ref", "susfs", "nomount",
+        "lto", "build_scope", "ccache", "uname_hash", "uname_run_id", "draft_release",
+    }
+    for input_name in sorted(required_inputs):
+        workflow_choice_options(advanced_workflow, input_name)
+
+    anykernel = (ROOT / "ak3" / "anykernel.sh").read_text(encoding="utf-8")
+    for placeholder in ("__KERNEL_STRING__", "__DEVICE_NAME_1__", "__DEVICE_NAME_2__"):
+        require(anykernel.count(placeholder) == 1, f"AnyKernel template must contain exactly one {placeholder}")
+
+    # Actions outside the "actions/" organisation run with sudo on the runner, so they must not float.
+    for workflow_file in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for match in re.finditer(r"(?m)^\s*(?:-\s*)?uses:\s*([^\s#]+)", workflow_file.read_text(encoding="utf-8")):
+            reference = match.group(1)
+            if reference.startswith(("actions/", "./")):
+                continue
+            require(
+                re.fullmatch(r".+@[0-9a-f]{40}", reference) is not None,
+                f"{workflow_file.name}: pin {reference} to a full commit SHA instead of a branch or tag",
+            )
+
+    patch_template = (ROOT / "ak3" / "anykernel-patch.sh").read_text(encoding="utf-8")
+    for placeholder in ("__KERNEL_STRING__", "__DEVICE_NAME_1__", "__DEVICE_NAME_2__"):
+        require(patch_template.count(placeholder) == 1, f"Patch-menu AnyKernel template must contain exactly one {placeholder}")
+    for tool in ("hpatchz", "keycheck"):
+        require((ROOT / "ak3" / "tools-extra" / tool).is_file(), f"Missing ak3/tools-extra/{tool}")
+
+    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
+        require((ROOT / script).is_file(), f"Missing required script: {script}")
+    build_script = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+    require("trap redact_plan_artifact EXIT" in build_script, "build.sh must redact plan.env on every exit")
+
+    return [
+        f"Validated {len(sources)} kernel sources, {len(managers)} managers, {len(toolchains)} toolchains, and {len(devices)} device(s).",
+        "Workflow dropdown choices match the configuration files (build.yml, build-advanced.yml and build-custom.yml).",
+        "build.yml and build-custom.yml forward every one of their inputs to build-advanced.yml.",
+        "Source, manager, toolchain, device, and AnyKernel template checks passed.",
+    ]
+
+
+def main() -> None:
+    try:
+        messages = validate()
+    except ValidationError as exc:
+        print(f"::error::{exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    for message in messages:
+        print(f"OK: {message}")
+
+
+if __name__ == "__main__":
+    main()
