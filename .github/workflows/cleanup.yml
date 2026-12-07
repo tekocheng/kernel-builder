@@ -62,7 +62,7 @@ jobs:
   prune-ccache:
     name: Keep latest ccache & protect toolchain cache
     if: github.event_name == 'schedule' || inputs.prune_ccache
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Remove older ccache entries

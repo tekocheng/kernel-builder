@@ -216,7 +216,7 @@ concurrency:
 jobs:
   matrix:
     name: Plan
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
@@ -279,7 +279,7 @@ jobs:
     name: ${{ matrix.source }} / ${{ matrix.manager }}
     needs: matrix
     if: ${{ inputs.build_scope != 'image-menu' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
       fail-fast: false
@@ -394,7 +394,7 @@ jobs:
     name: ${{ matrix.source }} / ${{ matrix.manager }} (menu)
     needs: matrix
     if: ${{ inputs.build_scope == 'image-menu' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
       fail-fast: false
@@ -582,7 +582,7 @@ jobs:
     name: Draft release
     needs: [build, build_menu]
     if: ${{ inputs.draft_release && !failure() && !cancelled() && (needs.build.result == 'success' || needs.build_menu.result == 'success') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:

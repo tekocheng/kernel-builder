@@ -10,7 +10,7 @@ All kernel sources, root managers, toolchains, and device settings live in `conf
 
 - Builds the `Image` target (auto-detecting `Image`, `Image.gz`, or `Image.gz-dtb`).
 - Packs a flashable **AnyKernel3** ZIP with `marble` / `marblein` device checks targeting **`boot`** (and backs up your current boot image first).
-- Runs on free GitHub-hosted `ubuntu-24.04` runners—no local build server required.
+- Runs on free GitHub-hosted `ubuntu-latest` runners—no local build server required.
 - In the default **`image-menu`** mode, all selected manager variants are packed into **one ZIP** (pick with Volume+ / Volume- during flash). In **`image-only`** or **`full`** mode, each combination gets its own ZIP.
 - Generates `build-manifest.json`, `build-info.txt`, and `project-commits.tsv` so you can always trace the exact kernel, manager, SUSFS, NoMount, and toolchain revisions used.
 
