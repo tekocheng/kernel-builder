@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Dedicated Melt kernel builder for Pzqqt/android_kernel_xiaomi_marble
+# (branch melt-rebase-4LazyGoogle), modeled after Pzqqt's build_bouquet.sh.
+set -euo pipefail
+
+KDIR="${KDIR:-$(pwd)}"
+DEFCONFIG="${DEFCONFIG:-marble_defconfig}"
+OUTPUT_DIR="${OUTPUT_DIR:-$HOME/melt-out}"
+CLANG_PATH="${CLANG_PATH:-$HOME/build_toolchain/llvm-23.1.7-x86_64/bin}"
+KERNELSU_REPO="${KERNELSU_REPO:-$HOME/KernelSU}"
+SUSFS_REPO="${SUSFS_REPO:-$HOME/susfs4ksu}"
+USE_CCACHE="${USE_CCACHE:-true}"
+
+use_defconfig="$DEFCONFIG"
+no_mkclean=false
+no_ccache=false
+with_ksu=false
+with_susfs=false
+make_target=""
+
+if [ "${USE_CCACHE}" != "true" ]; then
+  no_ccache=true
+fi
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --noclean) no_mkclean=true ;;
+    --noccache) no_ccache=true ;;
+    --ksu) with_ksu=true ;;
+    --susfs)
+      with_ksu=true
+      with_susfs=true
+      ;;
+    --defconfig)
+      shift
+      use_defconfig="$1"
+      ;;
+    --)
+      shift
+      make_target="$*"
+      break
+      ;;
+    *)
+      echo "Usage: $0 [--noclean] [--noccache] [--ksu] [--susfs] [--defconfig <name>] [-- <make args>]" >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
+
+mkdir -p "$OUTPUT_DIR"
+cd "$KDIR"
+
+export PATH="$(realpath "$CLANG_PATH"):${PATH}"
+export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-github-actions}"
+export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-marble}"
+export LOCALVERSION="-$(git rev-parse --short HEAD)"
+
+if $with_ksu; then
+  while true; do
+    suffix="$(tr -dc 'a-zA-Z' < /dev/urandom | head -c 3 || true)"
+    if [ "${#suffix}" -eq 3 ] && ! echo "$suffix" | grep -qi 'ksu'; then
+      export LOCALVERSION="${LOCALVERSION}-${suffix}"
+      break
+    fi
+  done
+fi
+
+make_flags=(ARCH=arm64 LLVM=1 LLVM_IAS=1 O=out)
+if ! $no_ccache && command -v ccache >/dev/null 2>&1; then
+  make_flags+=(CC="ccache clang")
+fi
+make_kcflags="-D__ANDROID_COMMON_KERNEL__ -O3"
+make_kbuild_ldflags="-O3 --lto-O3"
+
+kernel_tree_cleanup() {
+  rm -f "${KDIR}/drivers/kernelsu/.git"
+  rm -rf "${KDIR}/drivers/kernelsu"
+  rm -f "${KDIR}/fs/susfs.c" "${KDIR}/include/linux/susfs.h" "${KDIR}/include/linux/susfs_def.h"
+  git -C "$KDIR" checkout -- fs/ drivers/ include/ kernel/ security/ mm/ 2>/dev/null || true
+}
+
+if $with_ksu; then
+  trap kernel_tree_cleanup EXIT
+  mkdir -p "${KDIR}/drivers/kernelsu"
+  ln -s "${KERNELSU_REPO}/.git" "${KDIR}/drivers/kernelsu/.git"
+  cp -r "${KERNELSU_REPO}/kernel" "${KDIR}/drivers/kernelsu/kernel"
+  [ -d "${KERNELSU_REPO}/uapi" ] && cp -r "${KERNELSU_REPO}/uapi" "${KDIR}/drivers/kernelsu/uapi"
+  sed -i '/drivers\/most\/Kconfig/asource "drivers\/kernelsu\/kernel\/Kconfig"' "${KDIR}/drivers/Kconfig"
+  echo 'obj-y += kernelsu/kernel/' >> "${KDIR}/drivers/Makefile"
+
+  if $with_susfs; then
+    cp -f "${SUSFS_REPO}"/kernel_patches/fs/* "${KDIR}/fs/"
+    cp -f "${SUSFS_REPO}"/kernel_patches/include/linux/* "${KDIR}/include/linux/"
+    git apply "${SUSFS_REPO}/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch"
+    sed -e 's|a/kernel/|a/drivers/kernelsu/kernel/|g' \
+        -e 's|b/kernel/|b/drivers/kernelsu/kernel/|g' \
+        "${SUSFS_REPO}/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch" | git apply
+  fi
+fi
+
+if ! $no_mkclean; then
+  make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" mrproper
+fi
+make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" "$use_defconfig"
+
+if $with_susfs; then
+  "${KDIR}/scripts/config" --file "${KDIR}/out/.config" -d UNAME_OVERRIDE
+fi
+
+# shellcheck disable=SC2086
+make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" -j"$(nproc --all)" $make_target
+
+IMAGE="${KDIR}/out/arch/arm64/boot/Image"
+if [ -f "$IMAGE" ]; then
+  out_name="Image"
+  if $with_susfs; then out_name="Image_susfs"
+  elif $with_ksu; then out_name="Image_ksu"
+  fi
+  cp -f "$IMAGE" "${OUTPUT_DIR}/${out_name}"
+  [ -f "${KDIR}/out/vmlinux.symvers" ] && cp -f "${KDIR}/out/vmlinux.symvers" "${OUTPUT_DIR}/${out_name}_vmlinux.symvers"
+fi

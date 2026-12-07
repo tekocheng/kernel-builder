@@ -1,0 +1,211 @@
+name: Build Kernel Melt
+
+# Standalone workflow for Pzqqt/android_kernel_xiaomi_marble (melt-rebase-4LazyGoogle)
+# using scripts/build_melt.sh and Pzqqt/AnyKernel3 (Marble-Melt).
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_ref:
+        description: "Branch, tag or commit of Pzqqt/android_kernel_xiaomi_marble"
+        type: string
+        default: "melt-rebase-4LazyGoogle"
+      ak3_ref:
+        description: "Branch, tag or commit of Pzqqt/AnyKernel3"
+        type: string
+        default: "Marble-Melt"
+      ksu_repo:
+        description: "KernelSU repository (owner/repo)"
+        type: string
+        default: "tiann/KernelSU"
+      ksu_ref:
+        description: "KernelSU branch, tag or commit"
+        type: string
+        default: "main"
+      build_susfs:
+        description: "Also build KernelSU + SUSFS variant (Image_susfs)"
+        type: boolean
+        default: true
+      susfs_ref:
+        description: "SUSFS branch or commit on simonpunk/susfs4ksu (empty = gki-android12-5.10 tip)"
+        type: string
+        default: ""
+      ccache:
+        description: "Reuse ccache between runs"
+        type: boolean
+        default: true
+      draft_release:
+        description: "Publish a draft GitHub release with the Melt ZIP"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-melt-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Melt (${{ inputs.kernel_ref }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      LLVM_URL: "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz"
+      LLVM_SHA256: "2b55a30e714fb04e5e54d4952c14942eec8f1af5885bcd119ef32276d2200d72"
+      HDIFF_URL: "https://github.com/sisong/HDiffPatch/releases/download/v4.12.2/hdiffpatch_v4.12.2_bin_linux64.zip"
+      HDIFF_SHA256: "432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a"
+      CCACHE_DIR: "/home/runner/.ccache"
+      CCACHE_MAXSIZE: "2G"
+    steps:
+      - name: Checkout builder scripts
+        uses: actions/checkout@v7
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: thin
+          build_scope: full
+          config: config/runner.json
+
+      - name: Install build & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache cpio curl flex git kmod \
+            libelf-dev libssl-dev p7zip-full python3 python3-rich \
+            unzip xz-utils zstd
+          ccache --max-size="${CCACHE_MAXSIZE}"
+          ccache --zero-stats
+
+      - name: Restore Slim LLVM 23.1.7 toolchain
+        uses: actions/cache@v6
+        with:
+          path: /home/runner/build_toolchain/llvm-23.1.7-x86_64
+          key: toolchain-v1-${{ runner.os }}-llvm-slim-23.1.7-2b55a30e714f
+
+      - name: Fetch Slim LLVM 23.1.7 and HDiffPatch v4.12.2
+        run: |
+          mkdir -p /home/runner/build_toolchain /home/runner/.local/bin
+          if [ ! -x /home/runner/build_toolchain/llvm-23.1.7-x86_64/bin/clang ]; then
+            curl -fsSL "${LLVM_URL}" -o /tmp/llvm.tar.xz
+            echo "${LLVM_SHA256}  /tmp/llvm.tar.xz" | sha256sum -c -
+            tar -xf /tmp/llvm.tar.xz -C /home/runner/build_toolchain
+            rm -f /tmp/llvm.tar.xz
+          fi
+          curl -fsSL "${HDIFF_URL}" -o /tmp/hdiffpatch.zip
+          echo "${HDIFF_SHA256}  /tmp/hdiffpatch.zip" | sha256sum -c -
+          unzip -qo /tmp/hdiffpatch.zip -d /tmp/hdiffpatch
+          cp -f /tmp/hdiffpatch/linux64/hdiffz /tmp/hdiffpatch/linux64/hpatchz /home/runner/.local/bin/
+          chmod +x /home/runner/.local/bin/hdiffz /home/runner/.local/bin/hpatchz
+          rm -rf /tmp/hdiffpatch /tmp/hdiffpatch.zip
+          echo "/home/runner/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Restore ccache
+        if: ${{ inputs.ccache }}
+        uses: actions/cache@v6
+        with:
+          path: /home/runner/.ccache
+          key: ccache-v1-${{ runner.os }}-marble-melt-${{ github.run_id }}
+          restore-keys: |
+            ccache-v1-${{ runner.os }}-marble-melt-
+
+      - name: Clone Melt kernel source
+        run: |
+          git clone --depth=1 --branch "${{ inputs.kernel_ref }}" \
+            https://github.com/Pzqqt/android_kernel_xiaomi_marble.git /home/runner/melt-kernel
+          SHORT_SHA="$(git -C /home/runner/melt-kernel rev-parse --short HEAD)"
+          BUILD_DATE="$(date -u +%Y%m%d)"
+          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=${BUILD_DATE}" >> "$GITHUB_ENV"
+
+      - name: Build Stock Image & Modules
+        env:
+          KDIR: /home/runner/melt-kernel
+          OUTPUT_DIR: /home/runner/melt-out
+          CLANG_PATH: /home/runner/build_toolchain/llvm-23.1.7-x86_64/bin
+          USE_CCACHE: ${{ inputs.ccache }}
+        run: bash scripts/build_melt.sh
+
+      - name: Build KernelSU Image
+        env:
+          KDIR: /home/runner/melt-kernel
+          OUTPUT_DIR: /home/runner/melt-out
+          CLANG_PATH: /home/runner/build_toolchain/llvm-23.1.7-x86_64/bin
+          KERNELSU_REPO: /home/runner/KernelSU
+          USE_CCACHE: ${{ inputs.ccache }}
+        run: |
+          git clone --depth=1 --branch "${{ inputs.ksu_ref }}" \
+            "https://github.com/${{ inputs.ksu_repo }}.git" /home/runner/KernelSU
+          bash scripts/build_melt.sh --noclean --ksu -- Image
+
+      - name: Build KernelSU + SUSFS Image
+        if: ${{ inputs.build_susfs }}
+        continue-on-error: true
+        env:
+          KDIR: /home/runner/melt-kernel
+          OUTPUT_DIR: /home/runner/melt-out
+          CLANG_PATH: /home/runner/build_toolchain/llvm-23.1.7-x86_64/bin
+          KERNELSU_REPO: /home/runner/KernelSU
+          SUSFS_REPO: /home/runner/susfs4ksu
+          USE_CCACHE: ${{ inputs.ccache }}
+        run: |
+          git clone --branch gki-android12-5.10 \
+            https://gitlab.com/simonpunk/susfs4ksu.git /home/runner/susfs4ksu
+          if [ -n "${{ inputs.susfs_ref }}" ]; then
+            git -C /home/runner/susfs4ksu checkout "${{ inputs.susfs_ref }}"
+          fi
+          bash scripts/build_melt.sh --noclean --susfs -- Image
+
+      - name: Package AnyKernel3 (Marble-Melt)
+        run: |
+          git clone --depth=1 --branch "${{ inputs.ak3_ref }}" \
+            https://github.com/Pzqqt/AnyKernel3.git /home/runner/AnyKernel3
+          cd /home/runner/AnyKernel3
+          rm -f ./Image ./Image_ksu ./Image_susfs
+          cp -f /home/runner/melt-out/Image ./Image
+          cp -f /home/runner/melt-out/Image_ksu ./Image_ksu
+          [ -f /home/runner/melt-out/Image_susfs ] && cp -f /home/runner/melt-out/Image_susfs ./Image_susfs
+
+          # Refresh compiled HyperOS .ko modules matching Marble-Melt layout
+          LLVM_STRIP="/home/runner/build_toolchain/llvm-23.1.7-x86_64/bin/llvm-strip"
+          for dir in _modules_hyperos/_vendor_boot_modules _modules_hyperos/_vendor_dlkm_modules _modules_hyperos/_alt; do
+            [ -d "$dir" ] || continue
+            for existing in "$dir"/*.ko; do
+              [ -f "$existing" ] || continue
+              mod_name="$(basename "$existing")"
+              built="$(find /home/runner/melt-kernel/out -type f -name "$mod_name" | head -n 1)"
+              if [ -n "$built" ]; then
+                "$LLVM_STRIP" --strip-debug -o "$existing" "$built"
+              fi
+            done
+          done
+
+          # Point make_package.py at the freshly built vmlinux.symvers
+          sed -i "s|^VMLINUX_SYMVERS_FILE = .*|VMLINUX_SYMVERS_FILE = '/home/runner/melt-out/Image_vmlinux.symvers'|" ./make_package.py
+
+          BUILD_VER="ci-${BUILD_DATE}-${SHORT_SHA}"
+          python3 ./make_package.py "${BUILD_VER}"
+          mkdir -p "${GITHUB_WORKSPACE}/release"
+          cp -f "./Melt-marble-${BUILD_VER}-multi.zip" "${GITHUB_WORKSPACE}/release/"
+          (cd "${GITHUB_WORKSPACE}/release" && sha256sum "Melt-marble-${BUILD_VER}-multi.zip" > "Melt-marble-${BUILD_VER}-multi.zip.sha256")
+
+      - name: Upload Melt artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: marble-melt-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish draft release
+        if: ${{ inputs.draft_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "marble-melt-r${GITHUB_RUN_NUMBER}" release/*.zip release/*.sha256 \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "Melt marble r${GITHUB_RUN_NUMBER} (${SHORT_SHA})" \
+            --notes "Standalone Melt build from ${{ inputs.kernel_ref }} packaged with Pzqqt/AnyKernel3 (${{ inputs.ak3_ref }})."

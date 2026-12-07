@@ -171,10 +171,10 @@
     "rom": "HyperOS",
     "fetch": "git",
     "repo": "Pzqqt/android_kernel_xiaomi_marble",
-    "ref": "melt-rebase",
+    "ref": "melt-rebase-4LazyGoogle",
     "defconfig_mode": "single",
     "defconfig": "marble_defconfig",
     "toolchain": "llvm-slim-23.1.7",
-    "notes": "Single-tree HyperOS kernel. Flash the Image on stock HyperOS only."
+    "notes": "Single-tree HyperOS kernel (melt-rebase-4LazyGoogle). Also supported via standalone build-melt.yml with Pzqqt/AnyKernel3 (Marble-Melt)."
   }
 }
