@@ -608,7 +608,52 @@ apply_nomount() {
   printf '%s %s\n' "${NOMOUNT_REF}" "${nomount_sha}" > "${RELEASE}/nomount-version.txt"
 }
 
+setlocalversion_uses_scmversion() {
+  [[ -f "${KERNEL_DIR}/scripts/setlocalversion" ]] && grep -q '\.scmversion' "${KERNEL_DIR}/scripts/setlocalversion"
+}
+
+configure_uname_suffix() {
+  local out="$1" aospa_suffix="$2"
+  local cfg=(scripts/config --file "${out}/.config")
+  local scm=""
+  if [[ -n "${aospa_suffix}" ]]; then
+    scm="${aospa_suffix}"
+  elif [[ "${UNAME_HASH}" == "true" || "${UNAME_RUN_ID}" != "off" ]]; then
+    if [[ "${UNAME_HASH}" == "true" ]]; then
+      local sha
+      if sha="$(git -C "${KERNEL_DIR}" rev-parse --short=12 HEAD 2>/dev/null)"; then
+        scm+="-g${sha}"
+      fi
+    fi
+    case "${UNAME_RUN_ID}" in
+      off) ;;
+      auto) scm+="-ab${GITHUB_RUN_ID:-0}" ;;
+      *) scm+="-${UNAME_RUN_ID}" ;;
+    esac
+  fi
+
+  if setlocalversion_uses_scmversion; then
+    # Linux <= 6.2 reads .scmversion inside scm_version() when LOCALVERSION_AUTO=y.
+    if [[ -n "${scm}" ]]; then
+      ( cd "${KERNEL_DIR}" && "${cfg[@]}" -e LOCALVERSION_AUTO ) || true
+    fi
+    printf '%s' "${scm}" > "${KERNEL_DIR}/.scmversion"
+    printf '%s' "${scm}" > "${out}/.scmversion"
+    UNAME_LOCALVERSION_SET="false"
+  else
+    # Linux 6.3+ (e.g. 6.6) dropped .scmversion support in scripts/setlocalversion.
+    # Disable LOCALVERSION_AUTO so git hash/-dirty detection never runs, and pass
+    # LOCALVERSION="${scm}" to make (which suppresses "+" even when scm is empty).
+    ( cd "${KERNEL_DIR}" && "${cfg[@]}" -d LOCALVERSION_AUTO ) || true
+    rm -f "${KERNEL_DIR}/.scmversion" "${out}/.scmversion"
+    UNAME_LOCALVERSION_SET="true"
+  fi
+  UNAME_SCM_SUFFIX="${scm}"
+  log "uname suffix: ${scm:-none}"
+}
+
 make_kernel() {
+  unset LOCALVERSION
   export ARCH
   export SUBARCH="${ARCH}"
   export KBUILD_BUILD_USER KBUILD_BUILD_HOST
@@ -677,30 +722,11 @@ make_kernel() {
     ( cd "${KERNEL_DIR}" && "${cfg[@]}" --set-str LOCALVERSION "${localver}" ) || true
     log "Kernel localversion: ${localver} (${KBUILD_BUILD_USER}@${KBUILD_BUILD_HOST})"
   fi
-  # Optional uname suffix: -g<hash12> and/or -ab<run id> (or your own text). .scmversion replaces the git detection
-  # in scripts/setlocalversion, so no "-dirty" or "+" is ever appended; an empty one means a
-  # plain release string (kernel version plus the source's CONFIG_LOCALVERSION).
-  local scm=""
-  if [[ -n "${aospa_suffix}" ]]; then
-    ( cd "${KERNEL_DIR}" && "${cfg[@]}" -e LOCALVERSION_AUTO ) || true
-    scm="${aospa_suffix}"
-  elif [[ "${UNAME_HASH}" == "true" || "${UNAME_RUN_ID}" != "off" ]]; then
-    ( cd "${KERNEL_DIR}" && "${cfg[@]}" -e LOCALVERSION_AUTO ) || true
-    if [[ "${UNAME_HASH}" == "true" ]]; then
-      local sha
-      if sha="$(git -C "${KERNEL_DIR}" rev-parse --short=12 HEAD 2>/dev/null)"; then
-        scm+="-g${sha}"
-      fi
-    fi
-    case "${UNAME_RUN_ID}" in
-      off) ;;
-      auto) scm+="-ab${GITHUB_RUN_ID:-0}" ;;
-      *) scm+="-${UNAME_RUN_ID}" ;;
-    esac
+  local UNAME_SCM_SUFFIX="" UNAME_LOCALVERSION_SET="false"
+  configure_uname_suffix "${out}" "${aospa_suffix}"
+  if [[ "${UNAME_LOCALVERSION_SET}" == "true" ]]; then
+    common+=(LOCALVERSION="${UNAME_SCM_SUFFIX}")
   fi
-  printf '%s' "${scm}" > "${KERNEL_DIR}/.scmversion"
-  printf '%s' "${scm}" > "${out}/.scmversion"
-  log "uname suffix: ${scm:-none}"
   if [[ "${MANAGER}" != "none" ]]; then
     ( cd "${KERNEL_DIR}" && "${cfg[@]}" -e KSU )
   else

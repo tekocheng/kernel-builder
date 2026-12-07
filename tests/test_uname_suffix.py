@@ -1,0 +1,177 @@
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+
+
+def extract_function(name: str) -> str:
+    match = re.search(rf"(?ms)^{name}\(\) \{{.*?^\}}\n", BUILD)
+    assert match, f"{name}() not found in build.sh"
+    return match.group(0)
+
+
+HELPERS = extract_function("setlocalversion_uses_scmversion") + "\n" + extract_function("configure_uname_suffix")
+
+SETLOCALVERSION_5_10 = """#!/bin/sh
+if test -e .scmversion; then
+  cat .scmversion
+  exit 0
+fi
+echo "-dirty"
+"""
+
+# Mirrors Linux 6.3+ / 6.6 scripts/setlocalversion release-string assembly
+SETLOCALVERSION_6_6 = """#!/bin/sh
+config_localversion=$(sed -n 's/^CONFIG_LOCALVERSION=\\(.*\\)$/\\1/p' include/config/auto.conf)
+if grep -q "^CONFIG_LOCALVERSION_AUTO=y$" include/config/auto.conf; then
+  scm_version="-gdirtysource-dirty"
+elif [ "${LOCALVERSION+set}" != "set" ]; then
+  scm_version="+"
+fi
+echo "${KERNELVERSION}${config_localversion}${LOCALVERSION}${scm_version}"
+"""
+
+MOCK_SCRIPTS_CONFIG = """#!/usr/bin/env bash
+set -euo pipefail
+file=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --file) file="$2"; shift 2 ;;
+    -e)
+      sym="CONFIG_$2"
+      sed -i "/^${sym}=/d;/^# ${sym} is not set$/d" "$file"
+      echo "${sym}=y" >> "$file"
+      shift 2
+      ;;
+    -d)
+      sym="CONFIG_$2"
+      sed -i "/^${sym}=/d;/^# ${sym} is not set$/d" "$file"
+      echo "# ${sym} is not set" >> "$file"
+      shift 2
+      ;;
+    *) shift ;;
+  esac
+done
+"""
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class UnameSuffixTests(unittest.TestCase):
+    def _run_configure(
+        self,
+        setlocalversion_body: str,
+        uname_hash: str,
+        uname_run_id: str,
+        github_run_id: str = "987654",
+        aospa_suffix: str = "",
+    ) -> tuple[str, str, str, bool, bool]:
+        with tempfile.TemporaryDirectory() as d:
+            kdir = Path(d) / "kernel"
+            out = kdir / "out"
+            (kdir / "scripts").mkdir(parents=True)
+            out.mkdir(parents=True)
+
+            slv = kdir / "scripts" / "setlocalversion"
+            slv.write_text(setlocalversion_body, encoding="utf-8")
+            slv.chmod(0o755)
+
+            cfg = kdir / "scripts" / "config"
+            cfg.write_text(MOCK_SCRIPTS_CONFIG, encoding="utf-8")
+            cfg.chmod(0o755)
+
+            subprocess.run(["git", "init", "-q"], cwd=kdir, check=True)
+            (kdir / "README").write_text("base\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README"], cwd=kdir, check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"],
+                cwd=kdir,
+                check=True,
+            )
+            sha12 = subprocess.check_output(
+                ["git", "rev-parse", "--short=12", "HEAD"], cwd=kdir, text=True
+            ).strip()
+
+            # Simulate Linux 6.6 defconfig enabling LOCALVERSION_AUTO=y and dirty tree
+            (out / ".config").write_text(
+                "CONFIG_LOCALVERSION=-4k\nCONFIG_LOCALVERSION_AUTO=y\n", encoding="utf-8"
+            )
+            (kdir / ".scmversion").write_text("stale", encoding="utf-8")
+            (out / ".scmversion").write_text("stale", encoding="utf-8")
+
+            script = f"""set -euo pipefail
+log() {{ :; }}
+KERNEL_DIR="{kdir}"
+UNAME_HASH="{uname_hash}"
+UNAME_RUN_ID="{uname_run_id}"
+GITHUB_RUN_ID="{github_run_id}"
+UNAME_SCM_SUFFIX=""
+UNAME_LOCALVERSION_SET="false"
+{HELPERS}
+configure_uname_suffix "{out}" "{aospa_suffix}"
+mkdir -p "{out}/include/config"
+cp "{out}/.config" "{out}/include/config/auto.conf"
+if [[ "${{UNAME_LOCALVERSION_SET}}" == "true" ]]; then
+  export LOCALVERSION="${{UNAME_SCM_SUFFIX}}"
+else
+  unset LOCALVERSION
+fi
+KERNELVERSION="6.6.144"
+export KERNELVERSION
+rel="$(cd "{out}" && "{slv}" "{kdir}")"
+printf '%s\\n%s\\n%s\\n' "${{UNAME_SCM_SUFFIX}}" "${{UNAME_LOCALVERSION_SET}}" "${{rel}}"
+"""
+            res = subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True)
+            lines = res.stdout.splitlines()
+            scm, lv_set, rel = lines[0], lines[1], lines[2]
+            return (
+                sha12,
+                scm,
+                rel,
+                (kdir / ".scmversion").exists(),
+                lv_set == "true",
+            )
+
+    def test_linux_6_6_includes_run_id_and_never_appends_dirty(self) -> None:
+        sha12, scm, rel, has_scm_file, lv_set = self._run_configure(
+            SETLOCALVERSION_6_6, uname_hash="true", uname_run_id="auto", github_run_id="246810"
+        )
+        self.assertTrue(lv_set)
+        self.assertFalse(has_scm_file)
+        self.assertEqual(scm, f"-g{sha12}-ab246810")
+        self.assertEqual(rel, f"6.6.144-4k-g{sha12}-ab246810")
+        self.assertNotIn("dirty", rel)
+
+    def test_linux_6_6_off_hash_and_off_run_id_suppresses_plus_and_dirty(self) -> None:
+        _, scm, rel, has_scm_file, lv_set = self._run_configure(
+            SETLOCALVERSION_6_6, uname_hash="false", uname_run_id="off"
+        )
+        self.assertTrue(lv_set)
+        self.assertFalse(has_scm_file)
+        self.assertEqual(scm, "")
+        self.assertEqual(rel, "6.6.144-4k")
+
+    def test_linux_6_6_custom_run_id_only(self) -> None:
+        _, scm, rel, _, lv_set = self._run_configure(
+            SETLOCALVERSION_6_6, uname_hash="false", uname_run_id="r77"
+        )
+        self.assertTrue(lv_set)
+        self.assertEqual(scm, "-r77")
+        self.assertEqual(rel, "6.6.144-4k-r77")
+
+    def test_linux_5_10_keeps_scmversion_behavior(self) -> None:
+        sha12, scm, rel, has_scm_file, lv_set = self._run_configure(
+            SETLOCALVERSION_5_10, uname_hash="true", uname_run_id="auto", github_run_id="13579"
+        )
+        self.assertFalse(lv_set)
+        self.assertTrue(has_scm_file)
+        self.assertEqual(scm, f"-g{sha12}-ab13579")
+        self.assertEqual(rel, f"-g{sha12}-ab13579")
+
+
+if __name__ == "__main__":
+    unittest.main()
