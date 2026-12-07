@@ -65,7 +65,6 @@ class PlanResolutionTests(unittest.TestCase):
             "lunaris": "android-r596125",
             "evolutionx": "android-r596125",
             "shinkai": "alchemist-llvm-23",
-            "melt": "llvm-slim-23.1.7",
         }
         for key, tc in expected.items():
             resolved, _ = plan.resolve_toolchain("auto", plan.SOURCES[key])

@@ -21,8 +21,7 @@ All kernel sources, root managers, toolchains, and device settings live inside `
    - **Build Kernel**: simple form for building one manager (`image-only`).
    - **Build Kernel Advanced**: full control. Pick several managers at once (`image-menu`), override `source_ref` or `manager_ref`, toggle `ccache`, run `build_scope=full`, and tweak LTO or uname flags.
    - **Build Kernel Custom**: point it at your own repo manifest or kernel git URL (`owner/repo#branch`).
-   - **Build Kernel Bouquet**: separate workflow for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) using its own `build_bouquet.sh` and `Pzqqt/AnyKernel3` (`Marble-Bouquet`).
-   - **Build Kernel Melt**: separate workflow for `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) using `scripts/build_melt.sh` and `Pzqqt/AnyKernel3` (`Marble-Melt`).
+   - **Build Kernel Bouquet / Melt**: unified workflow (`build-pzqqt.yml`) for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci` or `melt-rebase-4LazyGoogle`) packed with `Pzqqt/AnyKernel3` (`Marble-Bouquet` or `Marble-Melt`), with optional custom `uname` (`kernel_name`) and `susfs_compat_fixup`.
 3. Fill in your options and click **Run workflow**.
 4. When it finishes, grab the ZIP from **Artifacts** (kept for 14 days) or check **Telegram** if you set up a bot.
 
@@ -59,7 +58,6 @@ If SUSFS fails to patch cleanly on KernelSU-Next, you will see green checks on `
 | `shinkai` | `nekoshirro/platform_kernel_xiaomi_marble` (`17`) | `git` | AOSP / Shinkai Project | `alchemist-llvm-23` |
 | `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `android-r596125` |
 | `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (WIP 6.6) | `android-r596125` |
-| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | `git` | HyperOS | `llvm-slim-23.1.7` |
 
 > **Match your ROM:** Make sure the kernel matches whatever ROM you run on your phone. For example, `melt` and `bouquet` are built for HyperOS, not AOSP.
 
