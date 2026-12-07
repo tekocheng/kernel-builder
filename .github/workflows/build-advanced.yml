@@ -311,7 +311,6 @@ jobs:
       USE_CCACHE: ${{ inputs.ccache }}
       CCACHE_MAXSIZE: "2G"
       MANIFEST_FETCH_JOBS: "4"
-      JOBS_FORCE: "1"
       USE_UNAME_HASH: ${{ inputs.uname_hash }}
       USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
       USE_UNAME_STYLE: ${{ inputs.uname_style }}
@@ -434,7 +433,6 @@ jobs:
       USE_CCACHE: ${{ inputs.ccache }}
       CCACHE_MAXSIZE: "2G"
       MANIFEST_FETCH_JOBS: "4"
-      JOBS_FORCE: "1"
       USE_UNAME_HASH: ${{ inputs.uname_hash }}
       USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
       USE_UNAME_STYLE: ${{ inputs.uname_style }}

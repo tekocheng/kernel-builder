@@ -804,9 +804,16 @@ make_kernel() {
   fi
 
   if [[ "${LTO}" == "thin" ]]; then
-    local default_lto_jobs
+    local default_lto_jobs mem_gib=0
     default_lto_jobs="$(nproc --all)"
-    (( default_lto_jobs > 4 )) && default_lto_jobs=4
+    if [[ -r /proc/meminfo ]]; then
+      mem_gib="$(awk '/^MemTotal:/ {printf "%d", $2 / 1048576}' /proc/meminfo 2>/dev/null || echo 0)"
+    fi
+    if (( mem_gib > 0 && mem_gib <= 18 )); then
+      (( default_lto_jobs > 2 )) && default_lto_jobs=2
+    else
+      (( default_lto_jobs > 4 )) && default_lto_jobs=4
+    fi
     local wrapper="${RELEASE}/ld-thinlto-wrapper" jobs_lto="${THINLTO_JOBS:-${default_lto_jobs}}"
     local cache="${HOME}/.cache/thinlto"
     mkdir -p "${cache}"
@@ -816,15 +823,23 @@ exec ld.lld "\$@" --thinlto-jobs=${jobs_lto} --thinlto-cache-dir=${cache}
 EOF
     chmod +x "${wrapper}"
     export LD="${wrapper}" HOSTLD="${wrapper}"
-    log "ThinLTO jobs=${jobs_lto}"
+    log "ThinLTO jobs=${jobs_lto} (host RAM ~${mem_gib} GiB)"
   fi
 
   local targets=(Image)
   if [[ "${BUILD_SCOPE}" == "full" ]]; then
     targets+=(modules dtbs)
   fi
+  # Run the compiler/linker at lower CPU/I/O priority and higher oom_score_adj so
+  # the GitHub Actions runner agent stays responsive and is never the OOM victim.
+  local -a make_prefix=()
+  command -v ionice >/dev/null 2>&1 && make_prefix+=(ionice -c 2 -n 7)
+  command -v nice >/dev/null 2>&1 && make_prefix+=(nice -n 5)
   # The output is also kept in out/make-output.log: the manager prints its version there.
-  make -C "${KERNEL_DIR}" -j"${jobs}" "${common[@]}" "${targets[@]}" 2>&1 | tee "${out}/make-output.log"
+  (
+    echo 500 > /proc/self/oom_score_adj 2>/dev/null || true
+    exec "${make_prefix[@]}" make -C "${KERNEL_DIR}" -j"${jobs}" "${common[@]}" "${targets[@]}"
+  ) 2>&1 | tee "${out}/make-output.log"
 
   local image=""
   for candidate in Image Image.gz Image.gz-dtb; do

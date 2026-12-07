@@ -1,5 +1,6 @@
 name: Runner setup
-description: Free up runner disk space, set up swap, and print available resources.
+description: Free up runner disk space, set up swap, protect the runner agent from OOM, and print available resources.
+
 inputs:
   lto:
     description: LTO mode for this build
@@ -29,6 +30,7 @@ runs:
       shell: bash
       env:
         CONFIG_PATH: ${{ inputs.config }}
+        INPUT_LTO: ${{ inputs.lto }}
       run: |
         python3 - <<'PY'
         import json, os
@@ -40,22 +42,24 @@ runs:
         missing = [key for key in required if key not in cfg]
         if missing:
             raise SystemExit(f"Missing runner config keys: {', '.join(missing)}")
-
         cleanup = cfg["cleanup"]
         for mode in ("aggressive", "light"):
             if mode not in cleanup:
                 raise SystemExit(f"Missing cleanup.{mode} configuration")
-
         swap = cfg["swap"]
-        if int(swap.get("size_gb", 0)) < 0:
-            raise SystemExit("swap.size_gb must not be negative")
-        if not 0 <= int(swap.get("swappiness", 100)) <= 200:
+        swap_lto_gb = int(swap.get("size_gb", 0))
+        swap_no_lto_gb = int(swap.get("size_gb_no_lto", 8))
+        if swap_lto_gb < 0 or swap_no_lto_gb < 0:
+            raise SystemExit("swap sizes must not be negative")
+        swappiness = int(swap.get("swappiness", 15))
+        if not 0 <= swappiness <= 200:
             raise SystemExit("swap.swappiness must be between 0 and 200")
-
+        effective_swap_gb = swap_no_lto_gb if os.environ.get("INPUT_LTO") == "none" else swap_lto_gb
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             output.write(f"disk_threshold_gib={int(cfg['disk_threshold_gib'])}\n")
-            output.write(f"swap_size_gb={int(swap['size_gb'])}\n")
-            output.write(f"swappiness={int(swap.get('swappiness', 100))}\n")
+            output.write(f"swap_size_gb={swap_lto_gb}\n")
+            output.write(f"effective_swap_gb={effective_swap_gb}\n")
+            output.write(f"swappiness={swappiness}\n")
             for mode in ("aggressive", "light"):
                 for key, value in cleanup[mode].items():
                     if isinstance(value, bool):
@@ -93,17 +97,24 @@ runs:
         testing: ${{ steps.config.outputs.light_testing }}
 
     - name: Set swap space
-      if: ${{ inputs.lto != 'none' }}
+      if: ${{ fromJSON(steps.config.outputs.effective_swap_gb) > 0 }}
       uses: pierotofy/set-swap-space@fc79b3f67fa8a838184ce84a674ca12238d2c761
       with:
-        swap-size-gb: ${{ steps.config.outputs.swap_size_gb }}
+        swap-size-gb: ${{ steps.config.outputs.effective_swap_gb }}
 
-    - name: Tune swap usage
-      if: ${{ inputs.lto != 'none' }}
+    - name: Tune VM and protect GitHub runner agent
       shell: bash
       env:
         SWAPPINESS: ${{ steps.config.outputs.swappiness }}
-      run: sudo sysctl -w vm.swappiness="$SWAPPINESS"
+      run: |
+        sudo sysctl -w vm.swappiness="$SWAPPINESS" vm.vfs_cache_pressure=50 || true
+        # Keep Runner.Listener / Runner.Worker exempt from the Linux OOM killer so
+        # memory pressure terminates clang/ld.lld cleanly instead of dropping the runner.
+        for proc_name in Runner.Listener Runner.Worker; do
+          for pid in $(pgrep -f "$proc_name" || true); do
+            echo -1000 | sudo tee "/proc/${pid}/oom_score_adj" >/dev/null 2>&1 || true
+          done
+        done
 
     - name: Print runner resources
       shell: bash
@@ -116,7 +127,7 @@ runs:
           echo '---'
           echo '### Configured resource profile'
           echo "Disk cleanup threshold: ${{ steps.config.outputs.disk_threshold_gib }} GiB"
-          echo "Swap configured: ${{ inputs.lto != 'none' && steps.config.outputs.swap_size_gb || 0 }} GiB"
+          echo "Swap configured: ${{ steps.config.outputs.effective_swap_gb }} GiB"
           echo "Swappiness: ${{ steps.config.outputs.swappiness }}"
           echo '---'
           echo '### Actual runner resources'

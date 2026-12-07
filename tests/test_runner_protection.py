@@ -1,0 +1,45 @@
+"""Unit tests for runner OOM/heartbeat starvation protections."""
+from __future__ import annotations
+
+import json
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class RunnerProtectionTests(unittest.TestCase):
+    def test_runner_json_uses_safe_swappiness_and_no_lto_swap(self) -> None:
+        cfg = json.loads((ROOT / "config" / "runner.json").read_text(encoding="utf-8"))
+        swap = cfg["swap"]
+        self.assertLessEqual(swap["swappiness"], 20, "High swappiness thrashes disk and starves runner heartbeats")
+        self.assertGreaterEqual(swap["size_gb"], 16)
+        self.assertGreaterEqual(swap["size_gb_no_lto"], 4)
+
+    def test_runner_setup_protects_agent_and_enables_safety_swap(self) -> None:
+        action = (ROOT / ".github" / "actions" / "runner-setup" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("effective_swap_gb", action)
+        self.assertIn("Runner.Listener", action)
+        self.assertIn("Runner.Worker", action)
+        self.assertIn("oom_score_adj", action)
+        self.assertIn("-1000", action)
+        self.assertIn("vm.vfs_cache_pressure=50", action)
+
+    def test_advanced_workflow_respects_toolchain_max_jobs(self) -> None:
+        adv = (ROOT / ".github" / "workflows" / "build-advanced.yml").read_text(encoding="utf-8")
+        self.assertNotIn("JOBS_FORCE", adv)
+
+    def test_build_script_caps_thinlto_jobs_and_deprioritizes_make(self) -> None:
+        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn("mem_gib <= 18", build_sh)
+        self.assertIn("default_lto_jobs=2", build_sh)
+        self.assertIn("ionice -c 2 -n 7", build_sh)
+        self.assertIn("nice -n 5", build_sh)
+        self.assertIn("/proc/self/oom_score_adj", build_sh)
+        proc = subprocess.run(["bash", "-n", str(ROOT / "scripts" / "build.sh")], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
