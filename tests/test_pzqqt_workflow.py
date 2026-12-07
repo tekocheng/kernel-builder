@@ -1,16 +1,19 @@
 """Unit tests for the unified Bouquet / Melt workflow and Melt builder script."""
-
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "build-pzqqt.yml"
 MELT_SCRIPT = ROOT / "scripts" / "build_melt.sh"
+RENDER_AK3 = ROOT / "scripts" / "render_ak3.py"
+PATCH_TEMPLATE = ROOT / "ak3" / "anykernel-patch.sh"
 SOURCES = json.loads((ROOT / "config" / "sources.json").read_text(encoding="utf-8"))
 
 
@@ -31,10 +34,14 @@ class PzqqtWorkflowTests(unittest.TestCase):
         self.assertIn("bouquet_ci", text)
         self.assertIn("Marble-Bouquet", text)
         self.assertIn("melt-rebase-4LazyGoogle", text)
-        self.assertIn("Marble-Melt", text)
+        self.assertIn('ak3_repo="Pzqqt/AnyKernel3"', text)
+        self.assertIn('ak3_repo="osm0sis/AnyKernel3"', text)
         self.assertIn("repository: Pzqqt/android_kernel_xiaomi_marble", text)
-        self.assertIn("repository: Pzqqt/AnyKernel3", text)
-
+        self.assertIn("repository: ${{ steps.resolve.outputs.ak3_repo }}", text)
+        # Pzqqt/AnyKernel3@Marble-Melt only contains 11-byte placeholder dummy files
+        # and has no modules.load / modules.load.recovery; Melt must not use it.
+        self.assertNotIn('default_ak3_ref="Marble-Melt"', text)
+        self.assertIn('default_ak3_ref="master"', text)
         dispatch_block = re.search(r"(?ms)^  workflow_dispatch:\n    inputs:\n(.*?)(?=^\S|\Z)", text)
         self.assertIsNotNone(dispatch_block)
         inputs = re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):\s*$", dispatch_block.group(1))
@@ -51,10 +58,39 @@ class PzqqtWorkflowTests(unittest.TestCase):
         self.assertIn("susfs_compat_fixup:", text)
         self.assertIn("scripts/apply_susfs_compat.py", text)
         self.assertIn("bash ./build_bouquet.sh", text)
-        self.assertIn("bash scripts/build_melt.sh", text)
+        self.assertIn("bash scripts/build_melt.sh -- Image", text)
         self.assertIn("python3 ./make_package.py", text)
+        self.assertIn("python3 scripts/render_ak3.py ak3/anykernel-patch.sh pzqqt-ak3/anykernel.sh", text)
+        self.assertIn("hdiffz -m-1 -SD -c-zstd-21-24 -d -f", text)
+        self.assertIn("hpatchz -f", text)
+        self.assertIn("ak3/tools-extra/hpatchz", text)
+        self.assertIn("ak3/tools-extra/keycheck", text)
+        self.assertIn("bs_patches/ksu.p", text)
+        self.assertIn("bs_patches/ksu-susfs.p", text)
         self.assertIn("bash scripts/notify_telegram.sh", text)
         self.assertIn("GITHUB_STEP_SUMMARY", text)
+
+    def test_melt_anykernel_patch_template_renders_cleanly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "anykernel.sh"
+            env = {
+                **os.environ,
+                "AK_KERNEL_STRING": "marble Melt (MyKernel) menu: KernelSU + susfs v2.0.0",
+                "AK_DEVICE_NAME_1": "marble",
+                "AK_DEVICE_NAME_2": "marblein",
+            }
+            proc = subprocess.run(
+                ["python3", str(RENDER_AK3), str(PATCH_TEMPLATE), str(dest)],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            rendered = dest.read_text(encoding="utf-8")
+            self.assertIn("kernel.string=marble Melt (MyKernel) menu: KernelSU + susfs v2.0.0", rendered)
+            self.assertIn("device.name1=marble", rendered)
+            self.assertIn("device.name2=marblein", rendered)
+            self.assertNotIn("__KERNEL_STRING__", rendered)
 
     def test_bouquet_and_melt_stay_outside_sources_json(self) -> None:
         self.assertNotIn("bouquet", SOURCES)

@@ -21,7 +21,7 @@ All kernel sources, root managers, toolchains, and device settings live inside `
    - **Build Kernel**: simple form for building one manager (`image-only`).
    - **Build Kernel Advanced**: full control. Pick several managers at once (`image-menu`), override `source_ref` or `manager_ref`, toggle `ccache`, run `build_scope=full`, and tweak LTO or uname flags.
    - **Build Kernel Custom**: point it at your own repo manifest or kernel git URL (`owner/repo#branch`).
-   - **Build Kernel Bouquet / Melt**: unified workflow (`build-pzqqt.yml`) for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci` or `melt-rebase-4LazyGoogle`) packed with `Pzqqt/AnyKernel3` (`Marble-Bouquet` or `Marble-Melt`), with optional custom `uname` (`kernel_name`) and `susfs_compat_fixup`.
+   - **Build Kernel Bouquet / Melt**: unified workflow (`build-pzqqt.yml`) for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci` packed with `Pzqqt/AnyKernel3@Marble-Bouquet`, or `melt-rebase-4LazyGoogle` packed with `osm0sis/AnyKernel3` + HDiffPatch menu because `Pzqqt/AnyKernel3@Marble-Melt` only carries placeholder dummy files), with optional custom `uname` (`kernel_name`) and `susfs_compat_fixup`.
 3. Fill in your options and click **Run workflow**.
 4. When it finishes, grab the ZIP from **Artifacts** (kept for 14 days) or check **Telegram** if you set up a bot.
 

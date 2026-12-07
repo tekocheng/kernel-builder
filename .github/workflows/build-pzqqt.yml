@@ -1,7 +1,10 @@
 name: Build Kernel Bouquet / Melt
 
-# Unified workflow for Pzqqt/android_kernel_xiaomi_marble (Bouquet & Melt)
-# packed with Pzqqt/AnyKernel3 (Marble-Bouquet & Marble-Melt).
+# Unified workflow for Pzqqt/android_kernel_xiaomi_marble (Bouquet & Melt).
+# Bouquet is packed with Pzqqt/AnyKernel3 (Marble-Bouquet: modules + DTB via
+# make_package.py). Melt is packed with osm0sis/AnyKernel3 + ak3/anykernel-patch.sh
+# (Stock + HDiffPatch KSU/SUSFS menu) because Pzqqt/AnyKernel3@Marble-Melt only
+# ships 11-byte placeholder files and omits modules.load / modules.load.recovery.
 
 on:
   workflow_dispatch:
@@ -18,7 +21,7 @@ on:
         type: string
         default: ""
       ak3_ref:
-        description: "AnyKernel3 branch, tag, or commit (leave blank for Marble-Bouquet or Marble-Melt)"
+        description: "AnyKernel3 branch, tag, or commit (blank: Marble-Bouquet on Pzqqt/AnyKernel3 or master on osm0sis/AnyKernel3)"
         type: string
         default: ""
       kernel_name:
@@ -96,12 +99,14 @@ jobs:
           case "${variant}" in
             bouquet)
               default_kernel_ref="bouquet_ci"
+              ak3_repo="Pzqqt/AnyKernel3"
               default_ak3_ref="Marble-Bouquet"
               variant_label="Bouquet"
               ;;
             melt)
               default_kernel_ref="melt-rebase-4LazyGoogle"
-              default_ak3_ref="Marble-Melt"
+              ak3_repo="osm0sis/AnyKernel3"
+              default_ak3_ref="master"
               variant_label="Melt"
               ;;
             *)
@@ -140,6 +145,7 @@ jobs:
             echo "variant=${variant}"
             echo "variant_label=${variant_label}"
             echo "kernel_ref=${kernel_ref}"
+            echo "ak3_repo=${ak3_repo}"
             echo "ak3_ref=${ak3_ref}"
             echo "ksu_repo=${ksu_repo}"
             echo "custom_localversion=${custom_localversion}"
@@ -149,6 +155,7 @@ jobs:
             echo "VARIANT=${variant}"
             echo "VARIANT_LABEL=${variant_label}"
             echo "KERNEL_REF=${kernel_ref}"
+            echo "AK3_REPO=${ak3_repo}"
             echo "AK3_REF=${ak3_ref}"
             echo "KSU_REPO=${ksu_repo}"
             echo "CUSTOM_LOCALVERSION=${custom_localversion}"
@@ -249,7 +256,7 @@ jobs:
             CLANG_PATH="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin" \
             USE_CCACHE="${INPUT_CCACHE}" \
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
-            bash scripts/build_melt.sh
+            bash scripts/build_melt.sh -- Image
           fi
 
       - name: Build kernel Image with KernelSU
@@ -330,10 +337,10 @@ jobs:
         if: ${{ inputs.ccache }}
         run: ccache --show-stats || true
 
-      - name: Checkout AnyKernel3 (${{ steps.resolve.outputs.ak3_ref }})
+      - name: Checkout AnyKernel3 (${{ steps.resolve.outputs.ak3_repo }}@${{ steps.resolve.outputs.ak3_ref }})
         uses: actions/checkout@v7
         with:
-          repository: Pzqqt/AnyKernel3
+          repository: ${{ steps.resolve.outputs.ak3_repo }}
           ref: ${{ steps.resolve.outputs.ak3_ref }}
           path: pzqqt-ak3
           fetch-depth: 1
@@ -366,30 +373,68 @@ jobs:
             )
             zip_name="Bouquet-Kernel-${BUILD_VER}.zip"
           else
+            zip_name="Melt-marble-${BUILD_VER}-multi.zip"
+            susfs_ver="$(tr -d '\n' < release/susfs-version.txt 2>/dev/null || true)"
+            susfs_ver="$(printf '%s' "${susfs_ver}" | sed -E 's/^#define[[:space:]]+SUSFS_VERSION[[:space:]]+"?([^"]+)"?$/\1/')"
+            ak_string="marble Melt"
+            [[ -n "${CUSTOM_LOCALVERSION}" ]] && ak_string="${ak_string} (${CUSTOM_LOCALVERSION#-})"
+            ak_string="${ak_string} menu: KernelSU"
+            if [[ -f "${DIST_DIR}/Image_susfs" ]]; then
+              ak_string="${ak_string} + susfs"
+              [[ -n "${susfs_ver}" ]] && ak_string="${ak_string} ${susfs_ver}"
+            fi
+
+            AK_KERNEL_STRING="${ak_string}" \
+            AK_DEVICE_NAME_1="marble" \
+            AK_DEVICE_NAME_2="marblein" \
+              python3 scripts/render_ak3.py ak3/anykernel-patch.sh pzqqt-ak3/anykernel.sh
+
+            cp -f "${DIST_DIR}/Image" pzqqt-ak3/Image
+            mkdir -p pzqqt-ak3/bs_patches
+            sha_stock="$(sha1sum "${DIST_DIR}/Image" | awk '{print $1}')"
+            sha_ksu="$(sha1sum "${DIST_DIR}/Image_ksu" | awk '{print $1}')"
+            [[ "${sha_ksu}" != "${sha_stock}" ]] || { echo "::error::KernelSU image is identical to Stock image"; exit 1; }
+            printf 'SHA1_STOCK="%s"\n' "${sha_stock}" > pzqqt-ak3/bs_patches/sha1.env
+
+            make_melt_diff() {
+              local name="$1" target="$2" want="$3" out="pzqqt-ak3/bs_patches/$1.p" check="/tmp/melt-diff-check.bin"
+              hdiffz -m-1 -SD -c-zstd-21-24 -d -f "${DIST_DIR}/Image" "${target}" "${out}" >/dev/null
+              hpatchz -f "${DIST_DIR}/Image" "${out}" "${check}" >/dev/null
+              [[ "$(sha1sum "${check}" | awk '{print $1}')" == "${want}" ]] || {
+                echo "::error::${name}.p failed hpatchz round-trip SHA-1 verification"
+                exit 1
+              }
+              rm -f "${check}"
+              echo "Packed ${name}.p ($(stat -c%s "${out}") bytes)"
+            }
+
+            make_melt_diff "ksu" "${DIST_DIR}/Image_ksu" "${sha_ksu}"
+            sha_susfs="-"
+            if [[ -f "${DIST_DIR}/Image_susfs" ]]; then
+              sha_susfs="$(sha1sum "${DIST_DIR}/Image_susfs" | awk '{print $1}')"
+              [[ "${sha_susfs}" != "${sha_stock}" ]] || { echo "::error::SUSFS image is identical to Stock image"; exit 1; }
+              make_melt_diff "ksu-susfs" "${DIST_DIR}/Image_susfs" "${sha_susfs}"
+            fi
+            printf 'ksu;KernelSU;%s;%s\n' "${sha_ksu}" "${sha_susfs}" > pzqqt-ak3/bs_patches/managers.txt
+
+            cp -f ak3/tools-extra/hpatchz ak3/tools-extra/keycheck pzqqt-ak3/tools/
+            chmod 755 pzqqt-ak3/tools/hpatchz pzqqt-ak3/tools/keycheck
+            rm -rf pzqqt-ak3/.git pzqqt-ak3/README.md pzqqt-ak3/*.placeholder
             (
               cd pzqqt-ak3
-              rm -f ./Image ./Image_ksu ./Image_susfs
-              cp -f "${DIST_DIR}/Image" ./Image
-              cp -f "${DIST_DIR}/Image_ksu" ./Image_ksu
-              [[ -f "${DIST_DIR}/Image_susfs" ]] && cp -f "${DIST_DIR}/Image_susfs" ./Image_susfs
-
-              LLVM_STRIP="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin/llvm-strip"
-              for dir in _modules_hyperos/_vendor_boot_modules _modules_hyperos/_vendor_dlkm_modules _modules_hyperos/_alt; do
-                [[ -d "$dir" ]] || continue
-                for existing in "$dir"/*.ko; do
-                  [[ -f "$existing" ]] || continue
-                  mod_name="$(basename "$existing")"
-                  built="$(find "${GITHUB_WORKSPACE}/pzqqt-kernel/out" -type f -name "$mod_name" | head -n 1)"
-                  if [[ -n "$built" ]]; then
-                    "$LLVM_STRIP" --strip-debug -o "$existing" "$built"
-                  fi
-                done
-              done
-
-              sed -i "s|^VMLINUX_SYMVERS_FILE = .*|VMLINUX_SYMVERS_FILE = '${DIST_DIR}/Image_vmlinux.symvers'|" ./make_package.py
-              python3 ./make_package.py "${BUILD_VER}"
+              zip -r9 "${zip_name}" . -x '.git/*'
             )
-            zip_name="Melt-marble-${BUILD_VER}-multi.zip"
+            unzip -tq "pzqqt-ak3/${zip_name}" >/dev/null
+            listing="$(unzip -Z1 "pzqqt-ak3/${zip_name}")"
+            for required in anykernel.sh META-INF/com/google/android/update-binary \
+              META-INF/com/google/android/updater-script tools/ak3-core.sh tools/busybox \
+              tools/magiskboot tools/hpatchz tools/keycheck Image \
+              bs_patches/sha1.env bs_patches/managers.txt bs_patches/ksu.p; do
+              grep -Fxq "${required}" <<< "${listing}" || { echo "::error::ZIP missing ${required}"; exit 1; }
+            done
+            if [[ "${sha_susfs}" != "-" ]]; then
+              grep -Fxq "bs_patches/ksu-susfs.p" <<< "${listing}" || { echo "::error::ZIP missing bs_patches/ksu-susfs.p"; exit 1; }
+            fi
           fi
 
           [[ -s "pzqqt-ak3/${zip_name}" ]] || { echo "::error::Missing ${zip_name}"; exit 1; }
@@ -401,7 +446,7 @@ jobs:
             echo
             echo "**Variant:** \`${VARIANT_LABEL}\`"
             echo "**Kernel ref:** \`${KERNEL_REF}\` (\`${SHORT_SHA}\`)"
-            echo "**AnyKernel3:** \`Pzqqt/AnyKernel3@${AK3_REF}\`"
+            echo "**AnyKernel3:** \`${AK3_REPO}@${AK3_REF}\`"
             echo "**Custom uname:** \`${CUSTOM_LOCALVERSION:-default}\`"
             echo "**SUSFS included:** $([[ -f "${DIST_DIR}/Image_susfs" ]] && echo yes || echo no)"
             echo "**Kernel uname:** \`$(cat release/kernel-release.txt 2>/dev/null)\`"
