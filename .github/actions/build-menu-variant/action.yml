@@ -1,0 +1,24 @@
+name: Build Menu Manager Variant
+description: Run a single image-menu manager variant build stage
+inputs:
+  manager:
+    description: Root manager key (kernelsu, kernelsu-next, sukisu-nova, bakasu)
+    required: true
+  susfs:
+    description: Enable SUSFS for this variant ("true" or "false")
+    required: true
+  builtin_susfs:
+    description: Whether manager already ships manager-side KSU_SUSFS ("true" or "false")
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Build variant
+      shell: bash
+      env:
+        SKIP_APT: "1"
+        BUILD_STAGE: menu-manager
+        STAGE_MANAGER: ${{ inputs.manager }}
+        STAGE_SUSFS: ${{ inputs.susfs }}
+        STAGE_MANAGER_BUILTIN_SUSFS: ${{ inputs.builtin_susfs }}
+      run: bash scripts/build.sh

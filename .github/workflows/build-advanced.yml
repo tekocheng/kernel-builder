@@ -472,80 +472,67 @@ jobs:
 
       - name: Build KernelSU
         if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu,') }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: menu-manager
-          STAGE_MANAGER: kernelsu
-          STAGE_SUSFS: "false"
-          STAGE_MANAGER_BUILTIN_SUSFS: "false"
-        run: bash scripts/build.sh
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: kernelsu
+          susfs: "false"
+          builtin_susfs: "false"
 
       - name: Build KernelSU + SUSFS
         if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu,') && inputs.susfs != 'none' }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: menu-manager
-          STAGE_MANAGER: kernelsu
-          STAGE_SUSFS: "true"
-          STAGE_MANAGER_BUILTIN_SUSFS: "false"
-        run: bash scripts/build.sh
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: kernelsu
+          susfs: "true"
+          builtin_susfs: "false"
+
       - name: Build KernelSU-Next
         if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu-next,') }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: menu-manager
-          STAGE_MANAGER: kernelsu-next
-          STAGE_SUSFS: "false"
-          STAGE_MANAGER_BUILTIN_SUSFS: "true"
-        run: bash scripts/build.sh
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: kernelsu-next
+          susfs: "false"
+          builtin_susfs: "true"
 
       - name: Build KernelSU-Next + SUSFS
         if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu-next,') && inputs.susfs != 'none' }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: menu-manager
-          STAGE_MANAGER: kernelsu-next
-          STAGE_SUSFS: "true"
-          STAGE_MANAGER_BUILTIN_SUSFS: "true"
-        run: bash scripts/build.sh
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: kernelsu-next
+          susfs: "true"
+          builtin_susfs: "true"
+
       - name: Build SukiSU Nova
         if: ${{ contains(format(',{0},', matrix.manager), ',sukisu-nova,') }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: menu-manager
-          STAGE_MANAGER: sukisu-nova
-          STAGE_SUSFS: "false"
-          STAGE_MANAGER_BUILTIN_SUSFS: "true"
-        run: bash scripts/build.sh
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: sukisu-nova
+          susfs: "false"
+          builtin_susfs: "true"
 
       - name: Build SukiSU Nova + SUSFS
         if: ${{ contains(format(',{0},', matrix.manager), ',sukisu-nova,') && inputs.susfs != 'none' }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: menu-manager
-          STAGE_MANAGER: sukisu-nova
-          STAGE_SUSFS: "true"
-          STAGE_MANAGER_BUILTIN_SUSFS: "true"
-        run: bash scripts/build.sh
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: sukisu-nova
+          susfs: "true"
+          builtin_susfs: "true"
+
       - name: Build BakaSU
         if: ${{ contains(format(',{0},', matrix.manager), ',bakasu,') }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: menu-manager
-          STAGE_MANAGER: bakasu
-          STAGE_SUSFS: "false"
-          STAGE_MANAGER_BUILTIN_SUSFS: "true"
-        run: bash scripts/build.sh
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: bakasu
+          susfs: "false"
+          builtin_susfs: "true"
 
       - name: Build BakaSU + SUSFS
         if: ${{ contains(format(',{0},', matrix.manager), ',bakasu,') && inputs.susfs != 'none' }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: menu-manager
-          STAGE_MANAGER: bakasu
-          STAGE_SUSFS: "true"
-          STAGE_MANAGER_BUILTIN_SUSFS: "true"
-        run: bash scripts/build.sh
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: bakasu
+          susfs: "true"
+          builtin_susfs: "true"
 
       - name: Package Menu ZIP & Metadata
         env:
