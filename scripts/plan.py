@@ -297,22 +297,28 @@ def resolve_patch(
             die(f"config/patch.json: the '{word}' {kind} channel still says {PLACEHOLDER}. Put a commit, tag or branch there, or pick another channel.")
         if kind == "nomount" and not channel.get("ref"):
             die(f"config/patch.json: the '{word}' nomount channel needs a ref")
+    resolved_ref = str(channel.get("ref", ""))
     result: dict[str, object] = {
         "enabled": enabled,
         "repo": spec["repo"],
-        "ref": require_single_line(str(channel.get("ref", "")), f"{kind} ref"),
+        "ref": "",
     }
     if kind == "susfs":
         source_branch = str((source or {}).get("susfs_branch", "")).strip()
         device_branch = device.get("SUSFS_BRANCH", "gki-android12-5.10")
-        if enabled and channel.get("ref") and not channel.get("branch") and source_branch and source_branch != device_branch:
+        target_branch = str(channel.get("branch") or source_branch or device_branch)
+        branch_refs = channel.get("refs") or {}
+        if enabled and target_branch in branch_refs:
+            resolved_ref = str(branch_refs[target_branch])
+            if resolved_ref == PLACEHOLDER:
+                die(f"config/patch.json: the '{word}' {kind} ref for '{target_branch}' still says {PLACEHOLDER}.")
+        elif enabled and channel.get("ref") and not channel.get("branch") and source_branch and source_branch != device_branch:
             die(
                 f"susfs={word} pins ref {channel['ref']} without a branch, which targets {device_branch} "
-                f"rather than source susfs_branch '{source_branch}'; use susfs=latest or set branch in config/patch.json"
+                f"rather than source susfs_branch '{source_branch}'; use susfs=latest or add '{source_branch}' under refs in config/patch.json"
             )
-        result["branch"] = require_single_line(
-            str(channel.get("branch") or source_branch or device_branch), "susfs branch"
-        )
+        result["branch"] = require_single_line(target_branch, "susfs branch")
+    result["ref"] = require_single_line(resolved_ref, f"{kind} ref")
     return result
 
 
