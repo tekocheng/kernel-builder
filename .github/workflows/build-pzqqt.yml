@@ -45,7 +45,7 @@ on:
         type: string
         default: ""
       susfs_compat_fixup:
-        description: "Auto-adapt SUSFS kernel patch when upstream backports conflict (fs/namespace.c, fs/stat.c, scripts/kallsyms.c)"
+        description: "Auto-adapt SUSFS kernel & KernelSU patches when upstream drifts (namespace/stat/kallsyms & ksud_integration KEY_VOLUMEUP)"
         type: boolean
         default: true
       susfs_continue_on_error:
@@ -312,7 +312,9 @@ jobs:
           if [[ "${INPUT_SUSFS_COMPAT}" == "true" ]]; then
             python3 scripts/apply_susfs_compat.py \
               --kernel-dir pzqqt-kernel \
-              --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch"
+              --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch" \
+              --ksu-dir "${HOME}/KernelSU" \
+              --ksu-patch "${HOME}/susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
           fi
           if [[ "${VARIANT}" == "bouquet" ]]; then
             ccache_flag=()

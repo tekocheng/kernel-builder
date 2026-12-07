@@ -185,5 +185,136 @@ class SusfsCompatTests(unittest.TestCase):
             self.assertEqual(applied.returncode, 0, applied.stderr)
 
 
+
+
+SAMPLE_KSU_PATCH = (
+    "diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c\n"
+    "--- a/kernel/runtime/ksud_integration.c\n"
+    "+++ b/kernel/runtime/ksud_integration.c\n"
+    "@@ -3,12 +3,15 @@ int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *v\n"
+    " {\n"
+    "     if (*type == EV_KEY && *code == KEY_VOLUMEDOWN) {\n"
+    "         int val = *value;\n"
+    "+\n"
+    "         if (val) {\n"
+    "+\t    // - We cannot call static_branch_disable() here as we are within the\n"
+    "+\t    //   spinlock section, which is not sleepable.\n"
+    "+            if (is_volumedown_enough(volumedown_pressed_count))\n"
+    "+                return 0;\n"
+    "             // key pressed, count it\n"
+    "             volumedown_pressed_count += 1;\n"
+    "-            if (is_volumedown_enough(volumedown_pressed_count)) {\n"
+    "-                ksu_stop_input_hook_runtime();\n"
+    "-            }\n"
+    "         }\n"
+    "     }\n"
+    " \n"
+    "@@ -24,7 +27,3 @@ bool ksu_is_safe_mode()\n"
+    "     return false;\n"
+    " }\n"
+    " \n"
+    "-void ksu_stop_input_hook_runtime(void)\n"
+    "-{\n"
+    "-    return;\n"
+    "-}\n"
+)
+
+
+class SusfsKsuCompatTests(unittest.TestCase):
+    def _write_ksu_tree(self, ksu_dir: Path, *, with_volup: bool) -> Path:
+        f = ksu_dir / "kernel" / "runtime" / "ksud_integration.c"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        volup = (
+            "    if (*type == EV_KEY && *code == KEY_VOLUMEUP) {\n"
+            "        int val = *value;\n"
+            "        if (val) {\n"
+            "            // key pressed, count it\n"
+            "            volumeup_pressed_count += 1;\n"
+            "            if (is_volumeup_enough(volumeup_pressed_count)) {\n"
+            "                ksu_stop_input_hook_runtime();\n"
+            "            }\n"
+            "        }\n"
+            "    }\n\n"
+            if with_volup
+            else ""
+        )
+        f.write_text(
+            "/* ksud_integration */\n"
+            "int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value)\n"
+            "{\n"
+            "    if (*type == EV_KEY && *code == KEY_VOLUMEDOWN) {\n"
+            "        int val = *value;\n"
+            "        if (val) {\n"
+            "            // key pressed, count it\n"
+            "            volumedown_pressed_count += 1;\n"
+            "            if (is_volumedown_enough(volumedown_pressed_count)) {\n"
+            "                ksu_stop_input_hook_runtime();\n"
+            "            }\n"
+            "        }\n"
+            "    }\n\n"
+            f"{volup}"
+            "    return 0;\n"
+            "}\n\n"
+            "bool ksu_is_safe_mode()\n"
+            "{\n"
+            "    return false;\n"
+            "}\n\n"
+            "void ksu_stop_input_hook_runtime(void)\n"
+            "{\n"
+            "    return;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        return f
+
+    def test_adapts_ksu_patch_for_key_volumeup_and_is_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ksu_dir = root / "KernelSU"
+            ksud_c = self._write_ksu_tree(ksu_dir, with_volup=True)
+            patch_file = root / "10_enable_susfs_for_ksu.patch"
+            patch_file.write_text(SAMPLE_KSU_PATCH, encoding="utf-8")
+
+            first = subprocess.run(
+                [sys.executable, str(COMPAT_SCRIPT), "--ksu-dir", str(ksu_dir), "--ksu-patch", str(patch_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertIn("ksud_integration.c", first.stdout)
+
+            # Second run must be a clean no-op
+            second = subprocess.run(
+                [sys.executable, str(COMPAT_SCRIPT), "--ksu-dir", str(ksu_dir), "--ksu-patch", str(patch_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertIn("needs no compatibility changes", second.stdout)
+
+            applied = subprocess.run(["git", "apply", str(patch_file)], cwd=str(ksu_dir), capture_output=True, text=True)
+            self.assertEqual(applied.returncode, 0, applied.stderr)
+            result = ksud_c.read_text(encoding="utf-8")
+            self.assertNotIn("ksu_stop_input_hook_runtime", result)
+            self.assertIn("if (is_volumeup_enough(volumeup_pressed_count))\n                return 0;", result)
+
+    def test_noop_when_ksu_tree_has_no_key_volumeup(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ksu_dir = root / "KernelSU"
+            self._write_ksu_tree(ksu_dir, with_volup=False)
+            patch_file = root / "10_enable_susfs_for_ksu.patch"
+            patch_file.write_text(SAMPLE_KSU_PATCH, encoding="utf-8")
+
+            proc = subprocess.run(
+                [sys.executable, str(COMPAT_SCRIPT), "--ksu-dir", str(ksu_dir), "--ksu-patch", str(patch_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("needs no compatibility changes", proc.stdout)
+            self.assertEqual(patch_file.read_text(encoding="utf-8"), SAMPLE_KSU_PATCH)
+
+
 if __name__ == "__main__":
     unittest.main()

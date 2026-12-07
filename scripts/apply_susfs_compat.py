@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Adapt simonpunk/susfs4ksu GKI 5.10 kernel patch for backported marble trees.
+"""Adapt official susfs4ksu patches when upstream kernel or KernelSU trees drift.
 
-Checks whether the SUSFS kernel patch already applies cleanly with `git apply --check`.
-When upstream Linux backports (such as Bouquet/Melt) shift context lines in:
-  - fs/namespace.c (MNT_UMOUNT flag added to clone_mnt mask)
-  - fs/stat.c (if (error) goto out_path; check after vfs_getattr in vfs_statx)
-  - scripts/kallsyms.c (sym_arr backport placed before usage())
+Supported kernel backport adaptations (50_add_susfs_in_gki-android12-5.10.patch):
+1. fs/namespace.c: MNT_UMOUNT backported into the mnt_flags clear mask.
+2. fs/stat.c: upstream error check (`if (error) goto out_path;`) between
+   vfs_getattr() and real_mount(path.mnt)->mnt_id.
+3. scripts/kallsyms.c: newer upstream context lines before `static void usage(void)`.
 
-this helper rewrites only the drifted hunk context in-place so `git apply`
-succeeds cleanly without altering any SUSFS logic.
+Supported KernelSU adaptations (10_enable_susfs_for_ksu.patch):
+4. kernel/runtime/ksud_integration.c: newer KernelSU added a KEY_VOLUMEUP
+   fastbootd block calling `ksu_stop_input_hook_runtime()`, which the SUSFS
+   patch deletes without updating KEY_VOLUMEUP. Mirror the KEY_VOLUMEDOWN
+   SUSFS guard so ksud_integration.c compiles cleanly and never calls
+   static_branch_disable() from inside the input spinlock.
+
+Each target patch is only rewritten when needed and is verified with
+`git apply --check` before returning success.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -22,10 +28,10 @@ from pathlib import Path
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 
 
-def git_apply_check(kernel_dir: Path, patch_path: Path) -> subprocess.CompletedProcess[str]:
+def git_apply_check(repo_dir: Path, patch_path: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", "apply", "--check", str(patch_path)],
-        cwd=str(kernel_dir),
+        cwd=str(repo_dir),
         capture_output=True,
         text=True,
     )
@@ -140,8 +146,6 @@ def adapt_kallsyms(section: str, kernel_file: Path) -> tuple[str, bool]:
         return section, False
     if usage_idx < 4:
         return section, False
-
-    # Grab up to 3 lines immediately before the blank line preceding static void usage(void)
     end_ctx = usage_idx
     while end_ctx > 0 and klines[end_ctx - 1] == "":
         end_ctx -= 1
@@ -169,15 +173,61 @@ def adapt_kallsyms(section: str, kernel_file: Path) -> tuple[str, bool]:
     return adapt_hunks(section, _xform)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Adapt SUSFS kernel patch for backported marble trees.")
-    parser.add_argument("--kernel-dir", required=True, help="Path to the checked-out kernel tree")
-    parser.add_argument("--patch", required=True, help="Path to 50_add_susfs_in_gki-android12-5.10.patch")
-    args = parser.parse_args()
+def adapt_ksu_ksud_integration(section: str, ksu_file: Path) -> tuple[str, bool]:
+    """Also remove ksu_stop_input_hook_runtime() from KEY_VOLUMEUP in ksud_integration.c."""
+    if not ksu_file.is_file():
+        return section, False
+    if "volumeup_pressed_count" in section or "KEY_VOLUMEUP" in section:
+        return section, False
+    if "-void ksu_stop_input_hook_runtime(void)" not in section:
+        return section, False
 
-    kernel_dir = Path(args.kernel_dir).resolve()
-    patch_path = Path(args.patch).resolve()
+    ktext = ksu_file.read_text(encoding="utf-8", errors="replace")
+    volup_block = (
+        "    if (*type == EV_KEY && *code == KEY_VOLUMEUP) {\n"
+        "        int val = *value;\n"
+        "        if (val) {\n"
+        "            // key pressed, count it\n"
+        "            volumeup_pressed_count += 1;\n"
+        "            if (is_volumeup_enough(volumeup_pressed_count)) {\n"
+        "                ksu_stop_input_hook_runtime();\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+    )
+    if volup_block not in ktext:
+        return section, False
 
+    def _xform(header: str, body: list[str]) -> tuple[list[str], bool]:
+        if "ksu_handle_input_handle_event" not in header and not any(
+            "KEY_VOLUMEDOWN" in ln for ln in body
+        ):
+            return body, False
+        if not any("-                ksu_stop_input_hook_runtime();" in ln for ln in body):
+            return body, False
+        # Verify the trailing context ends right after the KEY_VOLUMEDOWN block
+        if not body or body[-1] != " \n":
+            return body, False
+        volup_hunk = [
+            "     if (*type == EV_KEY && *code == KEY_VOLUMEUP) {\n",
+            "         int val = *value;\n",
+            "         if (val) {\n",
+            "+            if (is_volumeup_enough(volumeup_pressed_count))\n",
+            "+                return 0;\n",
+            "             // key pressed, count it\n",
+            "             volumeup_pressed_count += 1;\n",
+            "-            if (is_volumeup_enough(volumeup_pressed_count)) {\n",
+            "-                ksu_stop_input_hook_runtime();\n",
+            "-            }\n",
+            "         }\n",
+            "     }\n",
+        ]
+        return body + volup_hunk, True
+
+    return adapt_hunks(section, _xform)
+
+
+def process_kernel_patch(kernel_dir: Path, patch_path: Path) -> int:
     if not kernel_dir.is_dir():
         print(f"error: kernel dir not found: {kernel_dir}", file=sys.stderr)
         return 1
@@ -187,18 +237,16 @@ def main() -> int:
 
     initial = git_apply_check(kernel_dir, patch_path)
     if initial.returncode == 0:
-        print("SUSFS compat fixup: patch already applies cleanly, no changes needed.")
+        print("SUSFS compat fixup: kernel patch already applies cleanly, no changes needed.")
         return 0
 
     patch_text = patch_path.read_text(encoding="utf-8", errors="replace")
     sections = split_file_sections(patch_text)
-
     adapters = {
         "fs/namespace.c": adapt_namespace,
         "fs/stat.c": adapt_stat,
         "scripts/kallsyms.c": adapt_kallsyms,
     }
-
     adapted_files: list[str] = []
     rebuilt: list[str] = []
     for rel_path, sec in sections:
@@ -209,7 +257,7 @@ def main() -> int:
         rebuilt.append(sec)
 
     if not adapted_files:
-        print("SUSFS compat fixup: no known backport patterns matched.", file=sys.stderr)
+        print("SUSFS compat fixup: no known kernel backport patterns matched.", file=sys.stderr)
         print(initial.stderr, file=sys.stderr)
         return 1
 
@@ -221,6 +269,68 @@ def main() -> int:
         return 1
 
     print(f"SUSFS compat fixup: adapted {', '.join(adapted_files)} — git apply --check passed cleanly.")
+    return 0
+
+
+def process_ksu_patch(ksu_dir: Path, ksu_patch_path: Path) -> int:
+    if not ksu_dir.is_dir():
+        print(f"error: KernelSU dir not found: {ksu_dir}", file=sys.stderr)
+        return 1
+    if not ksu_patch_path.is_file():
+        print(f"error: KernelSU patch file not found: {ksu_patch_path}", file=sys.stderr)
+        return 1
+
+    patch_text = ksu_patch_path.read_text(encoding="utf-8", errors="replace")
+    sections = split_file_sections(patch_text)
+    adapted_files: list[str] = []
+    rebuilt: list[str] = []
+    for rel_path, sec in sections:
+        if rel_path == "kernel/runtime/ksud_integration.c":
+            sec, changed = adapt_ksu_ksud_integration(sec, ksu_dir / rel_path)
+            if changed:
+                adapted_files.append(rel_path)
+        rebuilt.append(sec)
+
+    if not adapted_files:
+        print("SUSFS compat fixup: KernelSU patch needs no compatibility changes.")
+        return 0
+
+    ksu_patch_path.write_text("".join(rebuilt), encoding="utf-8")
+    recheck = git_apply_check(ksu_dir, ksu_patch_path)
+    if recheck.returncode != 0:
+        print(f"SUSFS compat fixup adapted {adapted_files}, but git apply --check on KernelSU failed:", file=sys.stderr)
+        print(recheck.stderr, file=sys.stderr)
+        return 1
+
+    print(f"SUSFS compat fixup: adapted KernelSU {', '.join(adapted_files)} — git apply --check passed cleanly.")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Adapt SUSFS kernel and KernelSU patches for drifted upstream trees.")
+    parser.add_argument("--kernel-dir", help="Path to the checked-out kernel tree")
+    parser.add_argument("--patch", help="Path to 50_add_susfs_in_gki-android12-5.10.patch")
+    parser.add_argument("--ksu-dir", help="Path to the checked-out KernelSU tree")
+    parser.add_argument("--ksu-patch", help="Path to 10_enable_susfs_for_ksu.patch")
+    args = parser.parse_args()
+
+    has_kernel = bool(args.kernel_dir or args.patch)
+    has_ksu = bool(args.ksu_dir or args.ksu_patch)
+    if not has_kernel and not has_ksu:
+        parser.error("Provide --kernel-dir/--patch and/or --ksu-dir/--ksu-patch")
+    if has_kernel and not (args.kernel_dir and args.patch):
+        parser.error("--kernel-dir and --patch must be given together")
+    if has_ksu and not (args.ksu_dir and args.ksu_patch):
+        parser.error("--ksu-dir and --ksu-patch must be given together")
+
+    if has_kernel:
+        rc = process_kernel_patch(Path(args.kernel_dir).resolve(), Path(args.patch).resolve())
+        if rc != 0:
+            return rc
+    if has_ksu:
+        rc = process_ksu_patch(Path(args.ksu_dir).resolve(), Path(args.ksu_patch).resolve())
+        if rc != 0:
+            return rc
     return 0
 
 
