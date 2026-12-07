@@ -76,6 +76,7 @@ So if SUSFS conflicts on KernelSU-Next, you'll see green checks on `Build Kernel
 - **Keep under GitHub's 10 GB cache limit:** `ccache` is capped (`CCACHE_MAXSIZE=2G`), and `cleanup.yml` runs on a daily schedule to prune stale `ccache` entries while keeping the latest one per source and protecting the large `toolchain-v1-*` cache from eviction.
 - **Parallel manifest clones:** When building a `manifest` source, sub-projects are cloned in parallel (`MANIFEST_FETCH_JOBS=4`) to cut down `Prepare & Fetch` time.
 - **Prefer `lto=thin` for `image-menu`:** Since `image-menu` compiles multiple variants sequentially in one job (300-minute cap), `lto=thin` is much safer on runner RAM and time limits than `lto=full`.
+- **Verified `HDiffPatch` (`v4.12.2`):** Menu builds download the official Linux x64 release and verify it against the pinned SHA-256 (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`).
 - **Dependabot:** `.github/dependabot.yml` tracks `github-actions` weekly so `actions/checkout` / `actions/cache` stay updated, while kernel, manager, and toolchain pins remain manually controlled in `config/*.json`.
 
 ## Telegram notifications
