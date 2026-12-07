@@ -1,6 +1,8 @@
-name: Cleanup runs
+name: Cleanup runs & stale caches
 
 on:
+  schedule:
+    - cron: "0 4 * * *"
   workflow_dispatch:
     inputs:
       keep_latest:
@@ -11,6 +13,10 @@ on:
         description: "List runs that would be deleted without deleting them"
         type: boolean
         default: false
+      prune_ccache:
+        description: "Also prune superseded ccache entries (keeps latest per source and protects toolchain cache)"
+        type: boolean
+        default: true
 
 permissions:
   actions: write
@@ -22,6 +28,7 @@ concurrency:
 
 jobs:
   cleanup:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,3 +58,51 @@ jobs:
                 || echo "::warning::could not delete run ${id}"
             fi
           done
+
+  prune-ccache:
+    name: Keep latest ccache & protect toolchain cache
+    if: github.event_name == 'schedule' || inputs.prune_ccache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Remove older ccache entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          repo = os.environ["REPO"]
+          dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
+          data = json.loads(subprocess.check_output(
+              ["gh", "api", f"/repos/{repo}/actions/caches?per_page=100"], text=True
+          ))
+          caches = data.get("actions_caches", [])
+
+          # Leave toolchain-v1-* untouched; only prune older ccache entries per device & source
+          grouped = {}
+          for item in caches:
+              key = item.get("key", "")
+              m = re.match(r"^(ccache-v\d+-[^-]+-[^-]+-[^-]+)-", key)
+              if not m:
+                  continue
+              grouped.setdefault(m.group(1), []).append(item)
+
+          for prefix, items in grouped.items():
+              items.sort(key=lambda x: x.get("last_accessed_at", ""), reverse=True)
+              for stale in items[1:]:
+                  cid = stale["id"]
+                  if dry_run:
+                      print(f"[dry-run] stale cache {stale['key']} ({cid})")
+                  else:
+                      print(f"Removing stale cache {stale['key']} ({cid})")
+                      subprocess.run(
+                          ["gh", "api", "-X", "DELETE", f"/repos/{repo}/actions/caches/{cid}"],
+                          check=False,
+                      )
+          PY
