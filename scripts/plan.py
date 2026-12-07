@@ -63,9 +63,14 @@ def safe_relative_path(value: str, label: str, *, allow_dot: bool = False) -> st
 def load_device(name: str) -> dict[str, str]:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
         die(f"Invalid device key '{name}'")
-    path = ROOT / "config" / "devices" / f"{name}.env"
+    device_dir = ROOT / "config" / "devices"
+    conf_path = device_dir / f"{name}.conf"
+    env_path = device_dir / f"{name}.env"
+    if conf_path.is_file() and env_path.is_file():
+        die(f"Ambiguous device '{name}': found both {conf_path.name} and {env_path.name}")
+    path = conf_path if conf_path.is_file() else env_path
     if not path.is_file():
-        known = ", ".join(sorted(p.stem for p in (ROOT / "config" / "devices").glob("*.env")))
+        known = ", ".join(sorted({p.stem for ext in ("*.conf", "*.env") for p in device_dir.glob(ext)}))
         die(f"Unknown device '{name}'. Known devices: {known}")
     env: dict[str, str] = {}
     for line_number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):

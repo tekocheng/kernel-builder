@@ -90,8 +90,12 @@ def validate() -> list[str]:
     toolchains = read_json(ROOT / "config" / "toolchains.json")
     patch = read_json(ROOT / "config" / "patch.json")
     device_dir = ROOT / "config" / "devices"
-    devices = {path.stem: read_env(path) for path in sorted(device_dir.glob("*.env"))}
-    require(bool(devices), "No device .env files found")
+    devices: dict[str, dict[str, str]] = {}
+    for pattern in ("*.conf", "*.env"):
+        for path in sorted(device_dir.glob(pattern)):
+            require(path.stem not in devices, f"Duplicate device config for '{path.stem}' (.conf and .env both exist)")
+            devices[path.stem] = read_env(path)
+    require(bool(devices), "No device .conf or .env files found")
 
     for key, source in sources.items():
         require(bool(re.fullmatch(r"[a-z0-9][a-z0-9-]*", key)), f"Invalid source key: {key}")
