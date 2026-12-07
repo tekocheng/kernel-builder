@@ -136,6 +136,36 @@
     ],
     "notes": "Kernel branch 5.10.276 of dhanush281/android_kernel_xiaomi_sm8450, with the modules and devicetrees from their 16.2 branches."
   },
+  "evolutionx": {
+    "display": "Evolution X",
+    "rom": "Evolution X (WIP 6.6)",
+    "fetch": "git",
+    "repo": "Evolution-X-Devices/kernel_xiaomi_sm8450",
+    "ref": "cnb-6.6",
+    "defconfig_mode": "gki_fragments",
+    "config_fragments": [
+      "vendor/waipio_perf.config",
+      "vendor/xiaomi_GKI.config",
+      "vendor/marble_GKI.config"
+    ],
+    "susfs_branch": "gki-android15-6.6",
+    "toolchain": "android-r596125",
+    "modules_src": "../sm8450-modules/qcom/opensource",
+    "modules_list": "config/techpack-sm8450.txt",
+    "extra": [
+      {
+        "repo": "Evolution-X-Devices/kernel_xiaomi_sm8450-modules",
+        "ref": "cnb-6.6",
+        "dest": "../sm8450-modules"
+      },
+      {
+        "repo": "Evolution-X-Devices/kernel_xiaomi_sm8450-devicetrees",
+        "ref": "cnb-6.6",
+        "dest": "../sm8450-devicetrees"
+      }
+    ],
+    "notes": "Experimental Linux 6.6 (cnb-6.6) kernel under active development. Uses susfs_branch=gki-android15-6.6 (choose susfs=latest or none; susfs=stable pins a 5.10 commit)."
+  },
   "melt": {
     "display": "Melt",
     "rom": "HyperOS",

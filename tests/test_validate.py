@@ -84,6 +84,13 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.change_simple("      build_scope: image-only\n", "      build_scope: full\n")
         self.assert_rejected("build_scope: image-only")
 
+    def test_invalid_source_susfs_branch_is_rejected(self):
+        path = self.root / "config" / "sources.json"
+        sources = json.loads(path.read_text(encoding="utf-8"))
+        sources["evolutionx"]["susfs_branch"] = "bad branch"
+        path.write_text(json.dumps(sources), encoding="utf-8")
+        self.assert_rejected("susfs_branch")
+
     def test_the_manager_ref_must_be_forwarded(self):
         self.change_simple("      manager_ref: ${{ inputs.manager_ref }}\n", "      manager_ref: \"\"\n")
         self.assert_rejected("never forwarded")

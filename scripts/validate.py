@@ -102,6 +102,11 @@ def validate() -> list[str]:
         require(source.get("toolchain", "") in toolchains, f"Source '{key}' refers to unknown toolchain '{source.get('toolchain')}'")
         require(isinstance(source.get("builtin_nomount", False), bool), f"Source '{key}' builtin_nomount must be true or false")
         require(isinstance(source.get("uname_suffix", True), bool), f"Source '{key}' uname_suffix must be true or false")
+        if "susfs_branch" in source:
+            require(
+                isinstance(source["susfs_branch"], str) and bool(re.fullmatch(r"\S+", source["susfs_branch"])),
+                f"Source '{key}' susfs_branch must be a non-empty single word",
+            )
         if source["fetch"] == "git":
             require(bool(source.get("repo")) and bool(source.get("ref")), f"Git source '{key}' needs repo and ref")
         else:

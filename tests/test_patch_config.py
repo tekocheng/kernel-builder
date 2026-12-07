@@ -67,6 +67,16 @@ class ResolvePatchTests(unittest.TestCase):
         self.assertEqual((result["enabled"], result["ref"], result["branch"]), (True, "", "gki-android12-5.10"))
         self.assertEqual(result["repo"], "https://example.invalid/susfs.git")
 
+    def test_source_susfs_branch_overrides_device_branch_for_latest(self) -> None:
+        with patch.object(plan, "PATCHES", CONFIG):
+            result = plan.resolve_patch("susfs", "latest", DEVICE, {"susfs_branch": "gki-android15-6.6"})
+        self.assertEqual((result["enabled"], result["ref"], result["branch"]), (True, "", "gki-android15-6.6"))
+
+        stderr = io.StringIO()
+        with patch.object(plan, "PATCHES", CONFIG), contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()), self_exit():
+            plan.resolve_patch("susfs", "stable", DEVICE, {"susfs_branch": "gki-android15-6.6"})
+        self.assertIn("gki-android15-6.6", stderr.getvalue())
+
     def test_a_channel_can_pin_a_ref_and_a_branch(self) -> None:
         self.assertEqual(resolve("susfs", "stable")["ref"], "abc123")
         other = resolve("susfs", "other-branch")

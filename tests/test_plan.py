@@ -46,6 +46,16 @@ class PlanResolutionTests(unittest.TestCase):
         self.assertNotIn("vendor/xiaomi_GKI.config", shinkai)
         self.assertEqual(shinkai[-1], "vendor/extra.config")
 
+    def test_evolutionx_uses_66_fragments_and_susfs_branch(self) -> None:
+        device = plan.load_device("marble")
+        evox = plan.SOURCES["evolutionx"]
+        self.assertEqual(
+            plan.fragments_for(evox, device).split(),
+            ["vendor/waipio_perf.config", "vendor/xiaomi_GKI.config", "vendor/marble_GKI.config"],
+        )
+        susfs = plan.resolve_patch("susfs", "latest", device, evox)
+        self.assertEqual((susfs["enabled"], susfs["branch"]), (True, "gki-android15-6.6"))
+
     def test_builtin_nomount_is_opt_in_per_source(self) -> None:
         self.assertFalse(plan.builtin_nomount({}))
         self.assertFalse(plan.builtin_nomount(plan.SOURCES["infinityx"]))

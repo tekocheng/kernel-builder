@@ -19,6 +19,7 @@ on:
           - infinityx
           - shinkai
           - lunaris
+          - evolutionx
           - melt
           - bouquet
       source_ref:

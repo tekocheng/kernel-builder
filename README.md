@@ -56,6 +56,7 @@ So if SUSFS conflicts on KernelSU-Next, you'll see green checks on `Build Kernel
 | `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | `git` | Official LineageOS | `llvm-23.1.7` |
 | `shinkai` | `nekoshirro/platform_kernel_xiaomi_marble` (`17`) | `git` | AOSP / Shinkai Project | `llvm-23.1.7` |
 | `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `llvm-23.1.7` |
+| `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (WIP 6.6) | `android-r596125` |
 | `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase`) | `git` | HyperOS | `llvm-23.1.7` |
 | `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | `git` | AOSP / LOS-based | `llvm-slim-23.1.7` |
 
@@ -68,7 +69,7 @@ So if SUSFS conflicts on KernelSU-Next, you'll see green checks on `Build Kernel
   - `kernelsu-next` (`pershoot/KernelSU-Next`, `dev-susfs`)
   - `sukisu-nova` (`SukiSU-Nova/SukiSU-Nova`, `main` / `builtin` when SUSFS is enabled)
   - `bakasu` (`Baka-SU/BakaSU`, `main`)
-- **SUSFS (`config/patch.json`)**: `none`, `latest` (tip of the device's `gki-android12-5.10` branch), or `stable` (pinned commit).
+- **SUSFS (`config/patch.json`)**: `none`, `latest` (tip of the source's `susfs_branch` if set, such as `gki-android15-6.6` for `evolutionx`, or the device's `gki-android12-5.10` branch), or `stable` (pinned 5.10 commit).
 - **NoMount (`config/patch.json`)**: `none`, `dev`, or `stable` (`v2.3.1`). For `shinkai`, NoMount is already baked into the tree (`builtin_nomount: true`).
 
 ## Speed & cache optimizations

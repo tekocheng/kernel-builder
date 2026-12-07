@@ -269,7 +269,9 @@ OFF_WORDS = {"", "off", "none", "no", "false", "0"}
 DEFAULT_WORDS = {"true", "yes", "on", "1"}
 
 
-def resolve_patch(kind: str, choice: str, device: dict[str, str]) -> dict[str, object]:
+def resolve_patch(
+    kind: str, choice: str, device: dict[str, str], source: dict | None = None
+) -> dict[str, object]:
     """Turn the susfs or nomount menu choice into a repo, ref and on/off.
 
     choice is none, a channel name from config/patch.json, or the old true and false. A channel can carry ref (a
@@ -296,7 +298,16 @@ def resolve_patch(kind: str, choice: str, device: dict[str, str]) -> dict[str, o
         "ref": require_single_line(str(channel.get("ref", "")), f"{kind} ref"),
     }
     if kind == "susfs":
-        result["branch"] = require_single_line(str(channel.get("branch") or device.get("SUSFS_BRANCH", "gki-android12-5.10")), "susfs branch")
+        source_branch = str((source or {}).get("susfs_branch", "")).strip()
+        device_branch = device.get("SUSFS_BRANCH", "gki-android12-5.10")
+        if enabled and channel.get("ref") and not channel.get("branch") and source_branch and source_branch != device_branch:
+            die(
+                f"susfs={word} pins ref {channel['ref']} without a branch, which targets {device_branch} "
+                f"rather than source susfs_branch '{source_branch}'; use susfs=latest or set branch in config/patch.json"
+            )
+        result["branch"] = require_single_line(
+            str(channel.get("branch") or source_branch or device_branch), "susfs branch"
+        )
     return result
 
 
@@ -309,7 +320,7 @@ def fragments_for(entry: dict, device: dict[str, str]) -> str:
 def write_plan(args: argparse.Namespace) -> None:
     device = load_device(args.device)
     entry = source_entry(args.kernel_source, args)
-    susfs_patch = resolve_patch("susfs", args.susfs, device)
+    susfs_patch = resolve_patch("susfs", args.susfs, device, entry)
     nomount_patch = resolve_patch("nomount", args.nomount, device)
     susfs = bool(susfs_patch["enabled"])
     nomount = bool(nomount_patch["enabled"])
