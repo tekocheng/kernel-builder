@@ -37,11 +37,15 @@ on:
         type: string
         default: "main"
       susfs:
-        description: "Also build a KernelSU + SUSFS image (simonpunk/susfs4ksu gki-android12-5.10)"
-        type: boolean
-        default: true
+        description: "SUSFS channel for the KernelSU + SUSFS image (config/patch.json; stable auto-pins official KernelSU)"
+        type: choice
+        default: latest
+        options:
+          - latest
+          - stable
+          - none
       susfs_ref:
-        description: "Optional SUSFS commit or branch (leave blank for latest gki-android12-5.10)"
+        description: "Optional SUSFS commit or branch override (blank uses the selected susfs channel from config/patch.json)"
         type: string
         default: ""
       susfs_compat_fixup:
@@ -76,16 +80,12 @@ jobs:
     env:
       CCACHE_DIR: /home/runner/.ccache
       DIST_DIR: /home/runner/dist
-      LLVM_URL: "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz"
-      LLVM_SHA256: "2b55a30e714fb04e5e54d4952c14942eec8f1af5885bcd119ef32276d2200d72"
-      HDIFF_URL: "https://github.com/sisong/HDiffPatch/releases/download/v4.12.2/hdiffpatch_v4.12.2_bin_linux64.zip"
-      HDIFF_SHA256: "432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a"
 
     steps:
       - name: Checkout builder
         uses: actions/checkout@v7
 
-      - name: Resolve variant defaults and custom uname
+      - name: Resolve variant defaults, SUSFS channel, and shared configs
         id: resolve
         env:
           INPUT_VARIANT: ${{ inputs.variant }}
@@ -93,6 +93,9 @@ jobs:
           INPUT_AK3_REF: ${{ inputs.ak3_ref }}
           INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
           INPUT_KSU_REPO: ${{ inputs.ksu_repo }}
+          INPUT_KSU_REF: ${{ inputs.ksu_ref }}
+          INPUT_SUSFS: ${{ inputs.susfs }}
+          INPUT_SUSFS_REF: ${{ inputs.susfs_ref }}
         run: |
           set -euo pipefail
           variant="${INPUT_VARIANT}"
@@ -161,6 +164,69 @@ jobs:
             echo "CUSTOM_LOCALVERSION=${custom_localversion}"
           } >> "${GITHUB_ENV}"
 
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          toolchains = json.loads(Path("config/toolchains.json").read_text(encoding="utf-8"))
+          runner = json.loads(Path("config/runner.json").read_text(encoding="utf-8"))
+          patches = json.loads(Path("config/patch.json").read_text(encoding="utf-8"))
+
+          tc = toolchains["llvm-slim-23.1.7"]
+          llvm_url = tc["url"]
+          llvm_sha256 = tc["sha256"]
+          llvm_cache_hash = llvm_sha256[:12]
+
+          hdiff = runner["hdiffpatch"]
+          hdiff_ver = hdiff["version"]
+          hdiff_url = f"https://github.com/sisong/HDiffPatch/releases/download/{hdiff_ver}/hdiffpatch_{hdiff_ver}_bin_linux64.zip"
+          hdiff_sha256 = hdiff["sha256"]
+
+          susfs_choice = os.environ.get("INPUT_SUSFS", "latest").strip().lower()
+          susfs_ref_override = os.environ.get("INPUT_SUSFS_REF", "").strip()
+          ksu_repo = os.environ.get("INPUT_KSU_REPO", "").strip()
+          ksu_ref = os.environ.get("INPUT_KSU_REF", "main").strip() or "main"
+
+          susfs_spec = patches["susfs"]
+          susfs_repo = susfs_spec["repo"]
+          susfs_branch = "gki-android12-5.10"
+          susfs_enabled = susfs_choice not in {"", "none", "off", "false", "0"}
+          susfs_ref = ""
+          susfs_ksu_ref = ""
+
+          if susfs_enabled:
+              channels = susfs_spec["channels"]
+              if susfs_choice not in channels:
+                  raise SystemExit(f"Unknown susfs choice '{susfs_choice}'; expected none or {', '.join(channels)}")
+              ch = channels[susfs_choice]
+              susfs_branch = ch.get("branch") or susfs_branch
+              susfs_ref = susfs_ref_override or ch.get("refs", {}).get(susfs_branch) or ch.get("ref", "")
+              pinned_ksu = ch.get("ksu_refs", {}).get(susfs_branch) or ch.get("ksu_ref", "")
+              if pinned_ksu and ksu_repo.lower() == "tiann/kernelsu" and ksu_ref == "main":
+                  susfs_ksu_ref = pinned_ksu
+
+          values = {
+              "llvm_url": llvm_url,
+              "llvm_sha256": llvm_sha256,
+              "llvm_cache_hash": llvm_cache_hash,
+              "hdiff_url": hdiff_url,
+              "hdiff_sha256": hdiff_sha256,
+              "susfs_enabled": "true" if susfs_enabled else "false",
+              "susfs_channel": susfs_choice,
+              "susfs_repo": susfs_repo,
+              "susfs_branch": susfs_branch,
+              "susfs_ref": susfs_ref,
+              "susfs_ksu_ref": susfs_ksu_ref,
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              for k, v in values.items():
+                  fh.write(f"{k}={v}\n")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              for k, v in values.items():
+                  fh.write(f"{k.upper()}={v}\n")
+          PY
+
       - name: Configure runner resources
         uses: ./.github/actions/runner-setup
         with:
@@ -181,7 +247,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /home/runner/build_toolchain/llvm-23.1.7-x86_64.tar.xz
-          key: toolchain-v1-${{ runner.os }}-llvm-slim-23.1.7-2b55a30e714f
+          key: toolchain-v1-${{ runner.os }}-llvm-slim-23.1.7-${{ steps.resolve.outputs.llvm_cache_hash }}
 
       - name: Download Slim LLVM 23.1.7
         if: steps.slim-llvm-cache.outputs.cache-hit != 'true'
@@ -290,20 +356,28 @@ jobs:
           fi
 
       - name: Build kernel Image with KernelSU & SUSFS
-        if: ${{ inputs.susfs }}
+        if: ${{ steps.resolve.outputs.susfs_enabled == 'true' }}
         continue-on-error: ${{ inputs.susfs_continue_on_error }}
         env:
           INPUT_CCACHE: ${{ inputs.ccache }}
-          INPUT_SUSFS_REF: ${{ inputs.susfs_ref }}
           INPUT_SUSFS_COMPAT: ${{ inputs.susfs_compat_fixup }}
         run: |
           set -euo pipefail
+          if [[ -n "${SUSFS_KSU_REF:-}" ]]; then
+            echo "Pinning official KernelSU for SUSFS (${SUSFS_CHANNEL}) to ${SUSFS_KSU_REF}"
+            rm -rf "${HOME}/KernelSU"
+            if ! git clone --depth=1 --branch "${SUSFS_KSU_REF}" "https://github.com/${KSU_REPO}.git" "${HOME}/KernelSU"; then
+              git clone "https://github.com/${KSU_REPO}.git" "${HOME}/KernelSU"
+              git -C "${HOME}/KernelSU" checkout "${SUSFS_KSU_REF}"
+            fi
+            git -C "${HOME}/KernelSU" rev-parse HEAD > release/manager-susfs-commit.txt
+          fi
           rm -rf "${HOME}/susfs4ksu"
-          if [[ -n "${INPUT_SUSFS_REF}" ]]; then
-            git clone -b gki-android12-5.10 https://gitlab.com/simonpunk/susfs4ksu.git "${HOME}/susfs4ksu"
-            git -C "${HOME}/susfs4ksu" checkout "${INPUT_SUSFS_REF}"
+          if [[ -n "${SUSFS_REF:-}" ]]; then
+            git clone -b "${SUSFS_BRANCH}" "${SUSFS_REPO}" "${HOME}/susfs4ksu"
+            git -C "${HOME}/susfs4ksu" checkout "${SUSFS_REF}"
           else
-            git clone --depth=1 -b gki-android12-5.10 https://gitlab.com/simonpunk/susfs4ksu.git "${HOME}/susfs4ksu"
+            git clone --depth=1 -b "${SUSFS_BRANCH}" "${SUSFS_REPO}" "${HOME}/susfs4ksu"
           fi
           git -C "${HOME}/susfs4ksu" rev-parse HEAD > release/susfs-commit.txt
           if [[ -f "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" ]]; then
@@ -312,7 +386,7 @@ jobs:
           if [[ "${INPUT_SUSFS_COMPAT}" == "true" ]]; then
             python3 scripts/apply_susfs_compat.py \
               --kernel-dir pzqqt-kernel \
-              --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch"
+              --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_${SUSFS_BRANCH}.patch"
           fi
           if [[ "${VARIANT}" == "bouquet" ]]; then
             ccache_flag=()

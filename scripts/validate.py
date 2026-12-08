@@ -256,6 +256,15 @@ def validate() -> list[str]:
     for input_name in ("device", "toolchain", "lto", "build_scope", "susfs", "nomount"):
         actual = sorted(workflow_choice_options(custom_workflow, input_name))
         require(actual == expected_choices[input_name], f"build-custom.yml choice '{input_name}' mismatch. Expected {expected_choices[input_name]}, found {actual}")
+
+    pzqqt_workflow_path = ROOT / ".github" / "workflows" / "build-pzqqt.yml"
+    if pzqqt_workflow_path.is_file():
+        pzqqt_workflow = pzqqt_workflow_path.read_text(encoding="utf-8")
+        pzqqt_susfs = sorted(workflow_choice_options(pzqqt_workflow, "susfs"))
+        require(
+            pzqqt_susfs == expected_choices["susfs"],
+            f"build-pzqqt.yml choice 'susfs' mismatch. Expected {expected_choices['susfs']}, found {pzqqt_susfs}",
+        )
     custom_forward = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", custom_workflow)
     require(custom_forward is not None, "build-custom.yml must pass its inputs to build-advanced.yml with a 'with:' block")
     require(re.search(r"(?m)^    secrets: inherit\s*$", custom_workflow) is not None, "build-custom.yml must pass secrets to build-advanced.yml with 'secrets: inherit'")

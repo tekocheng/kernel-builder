@@ -157,6 +157,14 @@ class PatchConfigTests(unittest.TestCase):
         self.config["nomount"]["channels"]["stable"]["ksu_ref"] = "abc123"
         self.assert_rejected("unknown fields")
 
+    def test_pzqqt_workflow_susfs_choices_must_match_patch_json(self):
+        pzqqt = self.root / ".github" / "workflows" / "build-pzqqt.yml"
+        text = pzqqt.read_text(encoding="utf-8")
+        self.assertNotIn("LLVM_URL:", text)
+        self.assertNotIn("HDIFF_URL:", text)
+        pzqqt.write_text(text.replace("          - stable\n", ""), encoding="utf-8")
+        self.assert_rejected("build-pzqqt.yml choice 'susfs' mismatch")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -52,8 +52,20 @@ class PzqqtWorkflowTests(unittest.TestCase):
         self.assertIn("permissions:\n  contents: read", text)
         self.assertIn("  release:\n", text)
         self.assertIn("    permissions:\n      contents: write", text)
-        self.assertIn("2b55a30e714fb04e5e54d4952c14942eec8f1af5885bcd119ef32276d2200d72", text)
-        self.assertIn("432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a", text)
+        self.assertIn("config/toolchains.json", text)
+        self.assertIn("config/runner.json", text)
+        self.assertIn("config/patch.json", text)
+        self.assertIn("SUSFS_KSU_REF", text)
+        toolchains = json.loads((ROOT / "config" / "toolchains.json").read_text(encoding="utf-8"))
+        runner = json.loads((ROOT / "config" / "runner.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            toolchains["llvm-slim-23.1.7"]["sha256"],
+            "2b55a30e714fb04e5e54d4952c14942eec8f1af5885bcd119ef32276d2200d72",
+        )
+        self.assertEqual(
+            runner["hdiffpatch"]["sha256"],
+            "432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a",
+        )
         self.assertIn("sha256sum -c -", text)
         self.assertIn("susfs_compat_fixup:", text)
         self.assertIn("scripts/apply_susfs_compat.py", text)
