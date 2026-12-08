@@ -6,6 +6,12 @@
     "default": true,
     "notes": "Official Google AOSP clang-r596125 from android.googlesource.com (branch main-kernel), fetched with a sparse git checkout of that one directory."
   },
+  "android-r614150": {
+    "git": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",
+    "branch": "main-kernel",
+    "dir": "clang-r614150",
+    "notes": "Official Google AOSP clang-r614150 (Clang 23.0.1) from android.googlesource.com (branch main-kernel), fetched with a sparse git checkout of that one directory."
+  },
   "llvm-23.1.7": {
     "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-X64.tar.xz",
     "sha256": "18d3b71c62d87d2593e10fb8043b2c7484f3467fd2628c0055ff4629bfe48d78",

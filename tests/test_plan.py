@@ -140,12 +140,16 @@ class PlanResolutionTests(unittest.TestCase):
             self.assertIn("ENABLE_SUSFS=true", text)
 
     def test_android_toolchain_is_the_official_google_git_checkout(self) -> None:
-        name, entry = plan.resolve_toolchain("android-r596125", {})
-        self.assertEqual(name, "android-r596125")
-        self.assertEqual(entry["git"], "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86")
-        self.assertEqual(entry["branch"], "main-kernel")
-        self.assertEqual(entry["dir"], "clang-r596125")
-        self.assertNotIn("url", entry)
+        for key, expected_dir in (
+            ("android-r596125", "clang-r596125"),
+            ("android-r614150", "clang-r614150"),
+        ):
+            name, entry = plan.resolve_toolchain(key, {})
+            self.assertEqual(name, key)
+            self.assertEqual(entry["git"], "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86")
+            self.assertEqual(entry["branch"], "main-kernel")
+            self.assertEqual(entry["dir"], expected_dir)
+            self.assertNotIn("url", entry)
 
     def test_path_traversal_is_rejected(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

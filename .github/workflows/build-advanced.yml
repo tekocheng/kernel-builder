@@ -71,6 +71,7 @@ on:
         options:
           - auto
           - android-r596125
+          - android-r614150
           - llvm-23.1.7
           - llvm-slim-23.1.7
           - alchemist-llvm-23
