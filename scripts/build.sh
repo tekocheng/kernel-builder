@@ -664,6 +664,75 @@ configure_uname_suffix() {
   log "uname suffix: ${scm:-none}"
 }
 
+# Under Clang Full LTO (-flto without -fsplit-lto-unit) with KCFI enabled
+# (CONFIG_CFI_CLANG=y, e.g. Evolution-X Linux 6.6), cpu_replace_ttbr1() is
+# static inline in arch/arm64/include/asm/mmu_context.h, so multiple built-in
+# translation units (mmu.c, cpufeature.c, suspend.c) each emit
+# `.weak __kcfi_typeid_idmap_cpu_replace_ttbr1` via module inline asm. When
+# Full LTO merges those bitcode modules into ld-temp.o, `.lto_discard` on the
+# non-prevailing copies can leave __kcfi_typeid_idmap_cpu_replace_ttbr1
+# unresolved for arch/arm64/mm/proc.S (.idmap.text). Moving cpu_replace_ttbr1()
+# out-of-line into arch/arm64/mm/mmu.c (matching mainline Linux) guarantees a
+# single emitting TU with zero KCFI downgrade and auto-skips if already fixed.
+apply_kcfi_full_lto_fixup() {
+  local out="$1"
+  [[ "${LTO}" == "full" ]] || return 0
+  [[ -f "${out}/.config" ]] || return 0
+  grep -Eq '^CONFIG_CFI(_CLANG)?=y$' "${out}/.config" || return 0
+
+  local proc_s="${KERNEL_DIR}/arch/arm64/mm/proc.S"
+  local mmu_h="${KERNEL_DIR}/arch/arm64/include/asm/mmu_context.h"
+  local mmu_c="${KERNEL_DIR}/arch/arm64/mm/mmu.c"
+  [[ -f "${proc_s}" && -f "${mmu_h}" && -f "${mmu_c}" ]] || return 0
+  grep -q 'SYM_TYPED_FUNC_START(idmap_cpu_replace_ttbr1)' "${proc_s}" || return 0
+  grep -q '^static inline void cpu_replace_ttbr1(' "${mmu_h}" || return 0
+
+  python3 - "${mmu_h}" "${mmu_c}" <<'PYEOF'
+import re
+import sys
+from pathlib import Path
+
+mmu_h = Path(sys.argv[1])
+mmu_c = Path(sys.argv[2])
+
+h_text = mmu_h.read_text(encoding="utf-8")
+c_text = mmu_c.read_text(encoding="utf-8")
+
+pattern = re.compile(
+    r"^static inline void cpu_replace_ttbr1\(([^)]*)\)\n\{.*?\n\}",
+    re.MULTILINE | re.DOTALL,
+)
+match = pattern.search(h_text)
+if not match:
+    sys.exit(0)
+
+params = match.group(1)
+inline_def = match.group(0)
+out_of_line_def = inline_def.replace(
+    "static inline void cpu_replace_ttbr1(",
+    "void cpu_replace_ttbr1(",
+    1,
+)
+
+# Replace inline definition in header with a prototype.
+new_h = h_text[: match.start()] + f"void cpu_replace_ttbr1({params});" + h_text[match.end() :]
+mmu_h.write_text(new_h, encoding="utf-8")
+
+# Append the single out-of-line definition to arch/arm64/mm/mmu.c if not already present.
+if not re.search(r"^void cpu_replace_ttbr1\(", c_text, re.MULTILINE):
+    sep = "" if c_text.endswith("\n") else "\n"
+    mmu_c.write_text(
+        c_text
+        + sep
+        + "\n/* Out-of-line for Clang Full LTO + KCFI single-TU __kcfi_typeid_idmap_cpu_replace_ttbr1 emission. */\n"
+        + out_of_line_def
+        + "\n",
+        encoding="utf-8",
+    )
+PYEOF
+  log "KCFI Full LTO fixup: moved cpu_replace_ttbr1() out-of-line into arch/arm64/mm/mmu.c"
+}
+
 make_kernel() {
   unset LOCALVERSION
   export ARCH
@@ -799,6 +868,7 @@ make_kernel() {
       grep -q "^${ds_opt}=y$" "${out}/.config" || die "Droidspaces required option ${ds_opt}=y did not stay enabled"
     done
   fi
+  apply_kcfi_full_lto_fixup "${out}"
 
   if [[ "${LTO}" == "thin" ]]; then
     local default_lto_jobs mem_gib=0
