@@ -43,7 +43,6 @@ PRESETS: dict[str, tuple[tuple[str, str], ...]] = {
 DIRECTIVE_RE = re.compile(
     r'^CONFIG_([A-Z][A-Z0-9_]{0,127})=(y|n|m|[0-9]+|0x[0-9a-fA-F]+|"[^"\\$`\r\n]*")$'
 )
-TOKEN_SCAN_RE = re.compile(r'(?:[^\s,"]+|"[^"]*")+(?:=(?:[^\s,"]+|"[^"]*"))?')
 MAX_DIRECTIVES = 64
 
 

@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -8,13 +9,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "notify_telegram.sh"
+BASH_BIN = shutil.which("bash") or "/usr/bin/env bash"
 
-STUB = """#!/usr/bin/env bash
-printf '%s\n' "$@" >> "$STUB_DIR/args.txt"
+STUB = f"""#!{BASH_BIN}
+printf '%s\\n' "$@" >> "$STUB_DIR/args.txt"
 cat > "$STUB_DIR/stdin_now.txt"
 cat "$STUB_DIR/stdin_now.txt" >> "$STUB_DIR/stdin.txt"
-if [ -n "${STUB_FAIL_ON:-}" ] && grep -q "$STUB_FAIL_ON" "$STUB_DIR/stdin_now.txt"; then exit 22; fi
-exit "${STUB_EXIT:-0}"
+if [ -n "${{STUB_FAIL_ON:-}}" ] && grep -q "$STUB_FAIL_ON" "$STUB_DIR/stdin_now.txt"; then exit 22; fi
+exit "${{STUB_EXIT:-0}}"
 """
 
 
@@ -409,6 +411,36 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             args = (tmp / "args.txt").read_text()
             self.assertIn("KernelSU (+SUSFS pin): g019a3c01", args)
+
+    def test_extra_kconfig_is_reported_on_success(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            result = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                EXTRA_KCONFIG="bbr,\n  CONFIG_ZRAM_DEF_COMP_LZ4=y  ",
+                MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(result.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("Extra Kconfig: bbr, CONFIG_ZRAM_DEF_COMP_LZ4=y", args)
+
+            tmp_empty = Path(d) / "empty"
+            tmp_empty.mkdir()
+            result_empty = self.run_script(
+                tmp_empty,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                EXTRA_KCONFIG="   ",
+                MANAGERS_JSON=self.managers_file(tmp_empty),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(result_empty.returncode, 0)
+            self.assertNotIn("Extra Kconfig:", (tmp_empty / "args.txt").read_text())
 
 
 if __name__ == "__main__":

@@ -144,6 +144,10 @@ PY
   if [[ -n "${droidspaces_tag}" ]]; then
     text+=$'\n'"Droidspaces: ${droidspaces_tag}"
   fi
+  extra_kconfig_line="$(printf '%s' "${EXTRA_KCONFIG:-}" | tr '\r\n' '  ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
+  if [[ -n "${extra_kconfig_line}" ]]; then
+    text+=$'\n'"Extra Kconfig: ${extra_kconfig_line}"
+  fi
 
   # An image-menu ZIP asks for the manager when it is flashed, so say how it works.
   if [[ "${BUILD_SCOPE:-}" == "image-menu" ]]; then
