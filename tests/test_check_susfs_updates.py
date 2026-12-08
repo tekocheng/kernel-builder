@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/check_susfs_updates.py and .github/workflows/check-updates.yml."""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_susfs_updates as checker  # noqa: E402
+
+
+class CheckSusfsUpdatesTests(unittest.TestCase):
+    def _write_patch_config(self, tmp: Path) -> Path:
+        cfg = {
+            "susfs": {
+                "repo": "https://gitlab.com/simonpunk/susfs4ksu",
+                "channels": {
+                    "stable": {
+                        "ref": "45a057536ddba12fd59fb583a8f5375f83be703e",
+                        "refs": {
+                            "gki-android12-5.10": "45a057536ddba12fd59fb583a8f5375f83be703e",
+                            "gki-android15-6.6": "b74a5a2b4c8a4b0fe2835fbb53869d1f55fa8a85",
+                        },
+                        "ksu_ref": "019a3c0103a8f8d56675546016c4073d0fd18352",
+                        "ksu_refs": {
+                            "gki-android12-5.10": "019a3c0103a8f8d56675546016c4073d0fd18352",
+                            "gki-android15-6.6": "019a3c0103a8f8d56675546016c4073d0fd18352",
+                        },
+                    }
+                },
+            }
+        }
+        path = tmp / "patch.json"
+        path.write_text(json.dumps(cfg), encoding="utf-8")
+        return path
+
+    def test_detects_up_to_date_and_new_release_with_synced_ksu(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            cfg = self._write_patch_config(Path(tmp_str))
+            new_susfs = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            new_ksu = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+            def fake_fetch(_repo: str, branch: str) -> list[dict]:
+                if branch == "gki-android12-5.10":
+                    return [
+                        {
+                            "id": new_susfs,
+                            "title": "Bump version to 2.5.0",
+                            "message": f"Bump version to 2.5.0\n- Latest synced KernelSU commit: https://github.com/tiann/KernelSU/commit/{new_ksu}\n",
+                        }
+                    ]
+                return [
+                    {
+                        "id": "b74a5a2b4c8a4b0fe2835fbb53869d1f55fa8a85",
+                        "title": "Bump version to 2.4.0",
+                        "message": "Bump version to 2.4.0\n- Latest synced KernelSU commit: https://github.com/tiann/KernelSU/commit/019a3c0103a8f8d56675546016c4073d0fd18352\n",
+                    }
+                ]
+
+            results = checker.check_all_branches(cfg, fetcher=fake_fetch)
+            self.assertEqual(len(results), 2)
+            self.assertEqual(results[0]["status"], "new_release")
+            self.assertTrue(results[0]["has_update"])
+            self.assertEqual(results[0]["latest_release_version"], "v2.5.0")
+            self.assertEqual(results[0]["recommended_ksu_ref"], new_ksu)
+            self.assertEqual(results[1]["status"], "current")
+            self.assertFalse(results[1]["has_update"])
+
+            md = checker.render_step_summary(results)
+            self.assertIn("Updates detected", md)
+            self.assertIn("New release (v2.5.0)", md)
+            self.assertIn(new_susfs, md)
+            self.assertIn(new_ksu, md)
+
+            tg = checker.render_telegram_message(results, run_url="https://github.com/example/run/1")
+            self.assertIn("SUSFS Stable update detected", tg)
+            self.assertIn("gki-android12-5.10", tg)
+            self.assertIn(new_ksu[:12], tg)
+
+    def test_detects_upstream_kernelsu_sync_without_version_bump(self) -> None:
+        new_ksu = "de71f67fd018ab68cbefa73426ad986e4fcf2d75"
+        res = checker.evaluate_branch(
+            "gki-android12-5.10",
+            "45a057536ddba12fd59fb583a8f5375f83be703e",
+            "019a3c0103a8f8d56675546016c4073d0fd18352",
+            [
+                {
+                    "id": "f71782b891390000000000000000000000000000",
+                    "title": "KernelSU: Sync with upstream",
+                    "message": f"KernelSU: Sync with upstream\n- See https://github.com/tiann/KernelSU/commit/{new_ksu}\n",
+                },
+                {
+                    "id": "45a057536ddba12fd59fb583a8f5375f83be703e",
+                    "title": "Bump version to 2.4.0",
+                    "message": "Bump version to 2.4.0\n",
+                },
+            ],
+        )
+        self.assertEqual(res["status"], "ksu_sync")
+        self.assertTrue(res["has_update"])
+        self.assertEqual(res["recommended_ksu_ref"], new_ksu)
+
+    def test_parse_telegram_targets_supports_topics_and_multi_chat(self) -> None:
+        self.assertEqual(
+            checker.parse_telegram_targets("-100123:42, @mychannel, 999", default_topic="7"),
+            [("-100123", "42"), ("@mychannel", "7"), ("999", "7")],
+        )
+        self.assertEqual(
+            checker.parse_telegram_targets("12345", default_topic="not-a-number"),
+            [("12345", "")],
+        )
+
+    def test_workflow_file_is_least_privilege_and_wired(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "check-updates.yml").read_text(encoding="utf-8")
+        self.assertIn("permissions:\n  contents: read", wf)
+        self.assertIn("scripts/check_susfs_updates.py", wf)
+        self.assertIn("TELEGRAM_TOPIC_ID", wf)
+        self.assertIn("GITHUB_STEP_SUMMARY", wf)
+
+
+if __name__ == "__main__":
+    unittest.main()

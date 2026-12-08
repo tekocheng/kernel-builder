@@ -19,6 +19,7 @@ Automated GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`
 | **Build Kernel Custom** | `build-custom.yml` | Build any external repo manifest or Git kernel repository (`owner/repo#branch`) with the full Advanced pipeline. |
 | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified workflow for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci` for AOSP via `Pzqqt/AnyKernel3@Marble-Bouquet`, or `melt-rebase-4LazyGoogle` for HyperOS via `osm0sis/AnyKernel3` + HDiffPatch menu). Shares `config/patch.json`, `config/toolchains.json`, and `config/runner.json`. |
 | **Validate Builder** *(auto)* | `validate.yml` | Runs `scripts/validate.py`, unit tests, `bash -n`, `shellcheck`, and Python bytecode checks on every push and PR. |
+| **Check SUSFS Stable Updates** *(daily)* | `check-updates.yml` | Checks `simonpunk/susfs4ksu` branches and synced KernelSU commits against `config/patch.json` and reports updates in Step Summary and Telegram. |
 | **Cleanup** *(daily)* | `cleanup.yml` | Trims old workflow runs and stale `ccache` entries while keeping the newest cache per source and preserving toolchain caches. |
 
 3. Fill in your options and click **Run workflow**.

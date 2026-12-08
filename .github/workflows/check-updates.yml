@@ -1,0 +1,49 @@
+name: Check SUSFS Stable Updates
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      notify_always:
+        description: "Send a Telegram summary even when all SUSFS stable pins are already up to date"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-susfs-updates
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check susfs4ksu stable & KernelSU pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check upstream SUSFS branches
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          NOTIFY_ALWAYS: ${{ inputs.notify_always || false }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ "${NOTIFY_ALWAYS}" == "true" ]]; then
+            extra_args+=(--notify-always)
+          fi
+          python3 scripts/check_susfs_updates.py \
+            --config config/patch.json \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --send-telegram \
+            --run-url "${RUN_URL}" \
+            "${extra_args[@]}"
