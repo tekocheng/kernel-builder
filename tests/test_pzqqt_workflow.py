@@ -57,8 +57,6 @@ class PzqqtWorkflowTests(unittest.TestCase):
         self.assertIn("sha256sum -c -", text)
         self.assertIn("susfs_compat_fixup:", text)
         self.assertIn("scripts/apply_susfs_compat.py", text)
-        self.assertIn("--ksu-dir", text)
-        self.assertIn("--ksu-patch", text)
         self.assertIn("bash ./build_bouquet.sh", text)
         self.assertIn("bash scripts/build_melt.sh -- Image", text)
         self.assertIn("python3 ./make_package.py", text)

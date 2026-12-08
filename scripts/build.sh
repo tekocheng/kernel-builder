@@ -552,9 +552,6 @@ apply_susfs() {
   manager_root="$(dirname "$(dirname "${kconfig}")")"
   if ! grep -q '^config KSU_SUSFS$' "${kconfig}"; then
     local hook="${susfs_dir}/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
-    if [[ -f "${ROOT}/scripts/apply_susfs_compat.py" ]]; then
-      python3 "${ROOT}/scripts/apply_susfs_compat.py" --ksu-dir "${manager_root}" --ksu-patch "${hook}" || true
-    fi
     apply_patch "${manager_root}" "${hook}" \
       || die "SUSFS manager patch does not apply on ${MANAGER_REPO}@${MANAGER_REF}. See the hunks above. A fork that changed the same files cannot take the official patch, and pinning an older fork commit will not help; use another manager or enable_susfs=false."
   else
