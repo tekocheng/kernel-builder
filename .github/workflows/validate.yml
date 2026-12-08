@@ -28,5 +28,8 @@ jobs:
             bash -n "$script"
           done
 
+      - name: Lint shell scripts with shellcheck
+        run: shellcheck -x -S warning -e SC2154 scripts/*.sh
+
       - name: Check Python syntax
         run: python3 -m compileall -q scripts tests

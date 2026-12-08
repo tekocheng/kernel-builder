@@ -52,10 +52,12 @@ done
 mkdir -p "$OUTPUT_DIR"
 cd "$KDIR"
 
-export PATH="$(realpath "$CLANG_PATH"):${PATH}"
+clang_real="$(realpath "$CLANG_PATH")"
+export PATH="${clang_real}:${PATH}"
 export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-ubuntu}"
 export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-github}"
-export LOCALVERSION="-$(git rev-parse --short HEAD)"
+short_sha="$(git rev-parse --short HEAD)"
+export LOCALVERSION="-${short_sha}"
 
 if $with_ksu; then
   while true; do

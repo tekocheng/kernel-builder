@@ -95,6 +95,20 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.change_simple("      manager_ref: ${{ inputs.manager_ref }}\n", "      manager_ref: \"\"\n")
         self.assert_rejected("never forwarded")
 
+    def test_validate_workflow_runs_shellcheck_and_scripts_avoid_sc2155(self):
+        validate_yml = (REPO / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
+        self.assertIn("shellcheck -x -S warning", validate_yml)
+        for script in sorted((REPO / "scripts").glob("*.sh")):
+            for lineno, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                self.assertNotRegex(
+                    stripped,
+                    r"^(?:export|local)\s+[A-Za-z_][A-Za-z0-9_]*=\"?\$\(",
+                    f"{script.name}:{lineno} combines declaration/export with command substitution (SC2155)",
+                )
+
 
 class PatchConfigTests(unittest.TestCase):
     """config/patch.json feeds the susfs and nomount dropdowns, so validate.py checks it and the menus together."""

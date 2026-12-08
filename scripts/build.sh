@@ -125,8 +125,8 @@ redact_plan_artifact() {
 # Redact even when a later build step fails and Actions uploads artifacts with if: always().
 trap redact_plan_artifact EXIT
 
-# shellcheck disable=SC1091
 set -a
+# shellcheck disable=SC1090,SC1091
 source "${RELEASE}/plan.env"
 if [[ "${BUILD_STAGE}" != "all" && "${BUILD_STAGE}" != "prepare" && -f "${STAGE_ENV_FILE}" ]]; then
   # shellcheck disable=SC1090
@@ -1103,7 +1103,9 @@ build_hdiffz() {
   {
     echo "version=${HDIFFPATCH_VERSION}"
     echo "url=${url}"
-    python3 "${ROOT}/scripts/fetch_hdiffpatch.py" "${dir}/hdiffpatch.zip" "${dir}" ${HDIFFPATCH_SHA256:+--sha256 "${HDIFFPATCH_SHA256}"}
+    local -a sha_args=()
+    [[ -n "${HDIFFPATCH_SHA256:-}" ]] && sha_args=(--sha256 "${HDIFFPATCH_SHA256}")
+    python3 "${ROOT}/scripts/fetch_hdiffpatch.py" "${dir}/hdiffpatch.zip" "${dir}" "${sha_args[@]}"
   } > "${RELEASE}/hdiffpatch-version.txt"
   log "HDiffPatch: $(tr '\n' ' ' < "${RELEASE}/hdiffpatch-version.txt")"
   HDIFFZ="${dir}/hdiffz"
@@ -1150,7 +1152,9 @@ build_patch_variants() {
   : > "${RELEASE}/manager-versions.txt"
   # Same build number and timestamp in every variant, so the diffs only hold real changes.
   export KBUILD_BUILD_VERSION=1
-  export KBUILD_BUILD_TIMESTAMP="$(date -u)"
+  local build_ts
+  build_ts="$(date -u)"
+  export KBUILD_BUILD_TIMESTAMP="${build_ts}"
   if [[ "${LTO}" == "full" && "${#managers[@]}" -gt 1 ]]; then
     log "::warning::${#managers[@]} managers with lto=full means $(( 1 + 2 * ${#managers[@]} )) full-LTO links in one job; lto=thin is much safer on a 16 GB runner"
   fi
@@ -1351,7 +1355,9 @@ menu_stock_stage() {
   : > "${RELEASE}/manager-versions.txt"
   date -u > "${SRC}/menu/timestamp.txt"
   export KBUILD_BUILD_VERSION=1
-  export KBUILD_BUILD_TIMESTAMP="$(cat "${SRC}/menu/timestamp.txt")"
+  local menu_ts
+  menu_ts="$(cat "${SRC}/menu/timestamp.txt")"
+  export KBUILD_BUILD_TIMESTAMP="${menu_ts}"
   if [[ "${LTO}" == "full" && "${#managers[@]}" -gt 1 ]]; then
     log "::warning::${#managers[@]} managers with lto=full means $(( 1 + 2 * ${#managers[@]} )) full-LTO links in one job; lto=thin is much safer on a 16 GB runner"
   fi
@@ -1378,7 +1384,9 @@ menu_manager_stage() {
   local key="$1" want_susfs="$2"
   [[ -n "${key}" ]] || die "BUILD_STAGE=menu-manager requires STAGE_MANAGER"
   export KBUILD_BUILD_VERSION=1
-  export KBUILD_BUILD_TIMESTAMP="$(cat "${SRC}/menu/timestamp.txt")"
+  local menu_ts
+  menu_ts="$(cat "${SRC}/menu/timestamp.txt")"
+  export KBUILD_BUILD_TIMESTAMP="${menu_ts}"
   load_manager "${key}" "${SUSFS_REQUESTED}"
   local manager_wants_susfs="${ENABLE_SUSFS}" susfs_manager_ref="${MANAGER_REF}"
   if [[ "${want_susfs}" != "true" ]]; then
