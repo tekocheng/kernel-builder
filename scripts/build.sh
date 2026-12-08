@@ -561,8 +561,14 @@ apply_susfs() {
   local kernel_patch="${susfs_dir}/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch"
   if grep -q 'susfs\.o' "${KERNEL_DIR}/fs/Makefile"; then
     log "Kernel already references susfs.o; skipping the kernel SUSFS patch"
-  elif ! apply_patch "${KERNEL_DIR}" "${kernel_patch}"; then
-    die "SUSFS kernel patch failed for ${SUSFS_BRANCH}. Check ${kernel_patch}"
+  else
+    if [[ -f "${ROOT}/scripts/apply_susfs_compat.py" && -f "${kernel_patch}" ]]; then
+      python3 "${ROOT}/scripts/apply_susfs_compat.py" \
+        --kernel-dir "${KERNEL_DIR}" \
+        --patch "${kernel_patch}" || true
+    fi
+    apply_patch "${KERNEL_DIR}" "${kernel_patch}" \
+      || die "SUSFS kernel patch failed for ${SUSFS_BRANCH}. Check ${kernel_patch}"
   fi
   cp -a "${susfs_dir}/kernel_patches/fs/." "${KERNEL_DIR}/fs/"
   cp -a "${susfs_dir}/kernel_patches/include/linux/." "${KERNEL_DIR}/include/linux/"
