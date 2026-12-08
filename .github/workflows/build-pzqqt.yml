@@ -515,20 +515,13 @@ jobs:
           cp -f "pzqqt-ak3/${zip_name}" "release/${zip_name}"
           ( cd release && sha256sum "${zip_name}" > "${zip_name}.sha256" )
 
-          {
-            echo "### ${zip_name}"
-            echo
-            echo "**Variant:** \`${VARIANT_LABEL}\`"
-            echo "**Kernel ref:** \`${KERNEL_REF}\` (\`${SHORT_SHA}\`)"
-            echo "**AnyKernel3:** \`${AK3_REPO}@${AK3_REF}\`"
-            echo "**Custom uname:** \`${CUSTOM_LOCALVERSION:-default}\`"
-            echo "**SUSFS included:** $([[ -f "${DIST_DIR}/Image_susfs" ]] && echo yes || echo no)"
-            echo "**Kernel uname:** \`$(cat release/kernel-release.txt 2>/dev/null)\`"
-            echo
-            echo '```'
-            cat release/proc-version.txt 2>/dev/null || true
-            echo '```'
-          } >> "${GITHUB_STEP_SUMMARY}"
+          SUSFS_INCLUDED="$([[ -f "${DIST_DIR}/Image_susfs" ]] && echo true || echo false)" \
+          KSU_REF="${{ inputs.ksu_ref }}" \
+            python3 scripts/write_metadata.py \
+              --release-dir release \
+              --zip-name "${zip_name}" \
+              --pzqqt-summary \
+              --step-summary "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload build outputs
         if: always()

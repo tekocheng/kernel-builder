@@ -987,8 +987,11 @@ build_techpack() {
 }
 
 write_build_metadata() {
-  local zip_name="$1"
-  python3 "${ROOT}/scripts/write_metadata.py" --release-dir "${RELEASE}" --zip-name "${zip_name}"
+  local zip_name="$1" menu_variants="${2:-}"
+  local -a extra_args=()
+  [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && extra_args+=(--step-summary "${GITHUB_STEP_SUMMARY}")
+  [[ -n "${menu_variants}" ]] && extra_args+=(--menu-variants "${menu_variants}")
+  python3 "${ROOT}/scripts/write_metadata.py" --release-dir "${RELEASE}" --zip-name "${zip_name}" "${extra_args[@]}"
 }
 
 # Check a finished ZIP before it is hashed and published: it has to pass unzip's own test and hold what AnyKernel3
@@ -1075,21 +1078,6 @@ PYAK
   ( cd "${RELEASE}" && sha256sum "${name}" > "${name}.sha256" )
   write_build_metadata "${name}"
   log "Packaged ${name}"
-  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    {
-      echo "### ${name}"
-      echo
-      echo "**Kernel uname:** \`$(cat "${RELEASE}/kernel-release.txt" 2>/dev/null)\`"
-      echo
-      echo '```'
-      cat "${RELEASE}/proc-version.txt" 2>/dev/null
-      echo '```'
-      echo
-      echo '```'
-      cat "${RELEASE}/build-info.txt"
-      echo '```'
-    } >> "${GITHUB_STEP_SUMMARY}"
-  fi
 }
 
 build_hdiffz() {
@@ -1312,21 +1300,8 @@ package_patch_zip() {
   )
   audit_zip "${RELEASE}/${name}" menu
   ( cd "${RELEASE}" && sha256sum "${name}" > "${name}.sha256" )
-  write_build_metadata "${name}"
+  write_build_metadata "${name}" "${shown}"
   log "Packaged ${name}"
-  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    {
-      echo "### ${name}"
-      echo
-      echo "Menu ZIP: stock Image plus ${shown}."
-      echo
-      echo "**Kernel uname:** \`$(cat "${RELEASE}/kernel-release.txt" 2>/dev/null)\`"
-      echo
-      echo '```'
-      cat "${RELEASE}/build-info.txt"
-      echo '```'
-    } >> "${GITHUB_STEP_SUMMARY}"
-  fi
 }
 
 persist_stage_env() {

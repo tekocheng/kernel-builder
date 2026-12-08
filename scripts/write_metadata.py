@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write machine-readable and human-readable build provenance files."""
+"""Write machine-readable provenance files and structured GitHub Step Summaries."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import urllib.parse
 from pathlib import Path
 
@@ -28,6 +29,43 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def format_size_mib(size_bytes: int) -> str:
+    return f"{size_bytes / (1024 * 1024):.2f} MiB"
+
+
+def shorten_commit_spec(raw: str) -> str:
+    text = raw.strip()
+    if not text or text == "unknown":
+        return text or "n/a"
+    if "," in text or "=" in text:
+        parts: list[str] = []
+        for item in text.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            if "=" in item:
+                key, _, val = item.partition("=")
+                val = val.strip()
+                if re.fullmatch(r"[0-9a-fA-F]{12,40}", val):
+                    val = val[:12]
+                parts.append(f"{key.strip()}={val}")
+            else:
+                parts.append(item[:12] if re.fullmatch(r"[0-9a-fA-F]{12,40}", item) else item)
+        return ", ".join(parts)
+    if re.fullmatch(r"[0-9a-fA-F]{12,40}", text):
+        return text[:12]
+    return text
+
+
+def parse_susfs_version(raw: str) -> str:
+    match = re.search(r'"([^"]+)"', raw)
+    return match.group(1) if match else raw.strip()
+
+
+def md_escape(value: str) -> str:
+    return value.replace("|", "\\|").replace("\n", " ").strip()
+
+
 def project_commits(directory: Path) -> list[dict[str, str]]:
     path = directory / "project-commits.tsv"
     records: list[dict[str, str]] = []
@@ -42,12 +80,102 @@ def project_commits(directory: Path) -> list[dict[str, str]]:
     return records
 
 
+def render_table_summary(
+    title: str,
+    rows: list[tuple[str, str]],
+    *,
+    subtitle: str = "",
+    proc_version: str = "",
+    build_info: str = "",
+) -> str:
+    lines = [f"### {title}", ""]
+    if subtitle:
+        lines.extend([subtitle, ""])
+    lines.extend(["| Field | Value |", "| --- | --- |"])
+    for field, value in rows:
+        lines.append(f"| **{field}** | {md_escape(value)} |")
+    if proc_version or build_info:
+        lines.extend(["", "<details>", "<summary>Kernel version &amp; full provenance</summary>", ""])
+        if proc_version:
+            lines.extend(["```text", proc_version, "```", ""])
+        if build_info:
+            lines.extend(["```text", build_info, "```", ""])
+        lines.append("</details>")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> None:
+    zip_path = release / zip_name
+    if not zip_path.is_file():
+        raise SystemExit(f"ZIP output not found: {zip_path}")
+
+    env = os.environ
+    zip_sum = sha256(zip_path)
+    zip_size = format_size_mib(zip_path.stat().st_size)
+
+    variant_label = env.get("VARIANT_LABEL", "Pzqqt")
+    kernel_ref = env.get("KERNEL_REF", "")
+    short_sha = env.get("SHORT_SHA", "")
+    ak3_repo = env.get("AK3_REPO", "")
+    ak3_ref = env.get("AK3_REF", "")
+    custom_uname = env.get("CUSTOM_LOCALVERSION", "") or "default"
+    ksu_repo = env.get("KSU_REPO", "tiann/KernelSU")
+    ksu_ref = env.get("KSU_REF", "main")
+    susfs_channel = env.get("SUSFS_CHANNEL", "")
+    susfs_branch = env.get("SUSFS_BRANCH", "gki-android12-5.10")
+    susfs_included = env.get("SUSFS_INCLUDED", "false") == "true"
+
+    uname_release = read_text(release, "kernel-release.txt", "n/a")
+    proc_version = read_text(release, "proc-version.txt", "")
+    ksu_commit = shorten_commit_spec(read_text(release, "manager-commit.txt", ""))
+    ksu_susfs_commit = shorten_commit_spec(read_text(release, "manager-susfs-commit.txt", ""))
+    susfs_commit = shorten_commit_spec(read_text(release, "susfs-commit.txt", ""))
+    susfs_version = parse_susfs_version(read_text(release, "susfs-version.txt", ""))
+
+    ksu_cell = f"`{ksu_repo}@{ksu_ref}` (`{ksu_commit}`)"
+    if susfs_included and ksu_susfs_commit and ksu_susfs_commit != "n/a":
+        ksu_cell += f" · +SUSFS pinned: `{ksu_susfs_commit}`"
+
+    if susfs_included:
+        susfs_bits = [f"`{susfs_channel or 'enabled'}`", f"`{susfs_branch}`"]
+        if susfs_version:
+            susfs_bits.append(f"`{susfs_version}`")
+        if susfs_commit and susfs_commit != "n/a":
+            susfs_bits.append(f"(`{susfs_commit}`)")
+        susfs_cell = " · ".join(susfs_bits)
+    else:
+        susfs_cell = "disabled"
+
+    rows = [
+        ("Variant", f"`{variant_label}` (HyperOS)"),
+        ("Kernel Source", f"`Pzqqt/android_kernel_xiaomi_marble@{kernel_ref}` (`{short_sha or 'n/a'}`)"),
+        ("Kernel `uname`", f"`{uname_release}` (custom: `{custom_uname}`)"),
+        ("Root Manager", ksu_cell),
+        ("SUSFS", susfs_cell),
+        ("AnyKernel3", f"`{ak3_repo}@{ak3_ref}`"),
+        ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
+    ]
+    markdown = render_table_summary(zip_name, rows, proc_version=proc_version)
+    with summary_path.open("a", encoding="utf-8") as fh:
+        fh.write(markdown)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--release-dir", required=True, type=Path)
     parser.add_argument("--zip-name", required=True)
+    parser.add_argument("--step-summary", default="", help="Optional path to GITHUB_STEP_SUMMARY")
+    parser.add_argument("--menu-variants", default="", help="Optional menu patch list for image-menu summaries")
+    parser.add_argument("--pzqqt-summary", action="store_true", help="Render summary table for build-pzqqt.yml")
     args = parser.parse_args()
+
     release = args.release_dir.resolve()
+    if args.pzqqt_summary:
+        if args.step_summary:
+            write_pzqqt_summary(release, args.zip_name, Path(args.step_summary))
+        return
+
     zip_path = release / args.zip_name
     if not zip_path.is_file():
         raise SystemExit(f"ZIP output not found: {zip_path}")
@@ -67,6 +195,7 @@ def main() -> None:
         if parsed_toolchain_url.port:
             safe_netloc += f":{parsed_toolchain_url.port}"
         toolchain_url = urllib.parse.urlunsplit((parsed_toolchain_url.scheme, safe_netloc, parsed_toolchain_url.path, "", ""))
+
     source = {
         "key": env.get("SOURCE_KEY", ""),
         "display": env.get("SOURCE_DISPLAY", ""),
@@ -91,17 +220,21 @@ def main() -> None:
         "version": read_text(release, "manager-version.txt", ""),
         "setup_script_sha256": read_text(release, "manager-setup.sha256", ""),
     }
+    droidspaces_ver = read_text(release, "droidspaces-version.txt", "")
     features = {
-        "susfs": env.get("ENABLE_SUSFS", "false") == "true",
+        "susfs": env.get("ENABLE_SUSFS", "false") == "true" or bool(read_text(release, "susfs-commit.txt", "")),
         "susfs_repository": env.get("SUSFS_REPO", ""),
         "susfs_branch": env.get("SUSFS_BRANCH", ""),
         "susfs_requested_revision": env.get("SUSFS_REF", "") or "branch tip",
+        "susfs_ksu_ref": env.get("SUSFS_KSU_REF", ""),
         "susfs_commit": read_text(release, "susfs-commit.txt", ""),
         "susfs_version": read_text(release, "susfs-version.txt", ""),
         "nomount": env.get("ENABLE_NOMOUNT", "false") == "true",
         "nomount_repository": env.get("NOMOUNT_REPO", ""),
         "nomount_revision": env.get("NOMOUNT_REF", ""),
         "nomount_setup_sha256": read_text(release, "nomount-setup.sha256", ""),
+        "droidspaces": bool(droidspaces_ver) or env.get("ENABLE_DROIDSPACES", "false") == "true",
+        "droidspaces_version": droidspaces_ver,
     }
     compiler = {
         "name": env.get("TOOLCHAIN", ""),
@@ -133,6 +266,7 @@ def main() -> None:
         "commit": env.get("GITHUB_SHA", ""),
         "ref": env.get("GITHUB_REF", ""),
     }
+
     artifacts = []
     for path in sorted(release.iterdir()):
         if not path.is_file() or path.name in {"build-manifest.json", "build-info.txt"}:
@@ -158,6 +292,8 @@ def main() -> None:
     kernel_revision = source["requested_revision"] or source["manifest_revision"]
     if source["kernel_revision_override"] and source["fetch_method"] == "manifest":
         kernel_revision += f" (kernel project override: {source['kernel_revision_override']})"
+
+    zip_sum = sha256(zip_path)
     lines = [
         f"device: {device['key']} ({device['name1']} {device['name2']})",
         f"architecture: {device['architecture']}",
@@ -174,6 +310,7 @@ def main() -> None:
         f"susfs_commit: {features['susfs_commit'] or 'n/a'}",
         f"nomount: {features['nomount']} {features['nomount_revision']}",
         f"nomount_setup_sha256: {features['nomount_setup_sha256'] or 'n/a'}",
+        f"droidspaces: {features['droidspaces']} {features['droidspaces_version'] or 'n/a'}",
         f"toolchain: {compiler['name']}",
         f"manifest_commit: {source['manifest_commit'] or 'n/a'}",
         f"anykernel_commit: {build['anykernel_commit'] or 'n/a'}",
@@ -186,11 +323,72 @@ def main() -> None:
         f"scope: {build['scope']}",
         f"skipped_techpack_count: {len(build['skipped_techpack'])}",
         f"zip: {args.zip_name}",
-        f"zip_sha256: {sha256(zip_path)}",
+        f"zip_sha256: {zip_sum}",
         "build_manifest: build-manifest.json",
         "project_commits: project-commits.tsv",
     ]
-    (release / "build-info.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    build_info_text = "\n".join(lines)
+    (release / "build-info.txt").write_text(build_info_text + "\n", encoding="utf-8")
+
+    if args.step_summary:
+        uname_release = read_text(release, "kernel-release.txt", "n/a")
+        proc_version = read_text(release, "proc-version.txt", "")
+        zip_size = format_size_mib(zip_path.stat().st_size)
+
+        manager_commit_short = shorten_commit_spec(manager["commit"])
+        if manager["key"] == "none":
+            manager_cell = "None (stock)"
+        else:
+            mgr_ref = f" `{manager['repository']}@{manager['requested_revision']}`" if manager["repository"] else ""
+            mgr_meta = f"`{manager_commit_short}`"
+            if manager["version"]:
+                mgr_meta += f" · ver `{manager['version']}`"
+            manager_cell = f"{manager['display']}{mgr_ref} ({mgr_meta})"
+
+        if features["susfs"]:
+            susfs_ver = parse_susfs_version(features["susfs_version"])
+            susfs_parts = [f"`{features['susfs_branch']}`"]
+            if susfs_ver:
+                susfs_parts.append(f"`{susfs_ver}`")
+            if features["susfs_commit"]:
+                susfs_parts.append(f"(`{shorten_commit_spec(features['susfs_commit'])}`)")
+            susfs_cell = " · ".join(susfs_parts)
+        else:
+            susfs_cell = "disabled"
+
+        extras: list[str] = []
+        if features["nomount"]:
+            extras.append(f"NoMount (`{features['nomount_revision']}`)")
+        if features["droidspaces"]:
+            extras.append(f"Droidspaces (`{features['droidspaces_version'] or 'enabled'}`)")
+        extras_cell = " · ".join(extras) if extras else "none"
+
+        tc_cell = f"`{compiler['name']}`"
+        if compiler["version"]:
+            tc_cell += f" ({compiler['version'].splitlines()[0][:64]})"
+
+        scope_label = "image-menu" if args.menu_variants else build["scope"]
+        subtitle = f"Menu ZIP: stock `Image` plus {args.menu_variants}." if args.menu_variants else ""
+        rows = [
+            ("Device", f"`{device['key']}` (`{device['name1']}` / `{device['name2']}`) · `{device['architecture']}`"),
+            ("Source", f"{source['display']} (`{kernel_repository}@{kernel_revision}`, `{shorten_commit_spec(source['commit'])}`)"),
+            ("Kernel `uname`", f"`{uname_release}`"),
+            ("Scope & LTO", f"`{scope_label}` · `lto={build['lto']}` · `ccache={'on' if build['ccache'] else 'off'}`"),
+            ("Root Manager", manager_cell),
+            ("SUSFS", susfs_cell),
+            ("Extra Patches", extras_cell),
+            ("Toolchain", tc_cell),
+            ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
+        ]
+        markdown = render_table_summary(
+            args.zip_name,
+            rows,
+            subtitle=subtitle,
+            proc_version=proc_version,
+            build_info=build_info_text,
+        )
+        with Path(args.step_summary).open("a", encoding="utf-8") as fh:
+            fh.write(markdown)
 
 
 if __name__ == "__main__":
