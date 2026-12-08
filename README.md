@@ -3,7 +3,7 @@
 [![Validate Builder](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml/badge.svg)](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml)
 [![License: WTFPL](https://img.shields.io/badge/License-WTFPL-blue.svg)](LICENSE)
 
-Automated GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475). Supports AOSP, LineageOS, Evolution X (Linux 6.6), and HyperOS (`Bouquet` / `Melt`) trees, multiple root managers with optional **SUSFS**, **NoMount**, and **Droidspaces** patches, plus flashable **AnyKernel3** single-image or interactive **HDiffPatch** menu ZIPs.
+Automated GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475). Supports AOSP (including `Bouquet`), LineageOS, Evolution X (Linux 6.6), and HyperOS (`Melt`) trees, multiple root managers with optional **SUSFS**, **NoMount**, and **Droidspaces** patches, plus flashable **AnyKernel3** single-image or interactive **HDiffPatch** menu ZIPs.
 
 ---
 
@@ -17,7 +17,7 @@ Automated GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`
 | **Build Kernel AOSPA** | `build-aospa.yml` | Quick single-image preset for Paranoid Android (`aospa-shadedark`) with AOSPA `uname` formatting. |
 | **Build Kernel Advanced** | `build-advanced.yml` | Full control over all AOSP/LOS presets (`config/sources.json`), multi-manager `image-menu`, `full` techpack modules, toolchains, LTO, SUSFS, NoMount, and Droidspaces. |
 | **Build Kernel Custom** | `build-custom.yml` | Build any external repo manifest or Git kernel repository (`owner/repo#branch`) with the full Advanced pipeline. |
-| **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified HyperOS workflow for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci` via `Pzqqt/AnyKernel3@Marble-Bouquet`, or `melt-rebase-4LazyGoogle` via `osm0sis/AnyKernel3` + HDiffPatch menu). Shares `config/patch.json`, `config/toolchains.json`, and `config/runner.json`. |
+| **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified workflow for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci` for AOSP via `Pzqqt/AnyKernel3@Marble-Bouquet`, or `melt-rebase-4LazyGoogle` for HyperOS via `osm0sis/AnyKernel3` + HDiffPatch menu). Shares `config/patch.json`, `config/toolchains.json`, and `config/runner.json`. |
 | **Validate Builder** *(auto)* | `validate.yml` | Runs `scripts/validate.py`, unit tests, `bash -n`, `shellcheck`, and Python bytecode checks on every push and PR. |
 | **Cleanup** *(daily)* | `cleanup.yml` | Trims old workflow runs and stale `ccache` entries while keeping the newest cache per source and preserving toolchain caches. |
 
@@ -42,7 +42,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 2. **Per-Manager Builds** *(only for checked managers)*: builds plain `<Manager>` and `<Manager> + SUSFS` variants sequentially and computes SHA-1-verified HDiffPatch binary diffs (`bs_patches/*.p`).
 3. **Package Menu ZIP & Metadata**: bundles Stock `Image` + `bs_patches/*.p` + `anykernel-patch.sh` (Vol+ / Vol- selector in recovery or kernel flasher) into one compact ZIP.
 
-### HyperOS `Bouquet / Melt` (`build-pzqqt.yml`)
+### Pzqqt `Bouquet / Melt` (`build-pzqqt.yml`)
 1. Resolves variant defaults, `susfs` channel (`latest`, `stable`, or `none`) from `config/patch.json`, Slim LLVM from `config/toolchains.json`, and HDiffPatch from `config/runner.json`.
 2. Compiles Stock + modules, plain KernelSU (`ksu_ref`), and optional KernelSU + SUSFS (automatically pinning official `tiann/KernelSU` when `susfs=stable` is selected and `ksu_ref` is left at `main`).
 3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Melt-marble-*-multi.zip` (`osm0sis/AnyKernel3` + HDiffPatch menu) and posts the GitHub Step Summary table.
@@ -62,14 +62,14 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 | `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `android-r596125` | Backported 5.10.276 (`apply_susfs_compat.py` handles SUSFS context). |
 | `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (WIP Linux 6.6) | `android-r596125` | `susfs_branch: gki-android15-6.6`; auto KCFI fixup under Full LTO. |
 
-### HyperOS Sources (`build-pzqqt.yml`)
+### Pzqqt Sources (`build-pzqqt.yml`)
 
 | Variant | Repository / Branch | Packaging | Target ROM | Toolchain |
 | --- | --- | --- | --- | --- |
-| `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | `Pzqqt/AnyKernel3` (`Marble-Bouquet`, DTB + modules) | HyperOS | `llvm-slim-23.1.7` |
+| `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | `Pzqqt/AnyKernel3` (`Marble-Bouquet`, DTB + modules) | AOSP | `llvm-slim-23.1.7` |
 | `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | `osm0sis/AnyKernel3` (`master` + HDiffPatch menu) | HyperOS | `llvm-slim-23.1.7` |
 
-> **Match your ROM:** Flash AOSP/LOS kernels only on AOSP/LOS-based ROMs, and `bouquet`/`melt` only on HyperOS.
+> **Match your ROM:** Flash AOSP/LOS kernels (including `bouquet`) only on AOSP/LOS-based ROMs, and `melt` only on HyperOS.
 
 ---
 

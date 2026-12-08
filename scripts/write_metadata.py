@@ -148,7 +148,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         susfs_cell = "disabled"
 
     rows = [
-        ("Variant", f"`{variant_label}` (HyperOS)"),
+        ("Variant", f"`{variant_label}` ({'HyperOS' if variant_label.lower() == 'melt' else 'AOSP'})"),
         ("Kernel Source", f"`Pzqqt/android_kernel_xiaomi_marble@{kernel_ref}` (`{short_sha or 'n/a'}`)"),
         ("Kernel `uname`", f"`{uname_release}` (custom: `{custom_uname}`)"),
         ("Root Manager", ksu_cell),

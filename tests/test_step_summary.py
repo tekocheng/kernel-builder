@@ -143,6 +143,7 @@ class StepSummaryTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             md = summary.read_text(encoding="utf-8")
             self.assertIn("### Bouquet-Kernel-ci-20261208-abc123def456.zip", md)
+            self.assertIn("`Bouquet` (AOSP)", md)
             self.assertIn("+SUSFS pinned: `019a3c0103a8`", md)
             self.assertIn("`stable` · `gki-android12-5.10` · `v2.4.0` · (`45a057536ddb`)", md)
             self.assertIn("SHA-256", md)
