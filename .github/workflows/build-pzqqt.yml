@@ -34,6 +34,10 @@ on:
         description: "Optional custom uname localversion (e.g. -MyKernel; leave blank for default -Bouquet or -Melt)"
         type: string
         default: ""
+      extra_kconfig:
+        description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntfs3, lz4, CONFIG_FOO=y)"
+        type: string
+        default: ""
       ksu_repo:
         description: "KernelSU repository (owner/repo)"
         type: string
@@ -99,6 +103,7 @@ jobs:
           INPUT_AK3_REF: ${{ inputs.ak3_ref }}
           INPUT_MELT_RELEASE_ZIP_URL: ${{ inputs.melt_release_zip_url }}
           INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
+          INPUT_EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
           INPUT_KSU_REPO: ${{ inputs.ksu_repo }}
           INPUT_KSU_REF: ${{ inputs.ksu_ref }}
           INPUT_SUSFS: ${{ inputs.susfs }}
@@ -142,6 +147,7 @@ jobs:
           kernel_ref="$(printf '%s' "${INPUT_KERNEL_REF}" | xargs)"
           ak3_ref="$(printf '%s' "${INPUT_AK3_REF}" | xargs)"
           kernel_name="$(printf '%s' "${INPUT_KERNEL_NAME}" | xargs)"
+          extra_kconfig="$(python3 scripts/apply_extra_kconfig.py --validate-only --spec "${INPUT_EXTRA_KCONFIG}")"
           ksu_repo="$(printf '%s' "${INPUT_KSU_REPO}" | xargs)"
 
           kernel_ref="${kernel_ref:-${default_kernel_ref}}"
@@ -175,6 +181,7 @@ jobs:
             echo "melt_release_zip_url=${melt_release_zip_url}"
             echo "ksu_repo=${ksu_repo}"
             echo "custom_localversion=${custom_localversion}"
+            echo "extra_kconfig=${extra_kconfig}"
           } >> "${GITHUB_OUTPUT}"
 
           {
@@ -187,6 +194,7 @@ jobs:
             echo "MELT_RELEASE_ZIP_URL=${melt_release_zip_url}"
             echo "KSU_REPO=${ksu_repo}"
             echo "CUSTOM_LOCALVERSION=${custom_localversion}"
+            echo "EXTRA_KCONFIG=${extra_kconfig}"
           } >> "${GITHUB_ENV}"
 
           python3 - <<'PY'
@@ -318,6 +326,12 @@ jobs:
               --set-str LOCALVERSION "${CUSTOM_LOCALVERSION}"
             echo "Applied custom Bouquet CONFIG_LOCALVERSION=${CUSTOM_LOCALVERSION}"
           fi
+          if [[ -n "${EXTRA_KCONFIG}" && "${VARIANT}" == "bouquet" ]]; then
+            python3 scripts/apply_extra_kconfig.py \
+              --kernel-dir pzqqt-kernel \
+              --config-file pzqqt-kernel/arch/arm64/configs/marble_defconfig \
+              --spec "${EXTRA_KCONFIG}"
+          fi
 
       - name: Restore ccache
         if: ${{ inputs.ccache }}
@@ -347,6 +361,7 @@ jobs:
             CLANG_PATH="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin" \
             USE_CCACHE="${INPUT_CCACHE}" \
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
+            EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
             bash scripts/build_melt.sh -- Image
           fi
 
@@ -377,6 +392,7 @@ jobs:
             KERNELSU_REPO="${HOME}/KernelSU" \
             USE_CCACHE="${INPUT_CCACHE}" \
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
+            EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
             bash scripts/build_melt.sh --noclean --ksu -- Image
           fi
 
@@ -429,6 +445,7 @@ jobs:
             SUSFS_REPO="${HOME}/susfs4ksu" \
             USE_CCACHE="${INPUT_CCACHE}" \
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
+            EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
             bash scripts/build_melt.sh --noclean --susfs -- Image
           fi
 

@@ -21,6 +21,11 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from apply_extra_kconfig import ExtraKconfigError, normalize_spec as normalize_extra_kconfig
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = json.loads((ROOT / "config" / "sources.json").read_text(encoding="utf-8"))
 MANAGERS = json.loads((ROOT / "config" / "managers.json").read_text(encoding="utf-8"))
@@ -381,6 +386,11 @@ def write_plan(args: argparse.Namespace) -> None:
         entry,
     )
 
+    try:
+        extra_kconfig = normalize_extra_kconfig(getattr(args, "extra_kconfig", ""))
+    except ExtraKconfigError as exc:
+        raise PlanError(str(exc)) from exc
+
     values = {
         "DEVICE": args.device,
         "ARCH": device.get("ARCH", "arm64"),
@@ -424,6 +434,7 @@ def write_plan(args: argparse.Namespace) -> None:
         "NOMOUNT_REPO": nomount_patch["repo"],
         "NOMOUNT_REF": nomount_patch["ref"],
         "ENABLE_DROIDSPACES": "true" if truthy(getattr(args, "droidspaces", "false")) else "false",
+        "EXTRA_KCONFIG": extra_kconfig,
         "ANYKERNEL_REPO": device.get("ANYKERNEL_REPO", "https://github.com/osm0sis/AnyKernel3.git"),
         "ANYKERNEL_REF": device.get("ANYKERNEL_REF", "master"),
         "KBUILD_BUILD_USER": device.get("KBUILD_BUILD_USER", args.device),
@@ -706,6 +717,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--susfs", default="true")
     plan.add_argument("--nomount", default="false")
     plan.add_argument("--droidspaces", default="false")
+    plan.add_argument("--extra-kconfig", default="")
     plan.add_argument("--toolchain", default="auto")
     plan.add_argument("--lto", default="thin")
     plan.add_argument("--build-scope", default="image-only")

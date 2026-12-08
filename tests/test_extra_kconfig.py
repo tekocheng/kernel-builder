@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/apply_extra_kconfig.py and workflow/planner wiring."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import apply_extra_kconfig as ek  # noqa: E402
+
+
+class ExtraKconfigTests(unittest.TestCase):
+    def test_parses_presets_and_explicit_directives(self) -> None:
+        directives = ek.parse_extra_kconfig('bbr, ntfs3, CONFIG_FOO=y CONFIG_BAR=n CONFIG_NUM=42 CONFIG_HEX=0x10 CONFIG_STR="hello world"')
+        mapping = dict(directives)
+        self.assertEqual(mapping["TCP_CONG_BBR"], "y")
+        self.assertEqual(mapping["DEFAULT_TCP_CONG"], '"bbr"')
+        self.assertEqual(mapping["NTFS3_FS"], "y")
+        self.assertEqual(mapping["FOO"], "y")
+        self.assertEqual(mapping["BAR"], "n")
+        self.assertEqual(mapping["NUM"], "42")
+        self.assertEqual(mapping["HEX"], "0x10")
+        self.assertEqual(mapping["STR"], '"hello world"')
+
+        args = ek.build_config_args([("FOO", "y"), ("BAR", "n"), ("MOD", "m"), ("NUM", "42"), ("STR", '"bbr"')])
+        self.assertEqual(args, ["-e", "FOO", "-d", "BAR", "-m", "MOD", "--set-val", "NUM", "42", "--set-str", "STR", "bbr"])
+
+    def test_rejects_unsafe_or_malformed_tokens(self) -> None:
+        for bad in (
+            "FOO=y",
+            "CONFIG_FOO=yes",
+            "CONFIG_FOO=y;rm -rf /",
+            'CONFIG_FOO="$(whoami)"',
+            'CONFIG_FOO="`id`"',
+            'CONFIG_FOO="unterminated',
+            "unknown_preset",
+        ):
+            with self.assertRaises(ek.ExtraKconfigError, msg=f"Should reject {bad!r}"):
+                ek.parse_extra_kconfig(bad)
+
+    def test_apply_extra_kconfig_invokes_scripts_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            kdir = tmp / "kernel"
+            (kdir / "scripts").mkdir(parents=True)
+            recorded = tmp / "recorded.txt"
+            stub = kdir / "scripts" / "config"
+            stub.write_text(
+                f"#!/usr/bin/env python3\nimport sys\nopen({str(recorded)!r}, 'w').write(' '.join(sys.argv[1:]))\n",
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            cfg = tmp / ".config"
+            cfg.write_text("# config\n", encoding="utf-8")
+
+            applied = ek.apply_extra_kconfig(kdir, cfg, "lz4, CONFIG_DEBUG_INFO=n")
+            self.assertEqual(dict(applied)["ZRAM_DEF_COMP_LZ4"], "y")
+            self.assertEqual(dict(applied)["DEBUG_INFO"], "n")
+            cmd_line = recorded.read_text(encoding="utf-8")
+            self.assertIn(f"--file {cfg}", cmd_line)
+            self.assertIn("-e ZRAM_DEF_COMP_LZ4", cmd_line)
+            self.assertIn("-d DEBUG_INFO", cmd_line)
+
+    def test_plan_py_validates_and_writes_extra_kconfig(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            out = Path(tmp_str) / "plan.env"
+            ok = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "plan.py"),
+                    "write-plan",
+                    "--device",
+                    "marble",
+                    "--kernel-source",
+                    "aospa-shadedark",
+                    "--extra-kconfig",
+                    "bbr, CONFIG_NTFS3_FS=y",
+                    "--out",
+                    str(out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertIn("EXTRA_KCONFIG='bbr CONFIG_NTFS3_FS=y'", out.read_text(encoding="utf-8"))
+
+            bad = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "plan.py"),
+                    "write-plan",
+                    "--device",
+                    "marble",
+                    "--kernel-source",
+                    "aospa-shadedark",
+                    "--extra-kconfig",
+                    "CONFIG_FOO=$(id)",
+                    "--out",
+                    str(out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+
+    def test_all_build_workflows_expose_extra_kconfig(self) -> None:
+        for wf_name in ("build-advanced.yml", "build-aospa.yml", "build-custom.yml", "build-pzqqt.yml"):
+            text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+            self.assertIn("extra_kconfig:", text, f"{wf_name} missing extra_kconfig input")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -71,6 +71,10 @@ on:
         description: "Enable Droidspaces container support (GKI kABI patches + ABI-safe configs)"
         type: boolean
         default: false
+      extra_kconfig:
+        description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntfs3, lz4, CONFIG_FOO=y)"
+        type: string
+        default: ""
       toolchain:
         description: "Toolchain (auto = use the source's default compiler)"
         type: choice
@@ -150,6 +154,7 @@ jobs:
       susfs: ${{ inputs.susfs }}
       nomount: ${{ inputs.nomount }}
       droidspaces: ${{ inputs.droidspaces }}
+      extra_kconfig: ${{ inputs.extra_kconfig }}
       toolchain: ${{ inputs.toolchain }}
       lto: ${{ inputs.lto }}
       ccache: ${{ inputs.ccache }}

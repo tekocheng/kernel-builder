@@ -166,6 +166,8 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         ),
         ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
     ]
+    if env.get("EXTRA_KCONFIG"):
+        rows.insert(-1, ("Extra Kconfig", f"`{env['EXTRA_KCONFIG']}`"))
     pzqqt_manifest = {
         "schema_version": 1,
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -406,6 +408,8 @@ def main() -> None:
             extras.append(f"NoMount (`{features['nomount_revision']}`)")
         if features["droidspaces"]:
             extras.append(f"Droidspaces (`{features['droidspaces_version'] or 'enabled'}`)")
+        if build["extra_kconfig"]:
+            extras.append(f"Extra Kconfig (`{build['extra_kconfig']}`)")
         extras_cell = " · ".join(extras) if extras else "none"
 
         tc_cell = f"`{compiler['name']}`"

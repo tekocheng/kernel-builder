@@ -39,6 +39,7 @@ BUILD_DATE="${BUILD_DATE:-$(TZ="${BUILD_TZ:-Asia/Makassar}" date +%Y%m%d)}"
 SUSFS_CHOICE="${SUSFS_CHOICE:-true}"
 NOMOUNT_CHOICE="${NOMOUNT_CHOICE:-${NOMOUNT:-false}}"
 ENABLE_DROIDSPACES="${ENABLE_DROIDSPACES:-false}"
+EXTRA_KCONFIG="${EXTRA_KCONFIG:-}"
 TOOLCHAIN="${TOOLCHAIN:-auto}"
 LTO="${LTO:-thin}"
 BUILD_SCOPE="${BUILD_SCOPE:-image-only}"
@@ -107,6 +108,7 @@ if [[ "${BUILD_STAGE}" == "all" || "${BUILD_STAGE}" == "prepare" || ! -f "${RELE
     --susfs "${SUSFS_CHOICE}" \
     --nomount "${NOMOUNT_CHOICE}" \
     --droidspaces "${ENABLE_DROIDSPACES}" \
+    --extra-kconfig "${EXTRA_KCONFIG}" \
     --toolchain "${TOOLCHAIN}" \
     --lto "${LTO}" \
     --build-scope "${BUILD_SCOPE}" \
@@ -855,6 +857,12 @@ make_kernel() {
       ;;
   esac
 
+  if [[ -n "${EXTRA_KCONFIG:-}" ]]; then
+    python3 "${ROOT}/scripts/apply_extra_kconfig.py" \
+      --kernel-dir "${KERNEL_DIR}" \
+      --config-file "${out}/.config" \
+      --spec "${EXTRA_KCONFIG}"
+  fi
   make -C "${KERNEL_DIR}" "${common[@]}" olddefconfig
   if [[ "${MANAGER}" != "none" ]] && ! grep -Eq '^(CONFIG_KSU=y|CONFIG_KSU=m)$' "${out}/.config"; then
     die "CONFIG_KSU did not stay enabled"

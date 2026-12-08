@@ -97,6 +97,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
   - **Automatic official KernelSU pinning on `susfs=stable`**: When `susfs=stable` is chosen, official `kernelsu` automatically checks out the matching upstream KernelSU commit (`ksu_refs` per branch in `config/patch.json`) on SUSFS-enabled variants. In `image-menu` and `build-pzqqt.yml`, the plain non-SUSFS KernelSU variant stays on `main` while only `KernelSU + SUSFS` switches to the pinned commit. Forks (`kernelsu-next`, `sukisu-nova`, `bakasu`) are untouched, and any explicit manual `manager_ref` / `ksu_ref` always takes precedence.
 - **NoMount (`config/patch.json`)**: `none`, `dev`, or `stable` (`v2.3.1`). Skipped automatically on `shinkai` (`builtin_nomount: true`).
 - **Droidspaces (`scripts/apply_droidspaces.py`)**: Opt-in GKI kABI-safe container patches (`droidspaces=true`) based on the official Droidspaces kernel configuration guide.
+- **Extra Kconfig (`scripts/apply_extra_kconfig.py`)**: Optional `extra_kconfig` input available across all build workflows supporting shorthand presets (`bbr`, `ntfs3`, `lz4`, `zstd`) and validated `CONFIG_NAME=y|n|m|<int>|"<str>"` overrides applied safely via `scripts/config` before `olddefconfig`.
 
 ---
 

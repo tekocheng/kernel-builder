@@ -11,6 +11,8 @@ KERNELSU_REPO="${KERNELSU_REPO:-$HOME/KernelSU}"
 SUSFS_REPO="${SUSFS_REPO:-$HOME/susfs4ksu}"
 USE_CCACHE="${USE_CCACHE:-true}"
 CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION:-}"
+EXTRA_KCONFIG="${EXTRA_KCONFIG:-}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 use_defconfig="$DEFCONFIG"
 no_mkclean=false
@@ -113,6 +115,14 @@ fi
 
 if $with_susfs; then
   "${KDIR}/scripts/config" --file "${KDIR}/out/.config" -d UNAME_OVERRIDE
+fi
+
+if [ -n "$EXTRA_KCONFIG" ]; then
+  python3 "${SCRIPT_DIR}/apply_extra_kconfig.py" \
+    --kernel-dir "${KDIR}" \
+    --config-file "${KDIR}/out/.config" \
+    --spec "${EXTRA_KCONFIG}"
+  make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" olddefconfig
 fi
 
 # shellcheck disable=SC2086
