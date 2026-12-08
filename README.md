@@ -164,7 +164,6 @@ This repository automates and connects the work of the developers and projects b
   - [LineageOS](https://github.com/LineageOS)
   - [aosp-pablo](https://github.com/aosp-pablo)
   - [nekoshirro](https://github.com/nekoshirro)
-  - [dhanush281](https://github.com/dhanush281)
   - [Evolution-X-Devices](https://github.com/Evolution-X-Devices)
   - [Pzqqt](https://github.com/Pzqqt)
 - **Root managers & kernel patches**:
@@ -185,4 +184,3 @@ This repository automates and connects the work of the developers and projects b
   - [mohdakil2426/marble-kernel-builder](https://github.com/mohdakil2426/marble-kernel-builder)
   - [bryanyee33/aospa-gki-kernel-build](https://github.com/bryanyee33/aospa-gki-kernel-build)
   - [aosp-pablo/KernelSU-Next-marble](https://github.com/aosp-pablo/KernelSU-Next-marble)
-  - [dhanush281/KernelSU-Next-marble](https://github.com/dhanush281/KernelSU-Next-marble)
