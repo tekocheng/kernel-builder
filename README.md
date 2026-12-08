@@ -115,7 +115,8 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 
 Add these repository secrets in GitHub to receive build summaries (and the flashable ZIP whenever it is 50 MB or smaller):
 - `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID` *(comma-separated list supported for multiple chats/channels)*
+- `TELEGRAM_CHAT_ID` *(comma-separated list supported for multiple chats/channels; append `:<topic_id>` such as `-1001234567890:42` to target a specific forum supergroup topic)*
+- `TELEGRAM_TOPIC_ID` *(optional secret or repository variable for a default forum supergroup `message_thread_id`)*
 
 Set repository variable `TELEGRAM_SEND_ZIP=false` if you prefer text-only notifications.
 
@@ -151,7 +152,7 @@ shellcheck -x -S warning -e SC2154 scripts/*.sh
 | `undefined symbol: __kcfi_typeid_idmap_cpu_replace_ttbr1` | Clang Full LTO + KCFI inline-symbol issue on 6.6. Handled automatically by `apply_kcfi_full_lto_fixup` in `scripts/build.sh`, or switch to `lto=thin`. |
 | `CONFIG_NOMOUNT=y did not stay enabled` | `olddefconfig` dropped NoMount. Check that the NoMount patch supports your kernel tree. |
 | Runner OOM / killed during `lto=full` | Linker exceeded runner RAM + swap. Switch to `lto=thin`. |
-| `config/devices/marble.conf` missing | Ensure `config/devices/marble.conf` is tracked in Git and not ignored. |
+| `config/devices/marble.env` missing | Ensure `config/devices/marble.env` (or `.conf`) is tracked in Git and not ignored. |
 
 ---
 

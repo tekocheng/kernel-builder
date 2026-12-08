@@ -344,5 +344,72 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertEqual((tmp / "stdin.txt").read_text().count("sendMessage"), 1)
 
 
+    def test_topic_id_sent_for_messages_and_documents(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            result = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="-100123456",
+                TELEGRAM_TOPIC_ID="42",
+            )
+            self.assertEqual(result.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("chat_id=-100123456", args)
+            self.assertIn("message_thread_id=42", args)
+
+            tmp2 = Path(d) / "msg"
+            tmp2.mkdir()
+            result2 = self.run_script(
+                tmp2,
+                JOB_STATUS="failure",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="-100123456:77",
+            )
+            self.assertEqual(result2.returncode, 0)
+            args2 = (tmp2 / "args.txt").read_text()
+            self.assertIn("chat_id=-100123456", args2)
+            self.assertIn("message_thread_id=77", args2)
+
+    def test_multi_chat_with_per_chat_topic_override(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            result = self.run_script(
+                tmp,
+                JOB_STATUS="failure",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="-100999:15, @mychannel",
+                MANAGERS_JSON=self.managers_file(tmp),
+            )
+            self.assertEqual(result.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("chat_id=-100999", args)
+            self.assertIn("message_thread_id=15", args)
+            self.assertIn("chat_id=@mychannel", args)
+            self.assertEqual(args.count("message_thread_id="), 1)
+
+    def test_pinned_susfs_kernelsu_commit_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            rel = self.make_release(tmp).parent
+            (rel / "susfs-version.txt").write_text('#define SUSFS_VERSION "v2.4.0"\n', encoding="utf-8")
+            (rel / "susfs-commit.txt").write_text("45a057536ddba12fd59fb583a8f5375f83be703e\n", encoding="utf-8")
+            (rel / "manager-susfs-commit.txt").write_text("019a3c0103a8f8d56675546016c4073d0fd18352\n", encoding="utf-8")
+            result = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                MANAGER="kernelsu",
+                MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(result.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("KernelSU (+SUSFS pin): g019a3c01", args)
+
+
 if __name__ == "__main__":
     unittest.main()

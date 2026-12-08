@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: "Target device (add config/devices/<name>.conf first, then list it here)"
+        description: "Target device (add config/devices/<name>.env first, then list it here)"
         type: choice
         default: marble
         options:

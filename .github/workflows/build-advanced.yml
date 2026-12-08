@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: "Target device (add config/devices/<name>.conf first, then list it here)"
+        description: "Target device (add config/devices/<name>.env first, then list it here)"
         type: choice
         default: marble
         options:
@@ -395,6 +395,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
           SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
           JOB_STATUS: ${{ job.status }}
           DEVICE: ${{ inputs.device }}
@@ -577,6 +578,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
           SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
           JOB_STATUS: ${{ job.status }}
           DEVICE: ${{ inputs.device }}

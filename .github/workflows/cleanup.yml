@@ -79,10 +79,11 @@ jobs:
 
           repo = os.environ["REPO"]
           dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
-          data = json.loads(subprocess.check_output(
-              ["gh", "api", f"/repos/{repo}/actions/caches?per_page=100"], text=True
+          pages = json.loads(subprocess.check_output(
+              ["gh", "api", "--paginate", "--slurp", f"/repos/{repo}/actions/caches?per_page=100"],
+              text=True,
           ))
-          caches = data.get("actions_caches", [])
+          caches = [item for page in pages for item in page.get("actions_caches", [])]
 
           # Leave toolchain-v1-* and bouquet-llvm-* untouched; prune older ccache entries across all workflows
           grouped = {}

@@ -8,18 +8,36 @@ if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
   exit 0
 fi
 
-# TELEGRAM_CHAT_ID may hold several chats, separated by commas (for example "123456789,@mychannel").
-# The script then runs once per chat. Ids are not printed, because the job log can be public.
+# TELEGRAM_CHAT_ID may hold several chats separated by commas (for example
+# "123456789,@mychannel,-1001234567890:42"). An optional ":<topic_id>" suffix routes that
+# target to a specific forum supergroup topic, overriding TELEGRAM_TOPIC_ID for that chat.
+# Ids are never printed, because the job log can be public.
 if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" == *,* ]]; then
   IFS=', ' read -r -a chat_ids <<< "${TELEGRAM_CHAT_ID}"
   n=0
-  for id in "${chat_ids[@]}"; do
-    [[ -n "${id}" ]] || continue
+  for raw_id in "${chat_ids[@]}"; do
+    [[ -n "${raw_id}" ]] || continue
     n=$((n + 1))
     echo "Telegram chat ${n}"
-    NOTIFY_ONE_CHAT=1 TELEGRAM_CHAT_ID="${id}" bash "${BASH_SOURCE[0]}" || true
+    chat_target="${raw_id}"
+    chat_topic="${TELEGRAM_TOPIC_ID:-}"
+    if [[ "${raw_id}" =~ ^([^:]+):([0-9]+)$ ]]; then
+      chat_target="${BASH_REMATCH[1]}"
+      chat_topic="${BASH_REMATCH[2]}"
+    fi
+    NOTIFY_ONE_CHAT=1 TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}"       bash "${BASH_SOURCE[0]}" || true
   done
   exit 0
+fi
+
+topic_id="${TELEGRAM_TOPIC_ID:-}"
+if [[ "${TELEGRAM_CHAT_ID}" =~ ^([^:]+):([0-9]+)$ ]]; then
+  TELEGRAM_CHAT_ID="${BASH_REMATCH[1]}"
+  topic_id="${BASH_REMATCH[2]}"
+fi
+if [[ -n "${topic_id}" && ! "${topic_id}" =~ ^[0-9]+$ ]]; then
+  echo "::warning::Ignoring non-numeric TELEGRAM_TOPIC_ID"
+  topic_id=""
 fi
 
 case "${JOB_STATUS:-unknown}" in
@@ -108,6 +126,10 @@ PY
     [[ ${#susfs_commit} -ge 8 ]] && susfs_line+=" (${susfs_commit:0:8})"
     text+=$'\n'"${susfs_line}"
   fi
+  ksu_susfs_commit="$(tr -d '[:space:]' < "${release}/manager-susfs-commit.txt" 2>/dev/null || true)"
+  if [[ "${ksu_susfs_commit}" =~ ^[0-9a-fA-F]{8,40}$ ]]; then
+    text+=$'\n'"KernelSU (+SUSFS pin): g${ksu_susfs_commit:0:8}"
+  fi
   nomount_ref=""
   nomount_sha=""
   if [[ -r "${release}/nomount-version.txt" ]]; then
@@ -135,18 +157,26 @@ api() {
 }
 
 send_message() {
+  local extra_args=()
+  if [[ -n "${topic_id}" ]]; then
+    extra_args+=(--data-urlencode "message_thread_id=${topic_id}")
+  fi
   curl -fsS --max-time 20 --config - \
     --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+    "${extra_args[@]}" \
     --data-urlencode "text=${text}" \
     --data-urlencode "disable_web_page_preview=true" \
     <<< "$(api sendMessage)" > /dev/null
 }
 
 send_document() {
-  local caption="${text}" sum=""
+  local caption="${text}" sum="" extra_args=()
   if [[ -f "${zip_path}.sha256" ]]; then
     sum="$(awk '{print $1; exit}' "${zip_path}.sha256")"
     [[ -n "${sum}" ]] && caption+=$'\n'"sha256: ${sum}"
+  fi
+  if [[ -n "${topic_id}" ]]; then
+    extra_args+=(--form-string "message_thread_id=${topic_id}")
   fi
   # --form-string keeps a caption that starts with @ or < from being read as a file or a value.
   # HTTP/1.1 and no Expect header avoid stalled large uploads. A stalled transfer is dropped after
@@ -154,6 +184,7 @@ send_document() {
   curl -fsS --http1.1 -H 'Expect:' --connect-timeout 20 --max-time 420 \
     --speed-limit 10240 --speed-time 90 --config - \
     --form-string "chat_id=${TELEGRAM_CHAT_ID}" \
+    "${extra_args[@]}" \
     --form-string "caption=${caption:0:1000}" \
     -F "document=@${zip_path}" \
     -o /dev/null \
