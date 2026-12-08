@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Generate structured Markdown release notes from downloaded workflow artifacts."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_MANAGERS_JSON = ROOT / "config" / "managers.json"
+
+
+def _fmt_mib(size_bytes: int) -> str:
+    return f"{size_bytes / (1024 * 1024):.2f} MiB"
+
+
+def _short_commit(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text or text == "unknown":
+        return text or "n/a"
+    if "," in text or "=" in text:
+        parts: list[str] = []
+        for item in text.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            if "=" in item:
+                k, _, v = item.partition("=")
+                v = v.strip()
+                if re.fullmatch(r"[0-9a-fA-F]{12,40}", v):
+                    v = v[:12]
+                parts.append(f"{k.strip()}={v}")
+            else:
+                parts.append(item[:12] if re.fullmatch(r"[0-9a-fA-F]{12,40}", item) else item)
+        return ", ".join(parts)
+    if re.fullmatch(r"[0-9a-fA-F]{12,40}", text):
+        return text[:12]
+    return text
+
+
+def _parse_susfs_ver(raw: str) -> str:
+    match = re.search(r'"([^"]+)"', raw or "")
+    return match.group(1) if match else (raw or "").strip()
+
+
+def _md_escape(value: str) -> str:
+    return (value or "").replace("|", "\\|").replace("\n", " ").strip()
+
+
+def _manager_apk_links(managers_cfg: dict, keys_raw: str) -> list[str]:
+    links: list[str] = []
+    seen: set[str] = set()
+    for token in re.split(r"[,\s]+", keys_raw or ""):
+        name = token.strip().lower()
+        if not name or name == "none":
+            continue
+        matched_key = next(
+            (k for k, v in managers_cfg.items() if k == name or name in v.get("aliases", [])),
+            None,
+        )
+        if not matched_key or matched_key in seen or matched_key == "none":
+            continue
+        seen.add(matched_key)
+        entry = managers_cfg[matched_key]
+        url = entry.get("apk") or (f"https://github.com/{entry['repo']}/releases" if entry.get("repo") else "")
+        if url:
+            links.append(f"[{entry.get('display', matched_key)}]({url})")
+    return links
+
+
+def _render_standard_section(manifest: dict, managers_cfg: dict) -> list[str]:
+    device = manifest.get("device", {})
+    source = manifest.get("source", {})
+    manager = manifest.get("manager", {})
+    features = manifest.get("features", {})
+    compiler = manifest.get("toolchain", {})
+    build = manifest.get("build", {})
+    artifacts = manifest.get("artifacts", [])
+
+    zip_entry = next((a for a in artifacts if str(a.get("name", "")).endswith(".zip")), None)
+    zip_name = str(zip_entry.get("name", "kernel.zip")) if zip_entry else "kernel.zip"
+    zip_size = _fmt_mib(int(zip_entry.get("size_bytes", 0))) if zip_entry else "n/a"
+    zip_sha = str(zip_entry.get("sha256", "n/a")) if zip_entry else "n/a"
+
+    kernel_repo = source.get("repository") or source.get("manifest_repository") or "n/a"
+    kernel_rev = source.get("requested_revision") or source.get("manifest_revision") or "n/a"
+    kernel_commit = _short_commit(str(source.get("commit", "")))
+    uname_rel = str(build.get("kernel_release", "")).strip() or "n/a"
+
+    mgr_key = str(manager.get("key", "none"))
+    if mgr_key == "none":
+        mgr_cell = "None (stock)"
+    else:
+        mgr_commit = _short_commit(str(manager.get("commit", "")))
+        mgr_ver = str(manager.get("version", "")).strip()
+        mgr_meta = f"`{mgr_commit}`" + (f" · ver `{mgr_ver}`" if mgr_ver else "")
+        mgr_cell = f"{manager.get('display', mgr_key)} ({mgr_meta})"
+        apk_links = _manager_apk_links(managers_cfg, mgr_key)
+        if apk_links:
+            mgr_cell += f" · APK: {', '.join(apk_links)}"
+
+    if features.get("susfs"):
+        s_parts = [f"`{features.get('susfs_branch', 'enabled')}`"]
+        s_ver = _parse_susfs_ver(str(features.get("susfs_version", "")))
+        if s_ver:
+            s_parts.append(f"`{s_ver}`")
+        s_commit = _short_commit(str(features.get("susfs_commit", "")))
+        if s_commit and s_commit != "n/a":
+            s_parts.append(f"(`{s_commit}`)")
+        susfs_cell = " · ".join(s_parts)
+    else:
+        susfs_cell = "disabled"
+
+    extras: list[str] = []
+    if features.get("nomount"):
+        extras.append(f"NoMount (`{features.get('nomount_revision', 'enabled')}`)")
+    if features.get("droidspaces"):
+        extras.append(f"Droidspaces (`{features.get('droidspaces_version') or 'enabled'}`)")
+    if build.get("extra_kconfig"):
+        extras.append(f"Extra Kconfig (`{build['extra_kconfig']}`)")
+    extras_cell = " · ".join(extras) if extras else "none"
+
+    menu_variants = str(build.get("menu_variants", "")).strip()
+    scope_label = "image-menu" if menu_variants else str(build.get("scope", "n/a"))
+    rows = [
+        ("Device", f"`{device.get('key', 'marble')}` (`{device.get('name1', 'marble')}` / `{device.get('name2', 'marblein')}`)"),
+        ("Target ROM", f"{source.get('display', 'Kernel')} — {source.get('rom', 'AOSP / LineageOS')}"),
+        ("Kernel Source", f"`{kernel_repo}@{kernel_rev}` (`{kernel_commit}`)"),
+        ("Kernel `uname`", f"`{uname_rel}`"),
+        ("Scope & LTO", f"`{scope_label}` · `lto={build.get('lto', 'n/a')}` · toolchain `{compiler.get('name', 'n/a')}`"),
+        ("Root Manager", mgr_cell),
+        ("SUSFS", susfs_cell),
+        ("Extra Patches", extras_cell),
+        ("ZIP & SHA-256", f"`{zip_size}` · `{zip_sha}`"),
+    ]
+
+    lines = [f"### `{zip_name}`", ""]
+    if menu_variants:
+        lines.append(f"> Interactive volume-key menu ZIP containing Stock `Image` plus {menu_variants}.")
+        lines.append("")
+    lines.extend(["| Field | Value |", "| --- | --- |"])
+    for field, val in rows:
+        lines.append(f"| **{field}** | {_md_escape(val)} |")
+    if menu_variants:
+        lines.extend(
+            [
+                "",
+                "**Flashing (`image-menu`):** Flash in recovery or a kernel flasher app. Press **Vol+** to pick the shown manager/SUSFS option, **Vol-** to skip to the next option, or wait 20 s to install the stock kernel.",
+            ]
+        )
+    lines.append("")
+    return lines
+
+
+def _render_pzqqt_section(manifest: dict, managers_cfg: dict) -> list[str]:
+    variant_label = str(manifest.get("variant_label", "Pzqqt"))
+    rom = str(manifest.get("rom", "AOSP"))
+    zip_name = str(manifest.get("zip_name", "kernel.zip"))
+    zip_size = _fmt_mib(int(manifest.get("zip_size_bytes", 0)))
+    zip_sha = str(manifest.get("zip_sha256", "n/a"))
+    uname_rel = str(manifest.get("kernel_release", "")).strip() or "n/a"
+
+    ksu_repo = str(manifest.get("ksu_repo", "tiann/KernelSU"))
+    ksu_ref = str(manifest.get("ksu_ref", "main"))
+    ksu_commit = _short_commit(str(manifest.get("ksu_commit", "")))
+    ksu_cell = f"`{ksu_repo}@{ksu_ref}` (`{ksu_commit}`)"
+    ksu_susfs = _short_commit(str(manifest.get("ksu_susfs_commit", "")))
+    if manifest.get("susfs_included") and ksu_susfs and ksu_susfs != "n/a":
+        ksu_cell += f" · +SUSFS pin `{ksu_susfs}`"
+    apk_links = _manager_apk_links(managers_cfg, "kernelsu")
+    if apk_links and ksu_repo.lower() == "tiann/kernelsu":
+        ksu_cell += f" · APK: {', '.join(apk_links)}"
+
+    if manifest.get("susfs_included"):
+        s_parts = [f"`{manifest.get('susfs_channel') or 'enabled'}`", f"`{manifest.get('susfs_branch', 'gki-android12-5.10')}`"]
+        if manifest.get("susfs_version"):
+            s_parts.append(f"`{manifest['susfs_version']}`")
+        if manifest.get("susfs_commit"):
+            s_parts.append(f"(`{_short_commit(str(manifest['susfs_commit']))}`)")
+        susfs_cell = " · ".join(s_parts)
+    else:
+        susfs_cell = "disabled"
+
+    ak3_cell = f"`{manifest.get('ak3_repo', '')}@{manifest.get('ak3_ref', '')}`"
+    melt_mode = str(manifest.get("melt_ak3_mode", ""))
+    if variant_label.lower() == "melt" and melt_mode:
+        ak3_cell += " (full modules + DTB)" if melt_mode == "marble-melt" else " (boot-image menu)"
+
+    rows = [
+        ("Variant & ROM", f"`{variant_label}` (**{rom}**)"),
+        ("Kernel Source", f"`{manifest.get('kernel_repository', 'Pzqqt/android_kernel_xiaomi_marble')}@{manifest.get('kernel_ref', '')}` (`{manifest.get('short_sha') or 'n/a'}`)"),
+        ("Kernel `uname`", f"`{uname_rel}`"),
+        ("Root Manager", ksu_cell),
+        ("SUSFS", susfs_cell),
+        ("AnyKernel3", ak3_cell),
+    ]
+    if manifest.get("extra_kconfig"):
+        rows.append(("Extra Kconfig", f"`{manifest['extra_kconfig']}`"))
+    rows.append(("ZIP & SHA-256", f"`{zip_size}` · `{zip_sha}`"))
+
+    lines = [f"### `{zip_name}`", "", "| Field | Value |", "| --- | --- |"]
+    for field, val in rows:
+        lines.append(f"| **{field}** | {_md_escape(val)} |")
+    lines.append("")
+    return lines
+
+
+def generate_release_notes(
+    artifacts_dir: Path,
+    *,
+    managers_json: Path = DEFAULT_MANAGERS_JSON,
+    run_number: str = "",
+    run_url: str = "",
+) -> str:
+    managers_cfg = json.loads(managers_json.read_text(encoding="utf-8")) if managers_json.is_file() else {}
+    std_manifests = sorted(artifacts_dir.rglob("build-manifest.json"))
+    pzqqt_manifests = sorted(artifacts_dir.rglob("pzqqt-manifest.json"))
+
+    lines = ["## Automated Kernel Build Release", ""]
+    if run_number and run_url:
+        lines.append(f"Built from workflow run [#{run_number}]({run_url}). Pick the ZIP that matches your ROM.")
+        lines.append("")
+    elif run_number:
+        lines.append(f"Built from workflow run #{run_number}. Pick the ZIP that matches your ROM.")
+        lines.append("")
+
+    rendered_any = False
+    for path in std_manifests:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        lines.extend(_render_standard_section(data, managers_cfg))
+        rendered_any = True
+
+    for path in pzqqt_manifests:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        lines.extend(_render_pzqqt_section(data, managers_cfg))
+        rendered_any = True
+
+    if not rendered_any:
+        zips = sorted(artifacts_dir.rglob("*.zip"))
+        lines.append("### Artifacts")
+        lines.append("")
+        for zp in zips:
+            sha_file = zp.with_name(zp.name + ".sha256")
+            sha = sha_file.read_text(encoding="utf-8").split()[0] if sha_file.is_file() else "n/a"
+            lines.append(f"- `{zp.name}` (`{_fmt_mib(zp.stat().st_size)}`) — SHA-256: `{sha}`")
+        lines.append("")
+
+    lines.extend(
+        [
+            "---",
+            "Verify downloads with `sha256sum -c <filename>.zip.sha256` before flashing.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifacts-dir", type=Path, required=True, help="Directory holding downloaded workflow artifacts")
+    parser.add_argument("--output", type=Path, required=True, help="Destination Markdown file for gh release --notes-file")
+    parser.add_argument("--managers-json", type=Path, default=DEFAULT_MANAGERS_JSON, help="Path to config/managers.json")
+    parser.add_argument("--run-number", default="", help="GitHub Actions run number")
+    parser.add_argument("--run-url", default="", help="GitHub Actions run URL")
+    args = parser.parse_args(argv)
+
+    notes = generate_release_notes(
+        args.artifacts_dir,
+        managers_json=args.managers_json,
+        run_number=args.run_number,
+        run_url=args.run_url,
+    )
+    args.output.write_text(notes, encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

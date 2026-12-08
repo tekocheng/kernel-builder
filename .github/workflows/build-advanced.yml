@@ -613,15 +613,22 @@ jobs:
       - name: Publish draft
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -euo pipefail
           mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.sha256' \))
           if (( ${#files[@]} == 0 )); then
             echo "::error::No zip files were produced"
             exit 1
           fi
+          python3 scripts/generate_release_notes.py \
+            --artifacts-dir artifacts \
+            --output release-notes.md \
+            --run-number "${GITHUB_RUN_NUMBER}" \
+            --run-url "${RUN_URL}"
           tag="${{ inputs.device }}-r${GITHUB_RUN_NUMBER}"
           gh release create "${tag}" "${files[@]}" \
             --draft \
             --target "${GITHUB_SHA}" \
             --title "${{ inputs.device }} kernel r${GITHUB_RUN_NUMBER}" \
-            --notes "Built from workflow run ${GITHUB_RUN_NUMBER}. Pick the ZIP that matches your ROM."
+            --notes-file release-notes.md

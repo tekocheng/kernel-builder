@@ -166,6 +166,38 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         ),
         ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
     ]
+    pzqqt_manifest = {
+        "schema_version": 1,
+        "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "variant_label": variant_label,
+        "rom": "HyperOS" if variant_label.lower() == "melt" else "AOSP",
+        "kernel_repository": "Pzqqt/android_kernel_xiaomi_marble",
+        "kernel_ref": kernel_ref,
+        "short_sha": short_sha,
+        "kernel_release": uname_release,
+        "custom_localversion": custom_uname,
+        "ksu_repo": ksu_repo,
+        "ksu_ref": ksu_ref,
+        "ksu_commit": ksu_commit,
+        "ksu_susfs_commit": ksu_susfs_commit if susfs_included else "",
+        "susfs_included": susfs_included,
+        "susfs_channel": susfs_channel,
+        "susfs_branch": susfs_branch,
+        "susfs_version": susfs_version,
+        "susfs_commit": susfs_commit if susfs_included else "",
+        "ak3_repo": ak3_repo,
+        "ak3_ref": ak3_ref,
+        "melt_ak3_mode": env.get("MELT_AK3_MODE", ""),
+        "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
+        "zip_name": zip_name,
+        "zip_size_bytes": zip_path.stat().st_size,
+        "zip_sha256": zip_sum,
+    }
+    (release / "pzqqt-manifest.json").write_text(
+        json.dumps(pzqqt_manifest, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
     markdown = render_table_summary(zip_name, rows, proc_version=proc_version)
     with summary_path.open("a", encoding="utf-8") as fh:
         fh.write(markdown)
@@ -266,6 +298,9 @@ def main() -> None:
         "ccache": env.get("USE_CCACHE", "false") == "true",
         "build_user": env.get("KBUILD_BUILD_USER", ""),
         "build_host": env.get("KBUILD_BUILD_HOST", ""),
+        "kernel_release": read_text(release, "kernel-release.txt", ""),
+        "menu_variants": args.menu_variants,
+        "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
         "anykernel_commit": read_text(release, "anykernel-commit.txt", ""),
         "skipped_techpack": [line for line in read_text(release, "skipped-techpack.txt", "").splitlines() if line],
     }
