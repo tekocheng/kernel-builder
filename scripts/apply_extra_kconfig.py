@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Validate and apply optional extra_kconfig presets and CONFIG_* overrides.
+"""Validate, apply, and verify optional extra_kconfig presets and CONFIG_* overrides.
 
 Accepts comma-, space-, or newline-separated tokens consisting of:
-  - Curated preset names: bbr, ntfs3, lz4, zstd
+  - Curated preset names: bbr, westwood, ntfs3, exfat, erofs, lz4, zstd, wireguard
   - Explicit assignments: CONFIG_FOO=y|n|m|<int>|0x<hex>|"<str>"
 
 All directives are strictly whitelisted and applied exclusively via the kernel
 tree's scripts/config utility using argv lists (never shell evaluation).
+After ``make olddefconfig``, ``--verify`` checks which overrides survived Kconfig
+dependency resolution and optionally writes a concise status file for summaries.
 """
 
 from __future__ import annotations
@@ -25,10 +27,23 @@ PRESETS: dict[str, tuple[tuple[str, str], ...]] = {
         ("DEFAULT_TCP_CONG", '"bbr"'),
         ("NET_SCH_FQ", "y"),
     ),
+    "westwood": (
+        ("TCP_CONG_ADVANCED", "y"),
+        ("TCP_CONG_WESTWOOD", "y"),
+        ("DEFAULT_WESTWOOD", "y"),
+        ("DEFAULT_TCP_CONG", '"westwood"'),
+    ),
     "ntfs3": (
         ("NTFS3_FS", "y"),
         ("NTFS3_LZX_XPRESS", "y"),
         ("NTFS3_FS_POSIX_ACL", "y"),
+    ),
+    "exfat": (
+        ("EXFAT_FS", "y"),
+    ),
+    "erofs": (
+        ("EROFS_FS", "y"),
+        ("EROFS_FS_ZIP", "y"),
     ),
     "lz4": (
         ("CRYPTO_LZ4", "y"),
@@ -37,6 +52,9 @@ PRESETS: dict[str, tuple[tuple[str, str], ...]] = {
     "zstd": (
         ("CRYPTO_ZSTD", "y"),
         ("ZRAM_DEF_COMP_ZSTD", "y"),
+    ),
+    "wireguard": (
+        ("WIREGUARD", "y"),
     ),
 }
 
@@ -146,10 +164,79 @@ def apply_extra_kconfig(kernel_dir: Path, config_file: Path, raw_spec: str) -> l
     return directives
 
 
+CONFIG_SET_RE = re.compile(r"^CONFIG_([A-Z][A-Z0-9_]*)=(.*)$")
+CONFIG_UNSET_RE = re.compile(r"^#\s+CONFIG_([A-Z][A-Z0-9_]*)\s+is not set\s*$")
+
+
+def parse_kconfig_file(config_file: Path) -> dict[str, str]:
+    """Parse a Linux .config file into a {SYMBOL: value} mapping ('n' for unset)."""
+    if not config_file.is_file():
+        raise ExtraKconfigError(f"Kernel config file not found: {config_file}")
+    values: dict[str, str] = {}
+    for raw in config_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        m_set = CONFIG_SET_RE.match(line)
+        if m_set:
+            values[m_set.group(1)] = m_set.group(2)
+            continue
+        m_unset = CONFIG_UNSET_RE.match(line)
+        if m_unset:
+            values[m_unset.group(1)] = "n"
+    return values
+
+
+def verify_extra_kconfig(
+    config_file: Path,
+    raw_spec: str,
+) -> dict[str, list[tuple[str, str, str]]]:
+    """Check which requested extra_kconfig overrides survived olddefconfig.
+
+    Returns ``{"kept": [(sym, wanted, actual), ...], "dropped": [(sym, wanted, actual), ...]}``.
+    """
+    directives = parse_extra_kconfig(raw_spec)
+    if not directives:
+        return {"kept": [], "dropped": []}
+
+    parsed = parse_kconfig_file(config_file)
+    kept: list[tuple[str, str, str]] = []
+    dropped: list[tuple[str, str, str]] = []
+    for sym, wanted in directives:
+        actual = parsed.get(sym, "not set")
+        if wanted == "n":
+            if actual in {"n", "not set"}:
+                kept.append((sym, wanted, actual))
+            else:
+                dropped.append((sym, wanted, actual))
+        else:
+            if actual == wanted:
+                kept.append((sym, wanted, actual))
+            else:
+                dropped.append((sym, wanted, actual))
+    return {"kept": kept, "dropped": dropped}
+
+
+def format_verification_status(result: dict[str, list[tuple[str, str, str]]]) -> str:
+    kept = result["kept"]
+    dropped = result["dropped"]
+    total = len(kept) + len(dropped)
+    if total == 0:
+        return ""
+    if not dropped:
+        return f"{len(kept)}/{total} kept"
+    dropped_names = ", ".join(f"CONFIG_{sym}" for sym, _, _ in dropped[:6])
+    if len(dropped) > 6:
+        dropped_names += f", +{len(dropped) - 6} more"
+    return f"{len(kept)}/{total} kept (dropped: {dropped_names})"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spec", default="", help="Comma/space-separated presets or CONFIG_*=value items")
     parser.add_argument("--validate-only", action="store_true", help="Validate --spec and print normalized string")
+    parser.add_argument("--verify", action="store_true", help="Verify --spec against --config-file after olddefconfig")
+    parser.add_argument("--record", type=Path, default=None, help="Optional file path to write verification summary")
     parser.add_argument("--kernel-dir", type=Path, default=None, help="Path to kernel source root")
     parser.add_argument("--config-file", type=Path, default=None, help="Path to target .config or defconfig")
     args = parser.parse_args(argv)
@@ -158,8 +245,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.validate_only:
             print(normalize_spec(args.spec))
             return 0
+        if args.verify:
+            if args.config_file is None:
+                parser.error("--config-file is required when --verify is set")
+            result = verify_extra_kconfig(args.config_file, args.spec)
+            status = format_verification_status(result)
+            if args.record is not None and status:
+                args.record.parent.mkdir(parents=True, exist_ok=True)
+                args.record.write_text(status + "\n", encoding="utf-8")
+            for sym, wanted, actual in result["dropped"]:
+                print(
+                    f"::warning::extra_kconfig override CONFIG_{sym}={wanted} did not survive olddefconfig (actual: {actual})",
+                    file=sys.stderr,
+                )
+            if status:
+                print(f"Verified extra_kconfig after olddefconfig: {status}")
+            return 0
         if args.kernel_dir is None or args.config_file is None:
-            parser.error("--kernel-dir and --config-file are required unless --validate-only is set")
+            parser.error("--kernel-dir and --config-file are required unless --validate-only or --verify is set")
         applied = apply_extra_kconfig(args.kernel_dir, args.config_file, args.spec)
     except ExtraKconfigError as exc:
         print(f"::error::{exc}", file=sys.stderr)

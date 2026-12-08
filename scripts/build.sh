@@ -628,6 +628,17 @@ apply_droidspaces() {
     --record "${RELEASE}/droidspaces-version.txt"
 }
 
+apply_custom_patches() {
+  if [[ ! -d "${ROOT}/patches" || -z "${SOURCE_KEY:-}" ]]; then
+    return
+  fi
+  python3 "${ROOT}/scripts/apply_custom_patches.py" \
+    --kernel-dir "${KERNEL_DIR}" \
+    --patches-dir "${ROOT}/patches" \
+    --source "${SOURCE_KEY}" \
+    --record "${RELEASE}/custom-patches.txt"
+}
+
 setlocalversion_uses_scmversion() {
   [[ -f "${KERNEL_DIR}/scripts/setlocalversion" ]] && grep -q '\.scmversion' "${KERNEL_DIR}/scripts/setlocalversion"
 }
@@ -864,6 +875,13 @@ make_kernel() {
       --spec "${EXTRA_KCONFIG}"
   fi
   make -C "${KERNEL_DIR}" "${common[@]}" olddefconfig
+  if [[ -n "${EXTRA_KCONFIG:-}" ]]; then
+    python3 "${ROOT}/scripts/apply_extra_kconfig.py" \
+      --verify \
+      --config-file "${out}/.config" \
+      --spec "${EXTRA_KCONFIG}" \
+      --record "${RELEASE}/extra-kconfig-status.txt"
+  fi
   if [[ "${MANAGER}" != "none" ]] && ! grep -Eq '^(CONFIG_KSU=y|CONFIG_KSU=m)$' "${out}/.config"; then
     die "CONFIG_KSU did not stay enabled"
   fi
@@ -994,8 +1012,20 @@ build_techpack() {
   fi
 }
 
+record_build_stats() {
+  local -a stats_args=(--output "${RELEASE}/build-stats.json")
+  if [[ -n "${BUILD_START_EPOCH:-}" && "${BUILD_START_EPOCH}" =~ ^[0-9]+$ ]]; then
+    stats_args+=(--start-epoch "${BUILD_START_EPOCH}")
+  fi
+  if [[ "${USE_CCACHE}" == "true" ]]; then
+    stats_args+=(--run-ccache)
+  fi
+  python3 "${ROOT}/scripts/record_build_stats.py" "${stats_args[@]}" || true
+}
+
 write_build_metadata() {
   local zip_name="$1" menu_variants="${2:-}"
+  record_build_stats
   local -a extra_args=()
   [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && extra_args+=(--step-summary "${GITHUB_STEP_SUMMARY}")
   [[ -n "${menu_variants}" ]] && extra_args+=(--menu-variants "${menu_variants}")
@@ -1162,9 +1192,10 @@ build_patch_variants() {
   log "Preparing manager Kconfig for the stock variant: ${MANAGER_DISPLAY}"
   apply_manager
 
-  # NoMount and Droidspaces are part of every variant, so they go in before the stock build.
+  # NoMount, Droidspaces, and custom patches are part of every variant, so they go in before the stock build.
   apply_nomount
   apply_droidspaces
+  apply_custom_patches
 
   log "Variant stock (no manager)"
   MANAGER=none
@@ -1179,6 +1210,7 @@ build_patch_variants() {
   reset_kernel_tree
   apply_nomount
   apply_droidspaces
+  apply_custom_patches
 
   # One manager after the other, each on a clean tree: manager only, then manager plus SUSFS.
   for key in "${managers[@]}"; do
@@ -1192,6 +1224,7 @@ build_patch_variants() {
       reset_kernel_tree
       apply_nomount
       apply_droidspaces
+      apply_custom_patches
     fi
     first=false
     log "Variant ${key}: ${MANAGER_DISPLAY}"
@@ -1210,6 +1243,7 @@ build_patch_variants() {
         reset_kernel_tree
         apply_nomount
         apply_droidspaces
+        apply_custom_patches
         load_manager "${key}" "${SUSFS_REQUESTED}"
         apply_manager
         record_manager_commit
@@ -1320,6 +1354,7 @@ persist_stage_env() {
     printf 'BUILD_SCOPE=%q\n' "${BUILD_SCOPE}"
     printf 'DEFCONFIG_MODE=%q\n' "${DEFCONFIG_MODE}"
     printf 'DEFCONFIG_SINGLE=%q\n' "${DEFCONFIG_SINGLE:-}"
+    printf 'BUILD_START_EPOCH=%q\n' "${BUILD_START_EPOCH:-$(date +%s)}"
   } > "${STAGE_ENV_FILE}"
   if [[ -n "${GITHUB_PATH:-}" && -n "${TOOLCHAIN_BIN:-}" && -d "${TOOLCHAIN_BIN}" ]]; then
     printf '%s\n' "${TOOLCHAIN_BIN}" >> "${GITHUB_PATH}"
@@ -1351,6 +1386,7 @@ menu_stock_stage() {
     apply_nomount
   fi
   apply_droidspaces
+  apply_custom_patches
   log "Variant stock (no manager)"
   MANAGER=none
   ENABLE_SUSFS=false
@@ -1361,6 +1397,7 @@ menu_stock_stage() {
   reset_kernel_tree
   apply_nomount
   apply_droidspaces
+  apply_custom_patches
 }
 
 menu_manager_stage() {
@@ -1378,6 +1415,7 @@ menu_manager_stage() {
     reset_kernel_tree
     apply_nomount
     apply_droidspaces
+    apply_custom_patches
     log "Variant ${key}: ${MANAGER_DISPLAY}"
     apply_manager
     record_manager_commit
@@ -1401,6 +1439,7 @@ menu_manager_stage() {
     reset_kernel_tree
     apply_nomount
     apply_droidspaces
+    apply_custom_patches
     log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
     apply_manager
     if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
@@ -1445,6 +1484,7 @@ menu_package_stage() {
 
 case "${BUILD_STAGE}" in
   all)
+    BUILD_START_EPOCH="${BUILD_START_EPOCH:-$(date +%s)}"
     install_deps
     fetch_tree
     resolve_defconfig_if_auto
@@ -1458,12 +1498,14 @@ case "${BUILD_STAGE}" in
       record_manager_commit
       apply_nomount
       apply_droidspaces
+      apply_custom_patches
       make_kernel
       record_manager_version
       package_zip
     fi
     ;;
   prepare)
+    BUILD_START_EPOCH="$(date +%s)"
     install_deps
     fetch_tree
     resolve_defconfig_if_auto
@@ -1488,6 +1530,7 @@ case "${BUILD_STAGE}" in
         record_manager_commit
       fi
     fi
+    apply_custom_patches
     make_kernel
     record_manager_version
     package_zip

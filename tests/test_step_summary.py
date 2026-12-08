@@ -33,6 +33,12 @@ class StepSummaryTests(unittest.TestCase):
             (release / "susfs-commit.txt").write_text("45a057536ddba12fd59fb583a8f5375f83be703e\n", encoding="utf-8")
             (release / "susfs-version.txt").write_text('#define SUSFS_VERSION "v2.4.0"\n', encoding="utf-8")
             (release / "droidspaces-version.txt").write_text("gki-kabi\n", encoding="utf-8")
+            (release / "extra-kconfig-status.txt").write_text("5/5 kept\n", encoding="utf-8")
+            (release / "custom-patches.txt").write_text("common/01-fix.patch\n", encoding="utf-8")
+            (release / "build-stats.json").write_text(
+                json.dumps({"duration_seconds": 425, "duration_human": "7m 05s", "summary": "duration `7m 05s` · ccache `85.0%` (170/200 hits)"}),
+                encoding="utf-8",
+            )
             summary = Path(tmp) / "summary.md"
 
             env = os.environ.copy()
@@ -57,6 +63,7 @@ class StepSummaryTests(unittest.TestCase):
                     "SUSFS_REF": "45a057536ddba12fd59fb583a8f5375f83be703e",
                     "ENABLE_NOMOUNT": "true",
                     "NOMOUNT_REF": "dev",
+                    "EXTRA_KCONFIG": "bbr",
                     "TOOLCHAIN": "android-r596125",
                     "LTO": "thin",
                     "BUILD_SCOPE": "image-only",
@@ -89,9 +96,15 @@ class StepSummaryTests(unittest.TestCase):
             self.assertIn("kernelsu=aaaaaaaaaaaa, kernelsu-susfs=019a3c0103a8", md)
             self.assertIn("`v2.4.0`", md)
             self.assertIn("NoMount (`dev`) · Droidspaces (`gki-kabi`)", md)
+            self.assertIn("Extra Kconfig (`bbr`, 5/5 kept)", md)
+            self.assertIn("Patches (`common/01-fix.patch`)", md)
+            self.assertIn("| **Build Stats** | duration `7m 05s` · ccache `85.0%` (170/200 hits) |", md)
             self.assertIn("SHA-256", md)
             manifest = json.loads((release / "build-manifest.json").read_text(encoding="utf-8"))
             self.assertTrue(manifest["features"]["droidspaces"])
+            self.assertEqual(manifest["build"]["extra_kconfig_status"], "5/5 kept")
+            self.assertEqual(manifest["build"]["custom_patches"], ["common/01-fix.patch"])
+            self.assertEqual(manifest["build"]["stats"]["duration_seconds"], 425)
 
     def test_pzqqt_summary_shows_pinned_susfs_kernelsu_commit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -89,6 +89,25 @@ def validate() -> list[str]:
     managers = read_json(ROOT / "config" / "managers.json")
     toolchains = read_json(ROOT / "config" / "toolchains.json")
     patch = read_json(ROOT / "config" / "patch.json")
+    runner = read_json(ROOT / "config" / "runner.json")
+
+    disk_gib = runner.get("disk_threshold_gib")
+    require(isinstance(disk_gib, int) and not isinstance(disk_gib, bool) and disk_gib > 0, "config/runner.json disk_threshold_gib must be a positive integer")
+    swap_cfg = runner.get("swap")
+    require(isinstance(swap_cfg, dict), "config/runner.json needs a 'swap' object")
+    for swap_field in ("size_gb", "size_gb_no_lto", "swappiness"):
+        val = swap_cfg.get(swap_field)
+        require(isinstance(val, int) and not isinstance(val, bool) and val >= 0, f"config/runner.json swap.{swap_field} must be a non-negative integer")
+    hdiff_cfg = runner.get("hdiffpatch")
+    require(isinstance(hdiff_cfg, dict), "config/runner.json needs an 'hdiffpatch' object")
+    require(
+        isinstance(hdiff_cfg.get("version"), str) and bool(re.fullmatch(r"v[0-9][A-Za-z0-9._-]*", hdiff_cfg["version"])),
+        "config/runner.json hdiffpatch.version must look like v4.12.2",
+    )
+    require(
+        isinstance(hdiff_cfg.get("sha256"), str) and bool(re.fullmatch(r"[0-9a-fA-F]{64}", hdiff_cfg["sha256"])),
+        "config/runner.json hdiffpatch.sha256 must contain 64 hex characters",
+    )
     device_dir = ROOT / "config" / "devices"
     devices: dict[str, dict[str, str]] = {}
     for pattern in ("*.conf", "*.env"):
@@ -244,6 +263,7 @@ def validate() -> list[str]:
     custom_workflow = (ROOT / ".github" / "workflows" / "build-custom.yml").read_text(encoding="utf-8")
     call_inputs = section_inputs(advanced_workflow, "workflow_call", "build-advanced.yml")
     require(len(call_inputs) <= 25, f"build-advanced.yml declares {len(call_inputs)} workflow_call inputs; keep it at 25 or fewer")
+    require("managers" in call_inputs, "build-advanced.yml must declare 'managers' for workflow_call")
     custom_names = ("custom_type", "custom_source", "custom_path")
     for name in custom_names:
         require(name in call_inputs, f"build-advanced.yml must declare {name} for workflow_call")
@@ -260,11 +280,19 @@ def validate() -> list[str]:
     pzqqt_workflow_path = ROOT / ".github" / "workflows" / "build-pzqqt.yml"
     if pzqqt_workflow_path.is_file():
         pzqqt_workflow = pzqqt_workflow_path.read_text(encoding="utf-8")
+        pzqqt_inputs = section_inputs(pzqqt_workflow, "workflow_dispatch", "build-pzqqt.yml")
+        require(len(pzqqt_inputs) <= 25, f"build-pzqqt.yml declares {len(pzqqt_inputs)} workflow_dispatch inputs; GitHub allows at most 25")
+        pzqqt_variants = sorted(workflow_choice_options(pzqqt_workflow, "variant"))
+        require(
+            pzqqt_variants == ["bouquet", "melt"],
+            f"build-pzqqt.yml choice 'variant' mismatch. Expected ['bouquet', 'melt'], found {pzqqt_variants}",
+        )
         pzqqt_susfs = sorted(workflow_choice_options(pzqqt_workflow, "susfs"))
         require(
             pzqqt_susfs == expected_choices["susfs"],
             f"build-pzqqt.yml choice 'susfs' mismatch. Expected {expected_choices['susfs']}, found {pzqqt_susfs}",
         )
+        require("llvm-slim-23.1.7" in toolchains, "config/toolchains.json must define llvm-slim-23.1.7 for build-pzqqt.yml")
     custom_forward = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", custom_workflow)
     require(custom_forward is not None, "build-custom.yml must pass its inputs to build-advanced.yml with a 'with:' block")
     require(re.search(r"(?m)^    secrets: inherit\s*$", custom_workflow) is not None, "build-custom.yml must pass secrets to build-advanced.yml with 'secrets: inherit'")
@@ -323,7 +351,7 @@ def validate() -> list[str]:
     for tool in ("hpatchz", "keycheck"):
         require((ROOT / "ak3" / "tools-extra" / tool).is_file(), f"Missing ak3/tools-extra/{tool}")
 
-    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/build_melt.sh", "scripts/prepare_marble_melt.py", "scripts/check_susfs_updates.py", "scripts/apply_susfs_compat.py", "scripts/apply_droidspaces.py", "scripts/apply_extra_kconfig.py", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/generate_release_notes.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
+    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/build_melt.sh", "scripts/prepare_marble_melt.py", "scripts/check_susfs_updates.py", "scripts/apply_susfs_compat.py", "scripts/apply_droidspaces.py", "scripts/apply_extra_kconfig.py", "scripts/apply_custom_patches.py", "scripts/record_build_stats.py", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/generate_release_notes.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
         require((ROOT / script).is_file(), f"Missing required script: {script}")
     build_script = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
     require("trap redact_plan_artifact EXIT" in build_script, "build.sh must redact plan.env on every exit")

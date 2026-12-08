@@ -21,6 +21,17 @@ def read_text(directory: Path, name: str, default: str = "") -> str:
         return default
 
 
+def read_json_file(directory: Path, name: str) -> dict[str, object]:
+    path = directory / name
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -166,8 +177,19 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         ),
         ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
     ]
+    extra_kconfig_status = read_text(release, "extra-kconfig-status.txt", "")
+    custom_patches = [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line]
+    build_stats = read_json_file(release, "build-stats.json")
+
     if env.get("EXTRA_KCONFIG"):
-        rows.insert(-1, ("Extra Kconfig", f"`{env['EXTRA_KCONFIG']}`"))
+        ek_val = f"`{env['EXTRA_KCONFIG']}`"
+        if extra_kconfig_status:
+            ek_val += f" ({extra_kconfig_status})"
+        rows.insert(-1, ("Extra Kconfig", ek_val))
+    if custom_patches:
+        rows.insert(-1, ("Custom Patches", ", ".join(f"`{p}`" for p in custom_patches)))
+    if build_stats.get("summary"):
+        rows.insert(-1, ("Build Stats", str(build_stats["summary"])))
     pzqqt_manifest = {
         "schema_version": 1,
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -191,6 +213,9 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         "ak3_ref": ak3_ref,
         "melt_ak3_mode": env.get("MELT_AK3_MODE", ""),
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
+        "extra_kconfig_status": extra_kconfig_status,
+        "custom_patches": custom_patches,
+        "build_stats": build_stats,
         "zip_name": zip_name,
         "zip_size_bytes": zip_path.stat().st_size,
         "zip_sha256": zip_sum,
@@ -291,6 +316,9 @@ def main() -> None:
         "git_commit": read_text(release, "toolchain-commit.txt", ""),
         "version": read_text(release, "toolchain-version.txt", ""),
     }
+    extra_kconfig_status = read_text(release, "extra-kconfig-status.txt", "")
+    custom_patches = [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line]
+    build_stats = read_json_file(release, "build-stats.json")
     build = {
         "lto": env.get("LTO", ""),
         "scope": env.get("BUILD_SCOPE", ""),
@@ -303,6 +331,9 @@ def main() -> None:
         "kernel_release": read_text(release, "kernel-release.txt", ""),
         "menu_variants": args.menu_variants,
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
+        "extra_kconfig_status": extra_kconfig_status,
+        "custom_patches": custom_patches,
+        "stats": build_stats,
         "anykernel_commit": read_text(release, "anykernel-commit.txt", ""),
         "skipped_techpack": [line for line in read_text(release, "skipped-techpack.txt", "").splitlines() if line],
     }
@@ -409,7 +440,13 @@ def main() -> None:
         if features["droidspaces"]:
             extras.append(f"Droidspaces (`{features['droidspaces_version'] or 'enabled'}`)")
         if build["extra_kconfig"]:
-            extras.append(f"Extra Kconfig (`{build['extra_kconfig']}`)")
+            ek_label = f"Extra Kconfig (`{build['extra_kconfig']}`"
+            if build["extra_kconfig_status"]:
+                ek_label += f", {build['extra_kconfig_status']}"
+            ek_label += ")"
+            extras.append(ek_label)
+        if build["custom_patches"]:
+            extras.append(f"Patches ({', '.join(f'`{p}`' for p in build['custom_patches'])})")
         extras_cell = " · ".join(extras) if extras else "none"
 
         tc_cell = f"`{compiler['name']}`"
@@ -429,6 +466,8 @@ def main() -> None:
             ("Toolchain", tc_cell),
             ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
         ]
+        if build["stats"].get("summary"):
+            rows.insert(-1, ("Build Stats", str(build["stats"]["summary"])))
         markdown = render_table_summary(
             args.zip_name,
             rows,

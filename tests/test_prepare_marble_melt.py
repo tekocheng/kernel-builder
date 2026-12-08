@@ -336,6 +336,37 @@ class PrepareMarbleMeltTests(unittest.TestCase):
             self.assertEqual(result["modules"]["vendor_dlkm_ko"], 1)
             self.assertEqual((ak3 / "_dtb" / "dtb").read_bytes(), FAKE_DTB)
 
+    def test_resolve_release_zip_url_supports_auto_and_skips_drafts(self) -> None:
+        expected = "https://github.com/Pzqqt/android_kernel_xiaomi_marble/releases/download/v1/Melt-marble-20261201-multi.zip"
+
+        def fake_fetch(_repo: str) -> list[dict]:
+            return [
+                {
+                    "draft": True,
+                    "assets": [
+                        {
+                            "name": "Melt-marble-draft.zip",
+                            "browser_download_url": "https://github.com/Pzqqt/android_kernel_xiaomi_marble/releases/download/draft/Melt-marble-draft.zip",
+                        }
+                    ],
+                },
+                {
+                    "draft": False,
+                    "assets": [
+                        {"name": "Bouquet-Kernel-20261201.zip", "browser_download_url": "https://github.com/example/b.zip"},
+                        {"name": "Melt-marble-20261201-multi.zip", "browser_download_url": expected},
+                    ],
+                },
+            ]
+
+        self.assertEqual(prep.resolve_release_zip_url("auto", fetcher=fake_fetch), expected)
+        self.assertEqual(prep.resolve_release_zip_url("AUTO", fetcher=fake_fetch), expected)
+        self.assertEqual(prep.resolve_release_zip_url(expected, fetcher=fake_fetch), expected)
+        self.assertEqual(prep.resolve_release_zip_url("", fetcher=fake_fetch), "")
+
+        with self.assertRaises(prep.PrepareError):
+            prep.resolve_release_zip_url("auto", fetcher=lambda _repo: [{"draft": False, "assets": []}])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,7 +27,7 @@ on:
         type: string
         default: ""
       melt_release_zip_url:
-        description: "Optional HTTPS URL to an official Melt-marble-*.zip release to enable full Pzqqt/AnyKernel3@Marble-Melt packaging with HyperOS modules & DTB (leave blank for safe osm0sis/AnyKernel3 boot-image menu)"
+        description: "Optional 'auto' (latest official Melt-marble-*.zip) or HTTPS URL to enable full Pzqqt/AnyKernel3@Marble-Melt packaging with HyperOS modules & DTB (blank = safe osm0sis/AnyKernel3 boot-image menu)"
         type: string
         default: ""
       kernel_name:
@@ -98,6 +98,7 @@ jobs:
       - name: Resolve variant defaults, SUSFS channel, and shared configs
         id: resolve
         env:
+          GH_TOKEN: ${{ github.token }}
           INPUT_VARIANT: ${{ inputs.variant }}
           INPUT_KERNEL_REF: ${{ inputs.kernel_ref }}
           INPUT_AK3_REF: ${{ inputs.ak3_ref }}
@@ -128,7 +129,7 @@ jobs:
               default_kernel_ref="melt-rebase-4LazyGoogle"
               variant_label="Melt"
               if [[ -n "${melt_release_zip_url}" ]]; then
-                melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py --check-url "${melt_release_zip_url}")"
+                melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py --resolve-url "${melt_release_zip_url}")"
                 ak3_repo="Pzqqt/AnyKernel3"
                 default_ak3_ref="Marble-Melt"
                 melt_ak3_mode="marble-melt"
@@ -318,8 +319,14 @@ jobs:
       - name: Record kernel revision and apply optional custom uname
         run: |
           set -euo pipefail
+          echo "BUILD_START_EPOCH=$(date +%s)" >> "${GITHUB_ENV}"
           echo "SHORT_SHA=$(git -C pzqqt-kernel rev-parse --short=12 HEAD)" >> "${GITHUB_ENV}"
           echo "BUILD_DATE=$(date -u +'%Y%m%d')" >> "${GITHUB_ENV}"
+          python3 scripts/apply_custom_patches.py \
+            --kernel-dir pzqqt-kernel \
+            --patches-dir patches \
+            --source "${VARIANT}" \
+            --record release/custom-patches.txt
           if [[ -n "${CUSTOM_LOCALVERSION}" && "${VARIANT}" == "bouquet" ]]; then
             pzqqt-kernel/scripts/config \
               --file pzqqt-kernel/arch/arm64/configs/marble_defconfig \
@@ -354,6 +361,13 @@ jobs:
               cd pzqqt-kernel
               bash ./build_bouquet.sh "${ccache_flag[@]}"
             )
+            if [[ -n "${EXTRA_KCONFIG}" && -f pzqqt-kernel/out/.config ]]; then
+              python3 scripts/apply_extra_kconfig.py \
+                --verify \
+                --config-file pzqqt-kernel/out/.config \
+                --spec "${EXTRA_KCONFIG}" \
+                --record release/extra-kconfig-status.txt
+            fi
             cp -a "${HOME}/Bouquet_marble_out/." "${DIST_DIR}/"
           else
             KDIR="${GITHUB_WORKSPACE}/pzqqt-kernel" \
@@ -362,6 +376,7 @@ jobs:
             USE_CCACHE="${INPUT_CCACHE}" \
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
             EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
+            EXTRA_KCONFIG_RECORD="${GITHUB_WORKSPACE}/release/extra-kconfig-status.txt" \
             bash scripts/build_melt.sh -- Image
           fi
 
@@ -449,9 +464,18 @@ jobs:
             bash scripts/build_melt.sh --noclean --susfs -- Image
           fi
 
-      - name: Show ccache stats
-        if: ${{ inputs.ccache }}
-        run: ccache --show-stats || true
+      - name: Record build & ccache stats
+        env:
+          INPUT_CCACHE: ${{ inputs.ccache }}
+        run: |
+          set -euo pipefail
+          stats_args=(--output release/build-stats.json --start-epoch "${BUILD_START_EPOCH:-0}")
+          if [[ "${INPUT_CCACHE}" == "true" ]]; then
+            ccache_file="${RUNNER_TEMP:-/tmp}/ccache-stats.txt"
+            ccache --show-stats | tee "${ccache_file}" || true
+            stats_args+=(--ccache-stats-file "${ccache_file}")
+          fi
+          python3 scripts/record_build_stats.py "${stats_args[@]}" || true
 
       - name: Checkout AnyKernel3 (${{ steps.resolve.outputs.ak3_repo }}@${{ steps.resolve.outputs.ak3_ref }})
         uses: actions/checkout@v7

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import json
 import os
 import posixpath
 import re
@@ -21,9 +22,15 @@ import stat
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
+import urllib.request
 import zipfile
 from pathlib import Path
+from typing import Callable
+
+DEFAULT_MELT_RELEASES_REPO = "Pzqqt/android_kernel_xiaomi_marble"
+MELT_ASSET_RE = re.compile(r"^Melt-marble-.*\.zip$", re.IGNORECASE)
 
 REQUIRED_NESTED_ARCHIVES = ("_modules_hyperos.7z", "_dtb.7z")
 REQUIRED_LOAD_FILES = (
@@ -67,6 +74,65 @@ def validate_release_zip_url(raw_url: str) -> str:
     ):
         raise PrepareError(f"melt_release_zip_url IP '{host}' is not allowed")
     return url
+
+
+def fetch_github_releases(repo: str, per_page: int = 20) -> list[dict]:
+    """Fetch recent GitHub releases for owner/repo."""
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        raise PrepareError(f"Invalid GitHub repository for Melt releases: {repo!r}")
+    url = f"https://api.github.com/repos/{repo}/releases?per_page={per_page}"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "kernel-builder-marble-melt/1.0",
+    }
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    if token.strip():
+        headers["Authorization"] = f"Bearer {token.strip()}"
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
+        raise PrepareError(f"Failed to query GitHub releases for {repo}: {exc}") from exc
+    if not isinstance(payload, list):
+        raise PrepareError(f"Unexpected GitHub releases payload for {repo}")
+    return payload
+
+
+def resolve_latest_melt_release_zip_url(
+    repo: str = DEFAULT_MELT_RELEASES_REPO,
+    *,
+    fetcher: Callable[[str], list[dict]] = fetch_github_releases,
+) -> str:
+    """Resolve the newest non-draft Melt-marble-*.zip asset URL from GitHub Releases."""
+    releases = fetcher(repo)
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft"):
+            continue
+        assets = release.get("assets") or []
+        for asset in assets:
+            if not isinstance(asset, dict):
+                continue
+            name = str(asset.get("name", ""))
+            dl_url = str(asset.get("browser_download_url", ""))
+            if MELT_ASSET_RE.fullmatch(name) and dl_url:
+                return validate_release_zip_url(dl_url)
+    raise PrepareError(f"No Melt-marble-*.zip asset found in recent GitHub releases of {repo}")
+
+
+def resolve_release_zip_url(
+    raw_value: str,
+    *,
+    repo: str = DEFAULT_MELT_RELEASES_REPO,
+    fetcher: Callable[[str], list[dict]] = fetch_github_releases,
+) -> str:
+    """Resolve 'auto' to the latest official Melt release ZIP URL, or validate an explicit HTTPS URL."""
+    val = raw_value.strip()
+    if not val:
+        return ""
+    if val.lower() == "auto":
+        return resolve_latest_melt_release_zip_url(repo=repo, fetcher=fetcher)
+    return validate_release_zip_url(val)
 
 
 def _is_safe_relpath(raw_path: str) -> bool:
@@ -349,6 +415,15 @@ def prepare_marble_melt(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-url", help="Validate melt_release_zip_url and print the normalized URL")
+    parser.add_argument(
+        "--resolve-url",
+        help="Validate melt_release_zip_url or resolve 'auto' to the latest Melt-marble-*.zip release",
+    )
+    parser.add_argument(
+        "--releases-repo",
+        default=DEFAULT_MELT_RELEASES_REPO,
+        help="GitHub owner/repo queried when --resolve-url auto is used",
+    )
     parser.add_argument("--release-zip", type=Path, help="Path to downloaded Melt-marble-*.zip release")
     parser.add_argument("--ak3-dir", type=Path, help="Path to Pzqqt/AnyKernel3@Marble-Melt checkout")
     parser.add_argument("--dist-dir", type=Path, help="Path to built kernel Image* directory")
@@ -359,6 +434,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.check_url is not None:
             print(validate_release_zip_url(args.check_url))
+            return 0
+        if args.resolve_url is not None:
+            print(resolve_release_zip_url(args.resolve_url, repo=args.releases_repo))
             return 0
 
         missing = [

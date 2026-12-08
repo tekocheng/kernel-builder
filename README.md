@@ -19,7 +19,7 @@ Automated GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`
 | **Build Kernel Custom** | `build-custom.yml` | Build any external repo manifest or Git kernel repository (`owner/repo#branch`) with the full Advanced pipeline. |
 | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified workflow for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci` for AOSP via `Pzqqt/AnyKernel3@Marble-Bouquet`, or `melt-rebase-4LazyGoogle` for HyperOS via `osm0sis/AnyKernel3` + HDiffPatch menu). Shares `config/patch.json`, `config/toolchains.json`, and `config/runner.json`. |
 | **Validate Builder** *(auto)* | `validate.yml` | Runs `scripts/validate.py`, unit tests, `bash -n`, `shellcheck`, and Python bytecode checks on every push and PR. |
-| **Check SUSFS Stable Updates** *(daily)* | `check-updates.yml` | Checks `simonpunk/susfs4ksu` branches and synced KernelSU commits against `config/patch.json` and reports updates in Step Summary and Telegram. |
+| **Check SUSFS Stable Updates** *(daily)* | `check-updates.yml` | Checks `simonpunk/susfs4ksu` branches and synced KernelSU commits against `config/patch.json`, reports updates in Step Summary and Telegram, and optionally opens/updates an automated Pull Request. |
 | **Cleanup** *(daily)* | `cleanup.yml` | Trims old workflow runs and stale `ccache` entries while keeping the newest cache per source and preserving toolchain caches. |
 
 3. Fill in your options and click **Run workflow**.
@@ -46,7 +46,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 ### Pzqqt `Bouquet / Melt` (`build-pzqqt.yml`)
 1. Resolves variant defaults, `susfs` channel (`latest`, `stable`, or `none`) from `config/patch.json`, Slim LLVM from `config/toolchains.json`, and HDiffPatch from `config/runner.json`.
 2. Compiles Stock + modules, plain KernelSU (`ksu_ref`), and optional KernelSU + SUSFS (automatically pinning official `tiann/KernelSU` when `susfs=stable` is selected and `ksu_ref` is left at `main`).
-3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Melt-marble-*-multi.zip` — defaulting to the safe `osm0sis/AnyKernel3` boot-image HDiffPatch menu, or switching to full `Pzqqt/AnyKernel3@Marble-Melt` (real HyperOS modules, DTB/DTBO, and `vmlinux.symvers` kABI simulation via `scripts/prepare_marble_melt.py`) when `melt_release_zip_url` is supplied — and posts the GitHub Step Summary table.
+3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Melt-marble-*-multi.zip` — defaulting to the safe `osm0sis/AnyKernel3` boot-image HDiffPatch menu, or switching to full `Pzqqt/AnyKernel3@Marble-Melt` (real HyperOS modules, DTB/DTBO, and `vmlinux.symvers` kABI simulation via `scripts/prepare_marble_melt.py`) when `melt_release_zip_url` is set to `auto` (latest official release) or an explicit HTTPS URL — and posts the GitHub Step Summary table.
 
 ---
 
@@ -97,7 +97,8 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
   - **Automatic official KernelSU pinning on `susfs=stable`**: When `susfs=stable` is chosen, official `kernelsu` automatically checks out the matching upstream KernelSU commit (`ksu_refs` per branch in `config/patch.json`) on SUSFS-enabled variants. In `image-menu` and `build-pzqqt.yml`, the plain non-SUSFS KernelSU variant stays on `main` while only `KernelSU + SUSFS` switches to the pinned commit. Forks (`kernelsu-next`, `sukisu-nova`, `bakasu`) are untouched, and any explicit manual `manager_ref` / `ksu_ref` always takes precedence.
 - **NoMount (`config/patch.json`)**: `none`, `dev`, or `stable` (`v2.3.1`). Skipped automatically on `shinkai` (`builtin_nomount: true`).
 - **Droidspaces (`scripts/apply_droidspaces.py`)**: Opt-in GKI kABI-safe container patches (`droidspaces=true`) based on the official Droidspaces kernel configuration guide.
-- **Extra Kconfig (`scripts/apply_extra_kconfig.py`)**: Optional `extra_kconfig` input available across all build workflows supporting shorthand presets (`bbr`, `ntfs3`, `lz4`, `zstd`) and validated `CONFIG_NAME=y|n|m|<int>|"<str>"` overrides applied safely via `scripts/config` before `olddefconfig`.
+- **Extra Kconfig (`scripts/apply_extra_kconfig.py`)**: Optional `extra_kconfig` input available across all build workflows supporting shorthand presets (`bbr`, `westwood`, `ntfs3`, `exfat`, `erofs`, `lz4`, `zstd`, `wireguard`) and validated `CONFIG_NAME=y|n|m|<int>|"<str>"` overrides applied safely via `scripts/config` before `olddefconfig`, then verified post-`olddefconfig` (`--verify`) with kept/dropped status reported in warnings and Step Summary.
+- **Custom Local Patches (`patches/` & `scripts/apply_custom_patches.py`)**: Optional unified diffs placed in `patches/common/*.patch` or `patches/<source_key>/*.patch` are automatically applied (idempotently) before compilation and recorded in provenance metadata. See `patches/README.md`.
 
 ---
 
@@ -108,8 +109,8 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 - **Full LTO + KCFI fixup on Linux 6.6**: When building 6.6 trees (such as Evolution X `cnb-6.6`) with `lto=full` and `CONFIG_CFI_CLANG=y`, `scripts/build.sh` automatically moves arm64 `cpu_replace_ttbr1()` out-of-line from `mmu_context.h` into `mmu.c` to prevent Clang Full LTO `undefined symbol: __kcfi_typeid_idmap_cpu_replace_ttbr1` linker errors.
 - **Thin LTO recommended for `image-menu`**: Multi-manager menus link several kernels back-to-back in one job; `lto=thin` avoids OOM and timeouts.
 - **Checksum-verified downloads**: All URL toolchains and `HDiffPatch v4.12.2` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`, configured in `config/runner.json`) are SHA-256 verified before extraction.
-- **Structured Step Summaries & Provenance**: Every completed workflow writes `build-manifest.json`, `build-info.txt`, `.sha256`, and a structured Markdown table in GitHub Actions `$GITHUB_STEP_SUMMARY`.
-- **CI Guardrails & Dependabot**: `validate.yml` verifies config schemas, workflow dropdown sync (all 4 workflows), unit tests, `bash -n`, and `shellcheck -x -S warning`. `.github/dependabot.yml` keeps GitHub Actions versions updated weekly.
+- **Structured Step Summaries, Build Stats & Provenance**: Every completed workflow writes `build-manifest.json`, `build-info.txt`, `build-stats.json` (compile duration and `ccache` hit rate via `scripts/record_build_stats.py`), `.sha256`, and a structured Markdown table in GitHub Actions `$GITHUB_STEP_SUMMARY`.
+- **CI Guardrails & Dependabot**: `validate.yml` verifies config schemas (including `config/runner.json`), workflow dropdown sync (all 4 workflows), unit tests, `bash -n`, and `shellcheck -x -S warning`. `.github/dependabot.yml` keeps GitHub Actions versions updated weekly.
 
 ---
 
@@ -127,7 +128,7 @@ Set repository variable `TELEGRAM_SEND_ZIP=false` if you prefer text-only notifi
 ## Maintenance & Local Testing
 
 ### Updating SUSFS Stable
-When `simonpunk/susfs4ksu` publishes a new stable commit, **you only need to edit `config/patch.json`**:
+When `simonpunk/susfs4ksu` publishes a new stable commit, `check-updates.yml` automatically detects it and can open/update a Pull Request for `config/patch.json` (enable **Allow GitHub Actions to create and approve pull requests** under *Settings → Actions → General* for Auto-PR). To update manually, **you only need to edit `config/patch.json`**:
 1. Update `susfs.channels.stable.ref` and `refs["gki-android12-5.10"]` / `refs["gki-android15-6.6"]`.
 2. Update `ksu_ref` and `ksu_refs[...]` with the `Latest synced KernelSU commit` listed in the SUSFS release commit message.
 3. No script or unit test edits are required—both `build-advanced.yml` and `build-pzqqt.yml` pick up the new pins automatically.

@@ -115,6 +115,67 @@ class ExtraKconfigTests(unittest.TestCase):
             text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
             self.assertIn("extra_kconfig:", text, f"{wf_name} missing extra_kconfig input")
 
+    def test_new_presets_expand_expected_symbols(self) -> None:
+        parsed = dict(ek.parse_extra_kconfig("wireguard, exfat, erofs, westwood"))
+        self.assertEqual(parsed["WIREGUARD"], "y")
+        self.assertEqual(parsed["EXFAT_FS"], "y")
+        self.assertEqual(parsed["EROFS_FS"], "y")
+        self.assertEqual(parsed["EROFS_FS_ZIP"], "y")
+        self.assertEqual(parsed["TCP_CONG_WESTWOOD"], "y")
+        self.assertEqual(parsed["DEFAULT_TCP_CONG"], '"westwood"')
+
+    def test_verify_extra_kconfig_reports_kept_and_dropped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            cfg = tmp / ".config"
+            cfg.write_text(
+                "\n".join(
+                    [
+                        "CONFIG_WIREGUARD=y",
+                        "CONFIG_EXFAT_FS=y",
+                        "# CONFIG_DEBUG_INFO is not set",
+                        "CONFIG_FOO_STUBBORN=y",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            res = ek.verify_extra_kconfig(
+                cfg,
+                "wireguard, exfat, ntfs3, CONFIG_DEBUG_INFO=n, CONFIG_FOO_STUBBORN=n",
+            )
+            kept_syms = [s for s, _, _ in res["kept"]]
+            dropped_syms = [s for s, _, _ in res["dropped"]]
+            self.assertEqual(kept_syms, ["WIREGUARD", "EXFAT_FS", "DEBUG_INFO"])
+            self.assertEqual(
+                dropped_syms,
+                ["NTFS3_FS", "NTFS3_LZX_XPRESS", "NTFS3_FS_POSIX_ACL", "FOO_STUBBORN"],
+            )
+            status = ek.format_verification_status(res)
+            self.assertIn("3/7 kept", status)
+            self.assertIn("CONFIG_NTFS3_FS", status)
+
+            rec = tmp / "extra-kconfig-status.txt"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "apply_extra_kconfig.py"),
+                    "--verify",
+                    "--config-file",
+                    str(cfg),
+                    "--spec",
+                    "wireguard, ntfs3",
+                    "--record",
+                    str(rec),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("::warning::extra_kconfig override CONFIG_NTFS3_FS=y", proc.stderr)
+            self.assertIn("1/4 kept", rec.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

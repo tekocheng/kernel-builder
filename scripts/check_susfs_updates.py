@@ -291,13 +291,74 @@ def send_telegram_alert(
     return sent
 
 
+def apply_updates_to_patch_config(
+    patch_config_path: Path,
+    results: list[dict[str, object]],
+) -> bool:
+    """Update config/patch.json stable pins from detected updates. Returns True if modified."""
+    raw_before = patch_config_path.read_text(encoding="utf-8")
+    config = json.loads(raw_before)
+    stable = config["susfs"]["channels"]["stable"]
+    refs = stable.setdefault("refs", {})
+    ksu_refs = stable.setdefault("ksu_refs", {})
+
+    changed = False
+    for item in results:
+        if not item.get("has_update"):
+            continue
+        branch = str(item["branch"])
+        new_ref = str(item.get("latest_release_ref") or "").lower()
+        new_ksu = str(item.get("recommended_ksu_ref") or "").lower()
+        if new_ref and refs.get(branch, "").lower() != new_ref:
+            refs[branch] = new_ref
+            changed = True
+        if new_ksu and ksu_refs.get(branch, "").lower() != new_ksu:
+            ksu_refs[branch] = new_ksu
+            changed = True
+
+    default_branch = "gki-android12-5.10"
+    if default_branch in refs and stable.get("ref", "").lower() != refs[default_branch].lower():
+        stable["ref"] = refs[default_branch]
+        changed = True
+    if default_branch in ksu_refs and stable.get("ksu_ref", "").lower() != ksu_refs[default_branch].lower():
+        stable["ksu_ref"] = ksu_refs[default_branch]
+        changed = True
+
+    if not changed:
+        return False
+
+    raw_after = json.dumps(config, indent=2) + "\n"
+    if raw_after == raw_before:
+        return False
+    patch_config_path.write_text(raw_after, encoding="utf-8")
+    return True
+
+
+def render_pr_body(results: list[dict[str, object]], run_url: str = "") -> str:
+    lines = [
+        "Automated update of `config/patch.json` stable SUSFS and synced official KernelSU pins.",
+        "",
+        render_step_summary(results).strip(),
+        "",
+    ]
+    if run_url:
+        lines.append(f"Triggered by workflow run: {run_url}")
+        lines.append("")
+    lines.append("Please wait for `Validate Builder` to pass before merging.")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_PATCH_CONFIG, help="Path to config/patch.json")
     parser.add_argument("--step-summary", type=Path, default=None, help="Append Markdown report to this file")
     parser.add_argument("--send-telegram", action="store_true", help="Send Telegram notification when updates are found")
     parser.add_argument("--notify-always", action="store_true", help="Send Telegram notification even when up to date")
-    parser.add_argument("--run-url", default="", help="Optional workflow run URL to include in Telegram alerts")
+    parser.add_argument("--write-config", action="store_true", help="Update --config in place when updates are found")
+    parser.add_argument("--pr-body-out", type=Path, default=None, help="Write Markdown PR body to this file")
+    parser.add_argument("--github-output", type=Path, default=None, help="Append has_update/config_updated outputs here")
+    parser.add_argument("--run-url", default="", help="Optional workflow run URL to include in alerts and PR body")
     args = parser.parse_args(argv)
 
     results = check_all_branches(args.config)
@@ -309,6 +370,21 @@ def main(argv: list[str] | None = None) -> int:
             fh.write(summary_md)
 
     any_update = any(bool(item["has_update"]) for item in results)
+    config_updated = False
+    if args.write_config and any_update:
+        config_updated = apply_updates_to_patch_config(args.config, results)
+        if config_updated:
+            print(f"Updated {args.config} with recommended SUSFS stable pins.")
+
+    if args.pr_body_out is not None:
+        args.pr_body_out.parent.mkdir(parents=True, exist_ok=True)
+        args.pr_body_out.write_text(render_pr_body(results, run_url=args.run_url), encoding="utf-8")
+
+    if args.github_output is not None:
+        with args.github_output.open("a", encoding="utf-8") as fh:
+            fh.write(f"has_update={'true' if any_update else 'false'}\n")
+            fh.write(f"config_updated={'true' if config_updated else 'false'}\n")
+
     if args.send_telegram and (any_update or args.notify_always):
         msg = render_telegram_message(results, run_url=args.run_url)
         send_telegram_alert(

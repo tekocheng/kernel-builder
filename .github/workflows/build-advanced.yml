@@ -153,22 +153,10 @@ on:
         required: false
         type: string
         default: ""
-      build_kernelsu:
+      managers:
         required: false
-        type: boolean
-        default: true
-      build_kernelsu_next:
-        required: false
-        type: boolean
-        default: false
-      build_sukisu_nova:
-        required: false
-        type: boolean
-        default: false
-      build_bakasu:
-        required: false
-        type: boolean
-        default: false
+        type: string
+        default: "kernelsu"
       manager_ref:
         required: false
         type: string
@@ -247,28 +235,43 @@ jobs:
 
       - name: Normalize manager selections
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          CALL_MANAGERS: ${{ inputs.managers }}
           BUILD_KERNELSU: ${{ inputs.build_kernelsu }}
           BUILD_KERNELSU_NEXT: ${{ inputs.build_kernelsu_next }}
           BUILD_SUKISU_NOVA: ${{ inputs.build_sukisu_nova }}
           BUILD_BAKASU: ${{ inputs.build_bakasu }}
         run: |
           python3 - <<'PY'
+          import json
           import os
           from pathlib import Path
 
-          managers = [
-              ("BUILD_KERNELSU", "kernelsu"),
-              ("BUILD_KERNELSU_NEXT", "kernelsu-next"),
-              ("BUILD_SUKISU_NOVA", "sukisu-nova"),
-              ("BUILD_BAKASU", "bakasu"),
-          ]
-          selected = [key for env, key in managers if os.environ.get(env, "").lower() == "true"]
+          known = {k for k in json.loads(Path("config/managers.json").read_text(encoding="utf-8")) if k != "none"}
+          if os.environ.get("EVENT_NAME") == "workflow_call":
+              raw = os.environ.get("CALL_MANAGERS", "")
+              selected = []
+              for token in raw.replace(" ", ",").split(","):
+                  key = token.strip()
+                  if not key:
+                      continue
+                  if key not in known:
+                      raise SystemExit(f"::error::Unknown manager '{key}' passed via workflow_call.managers")
+                  if key not in selected:
+                      selected.append(key)
+          else:
+              managers = [
+                  ("BUILD_KERNELSU", "kernelsu"),
+                  ("BUILD_KERNELSU_NEXT", "kernelsu-next"),
+                  ("BUILD_SUKISU_NOVA", "sukisu-nova"),
+                  ("BUILD_BAKASU", "bakasu"),
+              ]
+              selected = [key for env, key in managers if os.environ.get(env, "").lower() == "true"]
           if not selected:
               raise SystemExit("::error::Select at least one KernelSU manager checkbox.")
 
-          lines = ["MANAGER=" + ",".join(selected)]
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as env_file:
-              env_file.write("\n".join(lines) + "\n")
+              env_file.write("MANAGER=" + ",".join(selected) + "\n")
           print("Selected managers: " + ", ".join(selected))
           PY
 

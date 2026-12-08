@@ -9,6 +9,10 @@ on:
         description: "Send a Telegram summary even when all SUSFS stable pins are already up to date"
         type: boolean
         default: false
+      create_pr:
+        description: "Open or update an automated Pull Request for config/patch.json when updates are found"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -22,6 +26,8 @@ jobs:
     name: Check susfs4ksu stable & KernelSU pins
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      has_update: ${{ steps.check.outputs.has_update }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -29,6 +35,7 @@ jobs:
           persist-credentials: false
 
       - name: Check upstream SUSFS branches
+        id: check
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -44,6 +51,63 @@ jobs:
           python3 scripts/check_susfs_updates.py \
             --config config/patch.json \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --github-output "${GITHUB_OUTPUT}" \
             --send-telegram \
             --run-url "${RUN_URL}" \
             "${extra_args[@]}"
+
+  open-pr:
+    name: Open/update SUSFS stable pins PR
+    needs: check
+    if: ${{ needs.check.outputs.has_update == 'true' && (github.event_name == 'schedule' || inputs.create_pr) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Apply SUSFS stable pin updates and open PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PR_BRANCH: chore/update-susfs-stable
+        run: |
+          set -euo pipefail
+          pr_body="${RUNNER_TEMP:-/tmp}/susfs-pr-body.md"
+          python3 scripts/check_susfs_updates.py \
+            --config config/patch.json \
+            --write-config \
+            --pr-body-out "${pr_body}" \
+            --run-url "${RUN_URL}"
+
+          if git diff --quiet -- config/patch.json; then
+            echo "config/patch.json has no effective diff; skipping PR."
+            exit 0
+          fi
+
+          python3 scripts/validate.py
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${PR_BRANCH}"
+          git add config/patch.json
+          git commit -m "chore(susfs): update stable SUSFS and KernelSU pins"
+          git fetch origin "${PR_BRANCH}" 2>/dev/null || true
+          git push --force-with-lease origin "${PR_BRANCH}"
+
+          existing_pr="$(gh pr list --head "${PR_BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${existing_pr}" ]]; then
+            gh pr edit "${existing_pr}" \
+              --title "chore(susfs): update stable SUSFS and KernelSU pins" \
+              --body-file "${pr_body}"
+            echo "Updated existing PR #${existing_pr}"
+          else
+            gh pr create \
+              --base "${GITHUB_REF_NAME}" \
+              --head "${PR_BRANCH}" \
+              --title "chore(susfs): update stable SUSFS and KernelSU pins" \
+              --body-file "${pr_body}"
+          fi

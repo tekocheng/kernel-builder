@@ -121,6 +121,46 @@ class CheckSusfsUpdatesTests(unittest.TestCase):
         self.assertIn("scripts/check_susfs_updates.py", wf)
         self.assertIn("TELEGRAM_TOPIC_ID", wf)
         self.assertIn("GITHUB_STEP_SUMMARY", wf)
+        self.assertIn("create_pr:", wf)
+        self.assertIn("open-pr:", wf)
+        self.assertIn("pull-requests: write", wf)
+        self.assertIn("--write-config", wf)
+
+    def test_apply_updates_to_patch_config_writes_new_pins_and_pr_body(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            cfg = self._write_patch_config(Path(tmp_str))
+            new_susfs = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            new_ksu = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            results = [
+                {
+                    "branch": "gki-android12-5.10",
+                    "pinned_ref": "45a057536ddba12fd59fb583a8f5375f83be703e",
+                    "pinned_ksu_ref": "019a3c0103a8f8d56675546016c4073d0fd18352",
+                    "latest_tip_ref": new_susfs,
+                    "latest_tip_title": "Bump version to 2.5.0",
+                    "latest_release_ref": new_susfs,
+                    "latest_release_version": "v2.5.0",
+                    "recommended_ksu_ref": new_ksu,
+                    "status": "new_release",
+                    "status_label": "New release (v2.5.0)",
+                    "has_update": True,
+                }
+            ]
+            changed = checker.apply_updates_to_patch_config(cfg, results)
+            self.assertTrue(changed)
+            updated = json.loads(cfg.read_text(encoding="utf-8"))
+            stable = updated["susfs"]["channels"]["stable"]
+            self.assertEqual(stable["ref"], new_susfs)
+            self.assertEqual(stable["refs"]["gki-android12-5.10"], new_susfs)
+            self.assertEqual(stable["ksu_ref"], new_ksu)
+            self.assertEqual(stable["ksu_refs"]["gki-android12-5.10"], new_ksu)
+            # Re-applying the same results is a clean no-op.
+            self.assertFalse(checker.apply_updates_to_patch_config(cfg, results))
+
+            body = checker.render_pr_body(results, run_url="https://github.com/example/run/9")
+            self.assertIn("config/patch.json", body)
+            self.assertIn("https://github.com/example/run/9", body)
+            self.assertIn("Validate Builder", body)
 
 
 if __name__ == "__main__":

@@ -179,6 +179,29 @@ class PatchConfigTests(unittest.TestCase):
         pzqqt.write_text(text.replace("          - stable\n", ""), encoding="utf-8")
         self.assert_rejected("build-pzqqt.yml choice 'susfs' mismatch")
 
+    def test_runner_json_bad_hdiffpatch_sha256_is_rejected(self):
+        runner_path = self.root / "config" / "runner.json"
+        runner = json.loads(runner_path.read_text(encoding="utf-8"))
+        runner["hdiffpatch"]["sha256"] = "not-a-valid-sha"
+        runner_path.write_text(json.dumps(runner), encoding="utf-8")
+        with self.assertRaises(self.validate.ValidationError) as caught:
+            self.validate.validate()
+        self.assertIn("hdiffpatch.sha256", str(caught.exception))
+
+    def test_pzqqt_variant_dropdown_mismatch_is_rejected(self):
+        pzqqt = self.root / ".github" / "workflows" / "build-pzqqt.yml"
+        text = pzqqt.read_text(encoding="utf-8")
+        pzqqt.write_text(text.replace("          - melt\n", ""), encoding="utf-8")
+        with self.assertRaises(self.validate.ValidationError) as caught:
+            self.validate.validate()
+        self.assertIn("build-pzqqt.yml choice 'variant' mismatch", str(caught.exception))
+
+    def test_advanced_workflow_call_consolidates_managers_under_22_inputs(self):
+        adv_text = (self.root / ".github" / "workflows" / "build-advanced.yml").read_text(encoding="utf-8")
+        call_inputs = self.validate.section_inputs(adv_text, "workflow_call", "build-advanced.yml")
+        self.assertIn("managers", call_inputs)
+        self.assertLessEqual(len(call_inputs), 21)
+
 
 if __name__ == "__main__":
     unittest.main()

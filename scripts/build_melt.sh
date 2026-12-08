@@ -12,6 +12,7 @@ SUSFS_REPO="${SUSFS_REPO:-$HOME/susfs4ksu}"
 USE_CCACHE="${USE_CCACHE:-true}"
 CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION:-}"
 EXTRA_KCONFIG="${EXTRA_KCONFIG:-}"
+EXTRA_KCONFIG_RECORD="${EXTRA_KCONFIG_RECORD:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 use_defconfig="$DEFCONFIG"
@@ -123,6 +124,11 @@ if [ -n "$EXTRA_KCONFIG" ]; then
     --config-file "${KDIR}/out/.config" \
     --spec "${EXTRA_KCONFIG}"
   make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" olddefconfig
+  verify_args=(--verify --config-file "${KDIR}/out/.config" --spec "${EXTRA_KCONFIG}")
+  if [ -n "$EXTRA_KCONFIG_RECORD" ]; then
+    verify_args+=(--record "${EXTRA_KCONFIG_RECORD}")
+  fi
+  python3 "${SCRIPT_DIR}/apply_extra_kconfig.py" "${verify_args[@]}"
 fi
 
 # shellcheck disable=SC2086

@@ -87,10 +87,7 @@ jobs:
       kernel_name: ${{ inputs.kernel_name }}
       kernel_source: aospa-shadedark
       source_ref: ""
-      build_kernelsu: ${{ inputs.manager == 'kernelsu' }}
-      build_kernelsu_next: ${{ inputs.manager == 'kernelsu-next' }}
-      build_sukisu_nova: ${{ inputs.manager == 'sukisu-nova' }}
-      build_bakasu: ${{ inputs.manager == 'bakasu' }}
+      managers: ${{ inputs.manager }}
       manager_ref: ${{ inputs.manager_ref }}
       susfs: ${{ inputs.susfs }}
       nomount: ${{ inputs.nomount }}

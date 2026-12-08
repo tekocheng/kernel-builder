@@ -146,10 +146,7 @@ jobs:
       custom_source: ${{ inputs.custom_source }}
       custom_path: ${{ inputs.custom_path }}
       source_ref: ${{ inputs.source_ref }}
-      build_kernelsu: ${{ inputs.build_kernelsu }}
-      build_kernelsu_next: ${{ inputs.build_kernelsu_next }}
-      build_sukisu_nova: ${{ inputs.build_sukisu_nova }}
-      build_bakasu: ${{ inputs.build_bakasu }}
+      managers: ${{ format('{0},{1},{2},{3}', inputs.build_kernelsu && 'kernelsu' || '', inputs.build_kernelsu_next && 'kernelsu-next' || '', inputs.build_sukisu_nova && 'sukisu-nova' || '', inputs.build_bakasu && 'bakasu' || '') }}
       manager_ref: ${{ inputs.manager_ref }}
       susfs: ${{ inputs.susfs }}
       nomount: ${{ inputs.nomount }}
