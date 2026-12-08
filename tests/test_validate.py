@@ -145,6 +145,18 @@ class PatchConfigTests(unittest.TestCase):
         self.config["susfs"]["channels"]["stable"]["ref"] = "two words"
         self.assert_rejected("must be one word")
 
+    def test_a_ksu_ref_with_a_space_is_rejected(self):
+        self.config["susfs"]["channels"]["stable"]["ksu_ref"] = "two words"
+        self.assert_rejected("ksu_ref")
+
+    def test_an_empty_ksu_refs_map_is_rejected(self):
+        self.config["susfs"]["channels"]["stable"]["ksu_refs"] = {}
+        self.assert_rejected("ksu_refs")
+
+    def test_ksu_ref_on_nomount_channel_is_rejected(self):
+        self.config["nomount"]["channels"]["stable"]["ksu_ref"] = "abc123"
+        self.assert_rejected("unknown fields")
+
 
 if __name__ == "__main__":
     unittest.main()

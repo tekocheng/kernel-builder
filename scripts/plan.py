@@ -224,7 +224,7 @@ def parse_managers(text: str) -> tuple[list[str], bool]:
     return managers, False
 
 
-def resolve_manager(name: str, susfs: bool, manager_ref: str) -> dict[str, str]:
+def resolve_manager(name: str, susfs: bool, manager_ref: str, susfs_ksu_ref: str = "") -> dict[str, str]:
     name = canonical_manager(name)
     entry = MANAGERS[name]
     if name == "none":
@@ -238,7 +238,10 @@ def resolve_manager(name: str, susfs: bool, manager_ref: str) -> dict[str, str]:
         }
     ref = require_single_line(manager_ref.strip(), "manager_ref")
     if not ref:
-        ref = entry.get("susfs_ref") if susfs and entry.get("susfs_ref") else entry.get("ref", "")
+        if susfs and name == "kernelsu" and susfs_ksu_ref.strip():
+            ref = require_single_line(susfs_ksu_ref.strip(), "susfs_ksu_ref")
+        else:
+            ref = entry.get("susfs_ref") if susfs and entry.get("susfs_ref") else entry.get("ref", "")
     enabled = "true" if susfs and entry.get("susfs", False) else "false"
     if susfs and not entry.get("susfs", False):
         print(f"::warning::{entry['display']} has no SUSFS support; building without it", file=sys.stderr)
@@ -317,7 +320,16 @@ def resolve_patch(
                 f"susfs={word} pins ref {channel['ref']} without a branch, which targets {device_branch} "
                 f"rather than source susfs_branch '{source_branch}'; use susfs=latest or add '{source_branch}' under refs in config/patch.json"
             )
+        resolved_ksu_ref = str(channel.get("ksu_ref", ""))
+        branch_ksu_refs = channel.get("ksu_refs") or {}
+        if enabled and target_branch in branch_ksu_refs:
+            resolved_ksu_ref = str(branch_ksu_refs[target_branch])
+        elif enabled and channel.get("ksu_ref") and not channel.get("branch") and source_branch and source_branch != device_branch:
+            resolved_ksu_ref = ""
+        if enabled and resolved_ksu_ref == PLACEHOLDER:
+            die(f"config/patch.json: the '{word}' {kind} ksu_ref for '{target_branch}' still says {PLACEHOLDER}.")
         result["branch"] = require_single_line(target_branch, "susfs branch")
+        result["ksu_ref"] = require_single_line(resolved_ksu_ref, "susfs ksu_ref") if enabled else ""
     result["ref"] = require_single_line(resolved_ref, f"{kind} ref")
     return result
 
@@ -341,7 +353,7 @@ def write_plan(args: argparse.Namespace) -> None:
     if len(managers) > 1 and args.build_scope != "image-menu":
         die("A manager list needs build_scope=image-menu. Otherwise every manager is its own job.")
     # Resolve all of them now, so a blocked or unknown one stops the run before any download.
-    resolved = [resolve_manager(name, susfs, args.manager_ref) for name in managers]
+    resolved = [resolve_manager(name, susfs, args.manager_ref, str(susfs_patch.get("ksu_ref", ""))) for name in managers]
     manager = resolved[0]
     mode = entry.get("defconfig_mode", "auto")
     toolchain, toolchain_entry = resolve_toolchain(args.toolchain, entry)
@@ -407,6 +419,7 @@ def write_plan(args: argparse.Namespace) -> None:
         "SUSFS_REPO": susfs_patch["repo"],
         "SUSFS_BRANCH": susfs_patch["branch"],
         "SUSFS_REF": susfs_patch["ref"],
+        "SUSFS_KSU_REF": susfs_patch.get("ksu_ref", ""),
         "ENABLE_NOMOUNT": "true" if nomount else "false",
         "NOMOUNT_REPO": nomount_patch["repo"],
         "NOMOUNT_REF": nomount_patch["ref"],
@@ -668,7 +681,7 @@ def emit_matrix(args: argparse.Namespace) -> None:
 
 
 def write_manager_env(args: argparse.Namespace) -> None:
-    values = resolve_manager(args.manager, truthy(args.susfs), args.manager_ref)
+    values = resolve_manager(args.manager, truthy(args.susfs), args.manager_ref, getattr(args, "susfs_ksu_ref", ""))
     for key, value in values.items():
         require_single_line(str(value), key)
     out = Path(args.out)
@@ -728,6 +741,7 @@ def build_parser() -> argparse.ArgumentParser:
     manager_env.add_argument("--manager", required=True)
     manager_env.add_argument("--susfs", default="true")
     manager_env.add_argument("--manager-ref", default="")
+    manager_env.add_argument("--susfs-ksu-ref", default="")
     manager_env.add_argument("--out", required=True)
     manager_env.set_defaults(func=write_manager_env)
     return parser

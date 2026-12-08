@@ -10,9 +10,14 @@
         "ref": "45a057536ddba12fd59fb583a8f5375f83be703e",
         "refs": {
           "gki-android12-5.10": "45a057536ddba12fd59fb583a8f5375f83be703e",
-          "gki-android15-6.6": "30b9dc7729381679e973bfd9b816e078532d6538"
+          "gki-android15-6.6": "b74a5a2b4c8a4b0fe2835fbb53869d1f55fa8a85"
         },
-        "note": "Pinned commits per SUSFS branch (refs), with ref kept as fallback for the device's default branch."
+        "ksu_ref": "019a3c0103a8f8d56675546016c4073d0fd18352",
+        "ksu_refs": {
+          "gki-android12-5.10": "019a3c0103a8f8d56675546016c4073d0fd18352",
+          "gki-android15-6.6": "019a3c0103a8f8d56675546016c4073d0fd18352"
+        },
+        "note": "Pinned SUSFS and synced official KernelSU commits per branch (falls back to ref/ksu_ref for the default device branch)."
       }
     }
   },

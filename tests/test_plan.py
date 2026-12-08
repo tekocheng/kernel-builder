@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import tempfile
+import argparse
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -150,6 +151,75 @@ class PlanResolutionTests(unittest.TestCase):
             self.assertEqual(entry["branch"], "main-kernel")
             self.assertEqual(entry["dir"], expected_dir)
             self.assertNotIn("url", entry)
+
+
+    def test_susfs_stable_pins_official_kernelsu_per_branch_only(self) -> None:
+        device = plan.load_device("marble")
+        stable_cfg = plan.PATCHES["susfs"]["channels"]["stable"]
+        expected_510 = stable_cfg["ksu_refs"]["gki-android12-5.10"]
+        expected_66 = stable_cfg["ksu_refs"]["gki-android15-6.6"]
+        self.assertTrue(expected_510)
+        self.assertTrue(expected_66)
+
+        susfs_510 = plan.resolve_patch("susfs", "stable", device, plan.SOURCES["aospa-shadedark"])
+        self.assertEqual(susfs_510["ref"], stable_cfg["refs"]["gki-android12-5.10"])
+        self.assertEqual(susfs_510["ksu_ref"], expected_510)
+        ksu_510 = plan.resolve_manager("kernelsu", True, "", str(susfs_510["ksu_ref"]))
+        self.assertEqual(ksu_510["MANAGER_REF"], expected_510)
+
+        susfs_66 = plan.resolve_patch("susfs", "stable", device, plan.SOURCES["evolutionx"])
+        self.assertEqual(susfs_66["ref"], stable_cfg["refs"]["gki-android15-6.6"])
+        self.assertEqual(susfs_66["ksu_ref"], expected_66)
+        ksu_66 = plan.resolve_manager("kernelsu", True, "", str(susfs_66["ksu_ref"]))
+        self.assertEqual(ksu_66["MANAGER_REF"], expected_66)
+
+        # Plain (non-SUSFS) official KernelSU stays on main even when susfs_ksu_ref is provided.
+        ksu_plain = plan.resolve_manager("kernelsu", False, "", str(susfs_510["ksu_ref"]))
+        self.assertEqual(ksu_plain["MANAGER_REF"], "main")
+
+        # susfs=latest and susfs=none do not pin official KernelSU.
+        susfs_latest = plan.resolve_patch("susfs", "latest", device, plan.SOURCES["aospa-shadedark"])
+        self.assertEqual(susfs_latest["ksu_ref"], "")
+        self.assertEqual(plan.resolve_manager("kernelsu", True, "", str(susfs_latest["ksu_ref"]))["MANAGER_REF"], "main")
+        susfs_none = plan.resolve_patch("susfs", "none", device, plan.SOURCES["aospa-shadedark"])
+        self.assertEqual(susfs_none["ksu_ref"], "")
+
+        # Forks with built-in SUSFS are never overridden by susfs=stable ksu_ref.
+        for fork in ("kernelsu-next", "sukisu-nova", "bakasu"):
+            entry = plan.MANAGERS[fork]
+            expected_ref = entry.get("susfs_ref") or entry["ref"]
+            resolved_fork = plan.resolve_manager(fork, True, "", str(susfs_510["ksu_ref"]))
+            self.assertEqual(resolved_fork["MANAGER_REF"], expected_ref)
+
+        # Explicit manual manager_ref always takes precedence over susfs=stable pin.
+        manual = plan.resolve_manager("kernelsu", True, "v3.3.1", str(susfs_510["ksu_ref"]))
+        self.assertEqual(manual["MANAGER_REF"], "v3.3.1")
+
+    def test_manager_env_separates_plain_and_susfs_stable_kernelsu_refs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            plain_env = Path(tmp) / "plain.env"
+            susfs_env = Path(tmp) / "susfs.env"
+            pinned = "019a3c0103a8f8d56675546016c4073d0fd18352"
+            plan.write_manager_env(
+                argparse.Namespace(
+                    manager="kernelsu",
+                    susfs="false",
+                    manager_ref="",
+                    susfs_ksu_ref=pinned,
+                    out=str(plain_env),
+                )
+            )
+            plan.write_manager_env(
+                argparse.Namespace(
+                    manager="kernelsu",
+                    susfs="true",
+                    manager_ref="",
+                    susfs_ksu_ref=pinned,
+                    out=str(susfs_env),
+                )
+            )
+            self.assertIn("MANAGER_REF=main", plain_env.read_text(encoding="utf-8"))
+            self.assertIn(f"MANAGER_REF={pinned}", susfs_env.read_text(encoding="utf-8"))
 
     def test_path_traversal_is_rejected(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

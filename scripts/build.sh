@@ -1129,9 +1129,10 @@ reset_kernel_tree() {
 }
 
 load_manager() {
-  local key="$1"
-  python3 "${ROOT}/scripts/plan.py" manager-env --manager "${key}" --susfs "${SUSFS_REQUESTED}" \
-    --manager-ref "${MANAGER_REF_INPUT}" --out "${SRC}/manager-${key}.env"
+  local key="$1" susfs_flag="${2:-${SUSFS_REQUESTED}}"
+  python3 "${ROOT}/scripts/plan.py" manager-env --manager "${key}" --susfs "${susfs_flag}" \
+    --manager-ref "${MANAGER_REF_INPUT}" --susfs-ksu-ref "${SUSFS_KSU_REF:-}" \
+    --out "${SRC}/manager-${key}.env"
   # shellcheck disable=SC1090
   source "${SRC}/manager-${key}.env"
 }
@@ -1157,7 +1158,7 @@ build_patch_variants() {
   # This source's drivers/Kconfig includes drivers/kernelsu/Kconfig even when CONFIG_KSU is off.
   # Bootstrap the first selected manager so that the Kconfig include exists for the stock defconfig.
   # The stock .config still keeps CONFIG_KSU disabled; this is only a source-tree prerequisite.
-  load_manager "${managers[0]}"
+  load_manager "${managers[0]}" false
   log "Preparing manager Kconfig for the stock variant: ${MANAGER_DISPLAY}"
   apply_manager
 
@@ -1181,8 +1182,10 @@ build_patch_variants() {
 
   # One manager after the other, each on a clean tree: manager only, then manager plus SUSFS.
   for key in "${managers[@]}"; do
-    load_manager "${key}"
-    local wants_susfs="${ENABLE_SUSFS}"
+    load_manager "${key}" "${SUSFS_REQUESTED}"
+    local wants_susfs="${ENABLE_SUSFS}" susfs_manager_ref="${MANAGER_REF}"
+    load_manager "${key}" false
+    local plain_manager_ref="${MANAGER_REF}"
     ENABLE_SUSFS=false
     if [[ "${first}" != "true" ]]; then
       log "Resetting the kernel tree before ${MANAGER_DISPLAY}"
@@ -1202,10 +1205,24 @@ build_patch_variants() {
     save_variant "${key}"
     if [[ "${wants_susfs}" == "true" ]]; then
       log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
+      if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
+        log "Switching ${MANAGER_DISPLAY} ref for SUSFS variant: ${plain_manager_ref} -> ${susfs_manager_ref}"
+        reset_kernel_tree
+        apply_nomount
+        apply_droidspaces
+        load_manager "${key}" "${SUSFS_REQUESTED}"
+        apply_manager
+        record_manager_commit
+        printf '%s-susfs=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt")" >> "${RELEASE}/manager-commits.txt"
+      fi
       ENABLE_SUSFS=true
       apply_susfs
       rm -f "${RELEASE}"/Image*
       make_kernel
+      if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
+        record_manager_version
+        printf '%s-susfs=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-version.txt")" >> "${RELEASE}/manager-versions.txt"
+      fi
       save_variant "${key}-susfs"
       any_susfs=true
     fi
@@ -1338,7 +1355,7 @@ menu_stock_stage() {
   if [[ "${LTO}" == "full" && "${#managers[@]}" -gt 1 ]]; then
     log "::warning::${#managers[@]} managers with lto=full means $(( 1 + 2 * ${#managers[@]} )) full-LTO links in one job; lto=thin is much safer on a 16 GB runner"
   fi
-  load_manager "${managers[0]}"
+  load_manager "${managers[0]}" false
   log "Preparing manager Kconfig for the stock variant: ${MANAGER_DISPLAY}"
   apply_manager
   if [[ ! -e "${KERNEL_DIR}/fs/nomount/Kconfig" && ! -L "${KERNEL_DIR}/fs/nomount" ]]; then
@@ -1362,9 +1379,10 @@ menu_manager_stage() {
   [[ -n "${key}" ]] || die "BUILD_STAGE=menu-manager requires STAGE_MANAGER"
   export KBUILD_BUILD_VERSION=1
   export KBUILD_BUILD_TIMESTAMP="$(cat "${SRC}/menu/timestamp.txt")"
-  load_manager "${key}"
-  local manager_wants_susfs="${ENABLE_SUSFS}"
+  load_manager "${key}" "${SUSFS_REQUESTED}"
+  local manager_wants_susfs="${ENABLE_SUSFS}" susfs_manager_ref="${MANAGER_REF}"
   if [[ "${want_susfs}" != "true" ]]; then
+    load_manager "${key}" false
     ENABLE_SUSFS=false
     reset_kernel_tree
     apply_nomount
@@ -1386,15 +1404,26 @@ menu_manager_stage() {
       log "Skipping SUSFS variant for ${MANAGER_DISPLAY} (not supported)"
       return 0
     fi
+    load_manager "${key}" false
+    local plain_manager_ref="${MANAGER_REF}"
+    load_manager "${key}" "${SUSFS_REQUESTED}"
     reset_kernel_tree
     apply_nomount
     apply_droidspaces
     log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
     apply_manager
+    if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
+      record_manager_commit
+      printf '%s-susfs=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt")" >> "${RELEASE}/manager-commits.txt"
+    fi
     ENABLE_SUSFS=true
     apply_susfs
     rm -f "${RELEASE}"/Image*
     make_kernel
+    if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
+      record_manager_version
+      printf '%s-susfs=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-version.txt")" >> "${RELEASE}/manager-versions.txt"
+    fi
     save_variant "${key}-susfs"
     printf '%s;%s;true\n' "${key}" "${MANAGER_DISPLAY}" >> "${SRC}/menu/entries.txt"
   fi

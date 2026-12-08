@@ -178,21 +178,22 @@ def validate() -> list[str]:
         channels = spec.get("channels")
         require(isinstance(channels, dict) and bool(channels), f"config/patch.json: {kind} needs at least one channel")
         require(spec.get("default") in channels, f"config/patch.json: the {kind} default must be one of its channels")
-        allowed = {"ref", "refs", "branch", "note"} if kind == "susfs" else {"ref", "note"}
+        allowed = {"ref", "refs", "ksu_ref", "ksu_refs", "branch", "note"} if kind == "susfs" else {"ref", "note"}
         for name, channel in channels.items():
             where = f"config/patch.json: {kind} channel '{name}'"
             require(re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) is not None, f"{where} has a bad name; use lowercase letters, digits and dashes")
             require(name not in reserved, f"{where} uses a reserved name")
             require(isinstance(channel, dict), f"{where} must be an object")
             require(set(channel) <= allowed, f"{where} has unknown fields {sorted(set(channel) - allowed)}; known fields are {sorted(allowed)}")
-            for field in ("ref", "branch"):
+            for field in ("ref", "ksu_ref", "branch"):
                 if field in channel:
                     require(isinstance(channel[field], str) and re.fullmatch(r"\S*", channel[field]) is not None, f"{where}: {field} must be one word")
-            if "refs" in channel:
-                require(isinstance(channel["refs"], dict) and bool(channel["refs"]), f"{where}: refs must be a non-empty object")
-                for branch_name, ref_value in channel["refs"].items():
-                    require(isinstance(branch_name, str) and bool(re.fullmatch(r"\S+", branch_name)), f"{where}: refs branch '{branch_name}' must be a non-empty single word")
-                    require(isinstance(ref_value, str) and bool(re.fullmatch(r"\S+", ref_value)), f"{where}: refs['{branch_name}'] must be a non-empty single word")
+            for map_field in ("refs", "ksu_refs"):
+                if map_field in channel:
+                    require(isinstance(channel[map_field], dict) and bool(channel[map_field]), f"{where}: {map_field} must be a non-empty object")
+                    for branch_name, ref_value in channel[map_field].items():
+                        require(isinstance(branch_name, str) and bool(re.fullmatch(r"\S+", branch_name)), f"{where}: {map_field} branch '{branch_name}' must be a non-empty single word")
+                        require(isinstance(ref_value, str) and bool(re.fullmatch(r"\S+", ref_value)), f"{where}: {map_field}['{branch_name}'] must be a non-empty single word")
             if kind == "nomount":
                 require(bool(channel.get("ref")), f"{where} needs a ref")
     patch_choices = {kind: ["none", *patch[kind]["channels"]] for kind in ("susfs", "nomount")}
