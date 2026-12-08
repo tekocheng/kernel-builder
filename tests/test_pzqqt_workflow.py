@@ -38,10 +38,15 @@ class PzqqtWorkflowTests(unittest.TestCase):
         self.assertIn('ak3_repo="osm0sis/AnyKernel3"', text)
         self.assertIn("repository: Pzqqt/android_kernel_xiaomi_marble", text)
         self.assertIn("repository: ${{ steps.resolve.outputs.ak3_repo }}", text)
-        # Pzqqt/AnyKernel3@Marble-Melt only contains 11-byte placeholder dummy files
-        # and has no modules.load / modules.load.recovery; Melt must not use it.
-        self.assertNotIn('default_ak3_ref="Marble-Melt"', text)
+        # Melt defaults safely to osm0sis/AnyKernel3@master when melt_release_zip_url
+        # is blank, and switches to Pzqqt/AnyKernel3@Marble-Melt only when a release
+        # ZIP URL is provided to seed real HyperOS modules and DTB files.
+        self.assertIn("melt_release_zip_url:", text)
         self.assertIn('default_ak3_ref="master"', text)
+        self.assertIn('default_ak3_ref="Marble-Melt"', text)
+        self.assertIn('melt_ak3_mode="marble-melt"', text)
+        self.assertIn('melt_ak3_mode="osm0sis-menu"', text)
+        self.assertIn("scripts/prepare_marble_melt.py", text)
         dispatch_block = re.search(r"(?ms)^  workflow_dispatch:\n    inputs:\n(.*?)(?=^\S|\Z)", text)
         self.assertIsNotNone(dispatch_block)
         inputs = re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):\s*$", dispatch_block.group(1))

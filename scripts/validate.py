@@ -323,7 +323,7 @@ def validate() -> list[str]:
     for tool in ("hpatchz", "keycheck"):
         require((ROOT / "ak3" / "tools-extra" / tool).is_file(), f"Missing ak3/tools-extra/{tool}")
 
-    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/build_melt.sh", "scripts/apply_susfs_compat.py", "scripts/apply_droidspaces.py", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
+    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/build_melt.sh", "scripts/prepare_marble_melt.py", "scripts/apply_susfs_compat.py", "scripts/apply_droidspaces.py", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
         require((ROOT / script).is_file(), f"Missing required script: {script}")
     build_script = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
     require("trap redact_plan_artifact EXIT" in build_script, "build.sh must redact plan.env on every exit")

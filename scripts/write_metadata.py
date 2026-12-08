@@ -153,7 +153,17 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         ("Kernel `uname`", f"`{uname_release}` (custom: `{custom_uname}`)"),
         ("Root Manager", ksu_cell),
         ("SUSFS", susfs_cell),
-        ("AnyKernel3", f"`{ak3_repo}@{ak3_ref}`"),
+        (
+            "AnyKernel3",
+            f"`{ak3_repo}@{ak3_ref}`"
+            + (
+                " (full modules + DTB)"
+                if variant_label.lower() == "melt" and env.get("MELT_AK3_MODE") == "marble-melt"
+                else " (boot-image menu)"
+                if variant_label.lower() == "melt" and env.get("MELT_AK3_MODE") == "osm0sis-menu"
+                else ""
+            ),
+        ),
         ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
     ]
     markdown = render_table_summary(zip_name, rows, proc_version=proc_version)

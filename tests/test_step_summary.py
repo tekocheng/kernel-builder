@@ -148,6 +148,54 @@ class StepSummaryTests(unittest.TestCase):
             self.assertIn("`stable` · `gki-android12-5.10` · `v2.4.0` · (`45a057536ddb`)", md)
             self.assertIn("SHA-256", md)
 
+    def test_pzqqt_melt_marble_melt_summary_reports_hyperos_and_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            release = Path(tmp) / "release"
+            release.mkdir()
+            zip_name = "Melt-marble-ci-20261208-abc123def456-multi.zip"
+            (release / zip_name).write_bytes(b"PK\x05\x06" + b"\x00" * 2048)
+            (release / "kernel-release.txt").write_text("5.10.240-Melt\n", encoding="utf-8")
+            (release / "manager-commit.txt").write_text("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n", encoding="utf-8")
+            summary = Path(tmp) / "summary.md"
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "VARIANT_LABEL": "Melt",
+                    "KERNEL_REF": "melt-rebase-4LazyGoogle",
+                    "SHORT_SHA": "abc123def456",
+                    "AK3_REPO": "Pzqqt/AnyKernel3",
+                    "AK3_REF": "Marble-Melt",
+                    "MELT_AK3_MODE": "marble-melt",
+                    "CUSTOM_LOCALVERSION": "",
+                    "KSU_REPO": "tiann/KernelSU",
+                    "KSU_REF": "main",
+                    "SUSFS_CHANNEL": "none",
+                    "SUSFS_INCLUDED": "false",
+                }
+            )
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--release-dir",
+                    str(release),
+                    "--zip-name",
+                    zip_name,
+                    "--pzqqt-summary",
+                    "--step-summary",
+                    str(summary),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            md = summary.read_text(encoding="utf-8")
+            self.assertIn("`Melt` (HyperOS)", md)
+            self.assertIn("`Pzqqt/AnyKernel3@Marble-Melt` (full modules + DTB)", md)
+
 
 if __name__ == "__main__":
     unittest.main()

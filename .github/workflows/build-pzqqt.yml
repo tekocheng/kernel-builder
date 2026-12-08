@@ -2,9 +2,11 @@ name: Build Kernel Bouquet / Melt
 
 # Unified workflow for Pzqqt/android_kernel_xiaomi_marble (Bouquet & Melt).
 # Bouquet is packed with Pzqqt/AnyKernel3 (Marble-Bouquet: modules + DTB via
-# make_package.py). Melt is packed with osm0sis/AnyKernel3 + ak3/anykernel-patch.sh
-# (Stock + HDiffPatch KSU/SUSFS menu) because Pzqqt/AnyKernel3@Marble-Melt only
-# ships 11-byte placeholder files and omits modules.load / modules.load.recovery.
+# make_package.py). Melt defaults to osm0sis/AnyKernel3 + ak3/anykernel-patch.sh
+# (safe boot-image HDiffPatch menu) because Pzqqt/AnyKernel3@Marble-Melt only
+# tracks 11-byte placeholder files; when melt_release_zip_url is provided, Melt
+# switches to Pzqqt/AnyKernel3@Marble-Melt and seeds real HyperOS modules + DTB
+# from that release ZIP via scripts/prepare_marble_melt.py.
 
 on:
   workflow_dispatch:
@@ -21,7 +23,11 @@ on:
         type: string
         default: ""
       ak3_ref:
-        description: "AnyKernel3 branch, tag, or commit (blank: Marble-Bouquet on Pzqqt/AnyKernel3 or master on osm0sis/AnyKernel3)"
+        description: "AnyKernel3 branch, tag, or commit (blank: Marble-Bouquet for bouquet, Marble-Melt for melt with release ZIP URL, or master on osm0sis/AnyKernel3)"
+        type: string
+        default: ""
+      melt_release_zip_url:
+        description: "Optional HTTPS URL to an official Melt-marble-*.zip release to enable full Pzqqt/AnyKernel3@Marble-Melt packaging with HyperOS modules & DTB (leave blank for safe osm0sis/AnyKernel3 boot-image menu)"
         type: string
         default: ""
       kernel_name:
@@ -91,6 +97,7 @@ jobs:
           INPUT_VARIANT: ${{ inputs.variant }}
           INPUT_KERNEL_REF: ${{ inputs.kernel_ref }}
           INPUT_AK3_REF: ${{ inputs.ak3_ref }}
+          INPUT_MELT_RELEASE_ZIP_URL: ${{ inputs.melt_release_zip_url }}
           INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
           INPUT_KSU_REPO: ${{ inputs.ksu_repo }}
           INPUT_KSU_REF: ${{ inputs.ksu_ref }}
@@ -99,18 +106,32 @@ jobs:
         run: |
           set -euo pipefail
           variant="${INPUT_VARIANT}"
+          melt_release_zip_url="$(printf '%s' "${INPUT_MELT_RELEASE_ZIP_URL}" | xargs)"
+          melt_ak3_mode=""
           case "${variant}" in
             bouquet)
               default_kernel_ref="bouquet_ci"
               ak3_repo="Pzqqt/AnyKernel3"
               default_ak3_ref="Marble-Bouquet"
               variant_label="Bouquet"
+              if [[ -n "${melt_release_zip_url}" ]]; then
+                echo "::warning::melt_release_zip_url is only used when variant=melt; ignoring it for bouquet."
+                melt_release_zip_url=""
+              fi
               ;;
             melt)
               default_kernel_ref="melt-rebase-4LazyGoogle"
-              ak3_repo="osm0sis/AnyKernel3"
-              default_ak3_ref="master"
               variant_label="Melt"
+              if [[ -n "${melt_release_zip_url}" ]]; then
+                melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py --check-url "${melt_release_zip_url}")"
+                ak3_repo="Pzqqt/AnyKernel3"
+                default_ak3_ref="Marble-Melt"
+                melt_ak3_mode="marble-melt"
+              else
+                ak3_repo="osm0sis/AnyKernel3"
+                default_ak3_ref="master"
+                melt_ak3_mode="osm0sis-menu"
+              fi
               ;;
             *)
               echo "::error::Unsupported variant '${variant}' (expected bouquet or melt)"
@@ -150,6 +171,8 @@ jobs:
             echo "kernel_ref=${kernel_ref}"
             echo "ak3_repo=${ak3_repo}"
             echo "ak3_ref=${ak3_ref}"
+            echo "melt_ak3_mode=${melt_ak3_mode}"
+            echo "melt_release_zip_url=${melt_release_zip_url}"
             echo "ksu_repo=${ksu_repo}"
             echo "custom_localversion=${custom_localversion}"
           } >> "${GITHUB_OUTPUT}"
@@ -160,6 +183,8 @@ jobs:
             echo "KERNEL_REF=${kernel_ref}"
             echo "AK3_REPO=${ak3_repo}"
             echo "AK3_REF=${ak3_ref}"
+            echo "MELT_AK3_MODE=${melt_ak3_mode}"
+            echo "MELT_RELEASE_ZIP_URL=${melt_release_zip_url}"
             echo "KSU_REPO=${ksu_repo}"
             echo "CUSTOM_LOCALVERSION=${custom_localversion}"
           } >> "${GITHUB_ENV}"
@@ -446,6 +471,25 @@ jobs:
               python3 ./make_package.py "${BUILD_VER}"
             )
             zip_name="Bouquet-Kernel-${BUILD_VER}.zip"
+          elif [[ "${MELT_AK3_MODE:-osm0sis-menu}" == "marble-melt" ]]; then
+            zip_name="Melt-marble-${BUILD_VER}-multi.zip"
+            release_seed="/tmp/melt-release-seed.zip"
+            rm -f "${release_seed}"
+            curl -fL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors               -o "${release_seed}" "${MELT_RELEASE_ZIP_URL}"
+            python3 scripts/prepare_marble_melt.py               --release-zip "${release_seed}"               --ak3-dir pzqqt-ak3               --dist-dir "${DIST_DIR}"               --symvers "${DIST_DIR}/Image_vmlinux.symvers"
+            rm -f "${release_seed}"
+            (
+              cd pzqqt-ak3
+              python3 ./make_package.py "${BUILD_VER}"
+            )
+            unzip -tq "pzqqt-ak3/${zip_name}" >/dev/null
+            listing="$(unzip -Z1 "pzqqt-ak3/${zip_name}")"
+            for required in anykernel.sh Image.7z _modules_hyperos.7z _dtb.7z bs_patches/ksu.p; do
+              grep -Fxq "${required}" <<< "${listing}" || { echo "::error::ZIP missing ${required}"; exit 1; }
+            done
+            if [[ -f "${DIST_DIR}/Image_susfs" ]]; then
+              grep -Fxq "bs_patches/susfs.p" <<< "${listing}" || { echo "::error::ZIP missing bs_patches/susfs.p"; exit 1; }
+            fi
           else
             zip_name="Melt-marble-${BUILD_VER}-multi.zip"
             susfs_ver="$(tr -d '\n' < release/susfs-version.txt 2>/dev/null || true)"
