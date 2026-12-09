@@ -424,6 +424,7 @@ def validate() -> list[str]:
         "scripts/gh_http.py",
         "scripts/build.sh",
         "scripts/pzqqt_ci.sh",
+        "scripts/create_auto_pr.sh",
         "scripts/lib/common.sh",
         "scripts/lib/fetch.sh",
         "scripts/lib/patches.sh",

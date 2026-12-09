@@ -97,47 +97,13 @@ jobs:
           fi
 
           python3 scripts/validate.py
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "${PR_BRANCH}"
-          git add config/patch.json
-          git commit -m "chore(susfs): update stable SUSFS and KernelSU pins"
-          git fetch origin "${PR_BRANCH}" 2>/dev/null || true
-          git push --force-with-lease origin "${PR_BRANCH}"
-
-          existing_pr="$(gh pr list --head "${PR_BRANCH}" --state open --json number --jq '.[0].number // empty')"
-          if [[ -n "${existing_pr}" ]]; then
-            gh pr edit "${existing_pr}" \
-              --title "chore(susfs): update stable SUSFS and KernelSU pins" \
-              --body-file "${pr_body}"
-            echo "Updated existing PR #${existing_pr}"
-          else
-            pr_err=""
-            if ! pr_err="$(gh pr create \
-              --base "${GITHUB_REF_NAME}" \
-              --head "${PR_BRANCH}" \
-              --title "chore(susfs): update stable SUSFS and KernelSU pins" \
-              --body-file "${pr_body}" 2>&1)"; then
-              if grep -qi "not permitted to create or approve pull requests" <<< "${pr_err}"; then
-                pr_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/pull/new/${PR_BRANCH}"
-                echo "::warning::Branch '${PR_BRANCH}' was pushed, but GitHub Actions is not permitted to open PRs. Open it manually: ${pr_url}"
-                {
-                  echo ""
-                  echo "> [!WARNING]"
-                  echo "> Branch \`${PR_BRANCH}\` passed validation and was pushed, but GitHub Actions cannot create Pull Requests in this repository yet."
-                  echo "> - **Open PR manually (1 click):** ${pr_url}"
-                  echo "> - **Enable Auto-PR:** *Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests*."
-                  echo ""
-                } >> "${GITHUB_STEP_SUMMARY}"
-              else
-                echo "${pr_err}" >&2
-                exit 1
-              fi
-            else
-              echo "${pr_err}"
-            fi
-          fi
+          bash scripts/create_auto_pr.sh \
+            --branch "${PR_BRANCH}" \
+            --base "${GITHUB_REF_NAME}" \
+            --title "chore(susfs): update stable SUSFS and KernelSU pins" \
+            --body-file "${pr_body}" \
+            --file config/patch.json \
+            --force-with-lease
 
   check-upstream:
     name: Monitor upstream toolchains, sources & Melt releases

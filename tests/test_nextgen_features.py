@@ -457,10 +457,16 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
         self.assertIn("lto: thin", pz)
 
     def test_auto_pr_workflows_have_graceful_permission_fallback(self) -> None:
+        helper = ROOT / "scripts" / "create_auto_pr.sh"
+        self.assertTrue(helper.is_file())
+        proc = subprocess.run(["bash", "-n", str(helper)], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        helper_text = helper.read_text(encoding="utf-8")
+        self.assertIn("not permitted to create or approve pull requests", helper_text)
+        self.assertIn("/pull/new/", helper_text)
         for name in ("update-toolchain.yml", "check-updates.yml"):
             text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-            self.assertIn("not permitted to create or approve pull requests", text, name)
-            self.assertIn("/pull/new/", text, name)
+            self.assertIn("bash scripts/create_auto_pr.sh", text, name)
 
     def test_multi_source_autobuild_matrix_filters_unchanged(self) -> None:
         from scripts import check_autobuild
