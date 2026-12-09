@@ -257,57 +257,12 @@ jobs:
           path: artifacts
           merge-multiple: false
 
-      - name: Attest build provenance (SLSA)
-        continue-on-error: true
-        uses: actions/attest@v4
+      - name: Publish draft release
+        uses: ./.github/actions/publish-release
         with:
-          subject-path: |
-            artifacts/**/*.zip
-            artifacts/**/*.img
-
-      - name: Publish draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          tag="${{ inputs.device }}-aospa-r${GITHUB_RUN_NUMBER}"
-          python3 scripts/generate_ota_json.py \
-            --artifacts-dir artifacts \
-            --output-dir ota-out \
-            --repository "${GITHUB_REPOSITORY}" \
-            --tag "${tag}" \
-            --server-url "${GITHUB_SERVER_URL}"
-          python3 scripts/diff_release_audit.py \
-            --artifacts-dir artifacts \
-            --repository "${GITHUB_REPOSITORY}" \
-            --current-tag "${tag}" \
-            --markdown-out release-diff.md \
-            --step-summary "${GITHUB_STEP_SUMMARY}" || true
-          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.zip.sha256' -o -name '*.img' -o -name '*.img.sha256' \))
-          if [[ -d ota-out ]]; then
-            while IFS= read -r ota_file; do
-              files+=("${ota_file}")
-            done < <(find ota-out -type f -name 'ota*.json' | sort)
-          fi
-          if (( ${#files[@]} == 0 )); then
-            echo "::error::No zip files were produced"
-            exit 1
-          fi
-          ota_url=""
-          if [[ -f ota-out/ota.json ]]; then
-            ota_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${tag}/ota.json"
-          fi
-          python3 scripts/generate_release_notes.py \
-            --artifacts-dir artifacts \
-            --output release-notes.md \
-            --run-number "${GITHUB_RUN_NUMBER}" \
-            --run-url "${RUN_URL}" \
-            --ota-url "${ota_url}" \
-            --diff-file release-diff.md \
-            --repository "${GITHUB_REPOSITORY}"
-          gh release create "${tag}" "${files[@]}" \
-            --draft \
-            --target "${GITHUB_SHA}" \
-            --title "${{ inputs.device }} AOSPA kernel r${GITHUB_RUN_NUMBER}" \
-            --notes-file release-notes.md
+          artifacts_dir: artifacts
+          tag: ${{ inputs.device }}-aospa-r${{ github.run_number }}
+          title: ${{ inputs.device }} AOSPA kernel r${{ github.run_number }}
+          draft: "true"
+          run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          gh_token: ${{ github.token }}

@@ -117,10 +117,12 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn("sha256sum -c", md)
 
     def test_workflows_use_generate_release_notes_notes_file(self) -> None:
-        for wf_name in ("build-advanced.yml", "build-pzqqt.yml"):
+        for wf_name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
             text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
-            self.assertIn("scripts/generate_release_notes.py", text)
-            self.assertIn("--notes-file release-notes.md", text)
+            self.assertIn("./.github/actions/publish-release", text)
+        action_text = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("scripts/generate_release_notes.py", action_text)
+        self.assertIn("--notes-file release-notes.md", action_text)
 
     def test_renders_extra_kconfig_status_custom_patches_audit_and_stats(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:

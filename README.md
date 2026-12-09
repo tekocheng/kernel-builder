@@ -26,8 +26,8 @@ You can fork this repository and build your own branded kernels **without editin
    - `KBUILD_BUILD_USER` — your username in `/proc/version` (e.g. `myname`, overrides `marble.env` and source defaults).
    - `KBUILD_BUILD_HOST` — your build host name (e.g. `build-host`).
 3. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (supports comma-separated targets and `chat_id:topic_id` for forum supergroups).
-4. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_PUBLISH`).
-5. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal at `https://<your-user>.github.io/<your-repo>/` (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
+4. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage` for multi-ROM monitoring, or single `AUTOBUILD_SOURCE`, plus `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_PUBLISH`).
+5. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **QR codes**, and **Supported Trees & Presets** at `https://<your-user>.github.io/<your-repo>/` (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
 6. *(Optional — Full HyperOS Melt Flasher)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a Release tagged `melt-seed` in your fork (auto-discovered by `build-pzqqt.yml`).
 7. Open **Actions**, choose a workflow below, and click **Run workflow**.
 
@@ -138,8 +138,8 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 - **Full LTO + KCFI Fixup on Linux 6.6**: `scripts/apply_kcfi_full_lto.py` automatically moves arm64 `cpu_replace_ttbr1()` out-of-line under `lto=full` + `CONFIG_CFI_CLANG=y` to prevent Clang linker errors.
 - **Checksum-Verified Downloads**: All URL toolchains and `HDiffPatch v4.12.2` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`, configured in `config/runner.json`) are SHA-256 verified before extraction.
 - **Flexible `uname_run_id` Presets**: `auto` (source default: clean on GKI 6.6, `-ab<run_id>` on 5.10), `ab`, `dirty`, `run`, `date`, `off`, or custom text.
-- **One-Time Clean Boot Backup on Device**: `ak3/anykernel.sh` and `ak3/anykernel-patch.sh` back up `/sdcard/marble-kernel-backup/boot-marble<slot>-<timestamp>.img` once per active slot and skip duplicate backups automatically.
-- **Structured Provenance, SLSA Attestations & Release Diff**: Every build writes `build-manifest.json`, `build-info.txt`, `reproduce.json` (used by `reproduce.yml`), `kernel-audit.json`, `build-stats.json`, `kernel-changelog.txt`, and `.sha256`. Release jobs sign ZIP/`boot.img` outputs with **SLSA Build Provenance** (`actions/attest@v4`, verifiable via `gh attestation verify`) and compare `Image` size, `.ko`/DTB counts, and key `.config` flags against the previous release (`scripts/diff_release_audit.py`).
+- **One-Time Multi-Device Boot Backup & Major Version Guard**: `ak3/anykernel.sh` and `ak3/anykernel-patch.sh` back up `/sdcard/<device>-kernel-backup/boot-<device><slot>-<timestamp>.img` once per active slot (skipping duplicates automatically) and display active slot, current vs flashing kernel version, and a friendly warning if the Linux major version changes (e.g. `5.10 -> 6.6`).
+- **Shared Release Action, SLSA Attestations & Release Diff**: All 5 build workflows share `.github/actions/publish-release/action.yml` to sign ZIP/`boot.img` outputs with **SLSA Build Provenance** (`actions/attest@v4`, verifiable via `gh attestation verify`), generate `ota.json`, and compare `Image` size, `.ko`/DTB counts, and key `.config` flags against the previous release (`scripts/diff_release_audit.py`). Every build also writes `build-manifest.json`, `build-info.txt`, `reproduce.json` (used by `reproduce.yml`), `kernel-audit.json`, `build-stats.json`, `kernel-changelog.txt`, and `.sha256`.
 
 ---
 

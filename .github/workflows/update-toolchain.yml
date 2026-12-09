@@ -93,9 +93,28 @@ jobs:
               --body-file pr-body.md
             echo "Updated existing PR #${existing}"
           else
-            gh pr create \
+            pr_err=""
+            if ! pr_err="$(gh pr create \
               --base "${GITHUB_REF_NAME}" \
               --head "${branch}" \
               --title "chore(toolchain): bump ${IN_TOOLCHAIN} (${OLD_VER} -> ${NEW_VER})" \
-              --body-file pr-body.md
+              --body-file pr-body.md 2>&1)"; then
+              if grep -qi "not permitted to create or approve pull requests" <<< "${pr_err}"; then
+                pr_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/pull/new/${branch}"
+                echo "::warning::Branch '${branch}' was pushed, but GitHub Actions is not permitted to open PRs. Open it manually: ${pr_url}"
+                {
+                  echo ""
+                  echo "> [!WARNING]"
+                  echo "> Branch \`${branch}\` passed validation and was pushed, but GitHub Actions cannot create Pull Requests in this repository yet."
+                  echo "> - **Open PR manually (1 click):** ${pr_url}"
+                  echo "> - **Enable Auto-PR:** *Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests*."
+                  echo ""
+                } >> "${GITHUB_STEP_SUMMARY}"
+              else
+                echo "${pr_err}" >&2
+                exit 1
+              fi
+            else
+              echo "${pr_err}"
+            fi
           fi

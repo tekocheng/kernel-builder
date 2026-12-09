@@ -1,0 +1,105 @@
+name: Publish Kernel Release
+description: Attest build provenance (SLSA), generate OTA JSON and release diff, render release notes, and publish a GitHub release.
+
+inputs:
+  artifacts_dir:
+    description: Directory containing downloaded build artifacts
+    required: false
+    default: artifacts
+  tag:
+    description: GitHub Release tag to create
+    required: true
+  title:
+    description: GitHub Release title
+    required: true
+  draft:
+    description: Create release as draft ('true' or 'false')
+    required: false
+    default: "true"
+  fingerprint:
+    description: Optional auto-build upstream fingerprint marker
+    required: false
+    default: ""
+  run_url:
+    description: Workflow run URL for release notes
+    required: true
+  gh_token:
+    description: GitHub token with contents:write permission
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Attest build provenance (SLSA)
+      continue-on-error: true
+      uses: actions/attest@v4
+      with:
+        subject-path: |
+          ${{ inputs.artifacts_dir }}/**/*.zip
+          ${{ inputs.artifacts_dir }}/**/*.img
+
+    - name: Package OTA, compute diff & create GitHub release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.gh_token }}
+        ARTIFACTS_DIR: ${{ inputs.artifacts_dir }}
+        RELEASE_TAG: ${{ inputs.tag }}
+        RELEASE_TITLE: ${{ inputs.title }}
+        RELEASE_DRAFT: ${{ inputs.draft }}
+        FINGERPRINT: ${{ inputs.fingerprint }}
+        RUN_URL: ${{ inputs.run_url }}
+      run: |
+        set -euo pipefail
+        rm -rf ota-out release-diff.md release-notes.md
+        python3 scripts/generate_ota_json.py \
+          --artifacts-dir "${ARTIFACTS_DIR}" \
+          --output-dir ota-out \
+          --repository "${GITHUB_REPOSITORY}" \
+          --tag "${RELEASE_TAG}" \
+          --server-url "${GITHUB_SERVER_URL}"
+        python3 scripts/diff_release_audit.py \
+          --artifacts-dir "${ARTIFACTS_DIR}" \
+          --repository "${GITHUB_REPOSITORY}" \
+          --current-tag "${RELEASE_TAG}" \
+          --markdown-out release-diff.md \
+          --step-summary "${GITHUB_STEP_SUMMARY}" || true
+
+        mapfile -t files < <(find "${ARTIFACTS_DIR}" -type f \( -name '*.zip' -o -name '*.zip.sha256' -o -name '*.img' -o -name '*.img.sha256' \) | sort)
+        if [[ -d ota-out ]]; then
+          while IFS= read -r ota_file; do
+            files+=("${ota_file}")
+          done < <(find ota-out -type f -name 'ota*.json' | sort)
+        fi
+        if (( ${#files[@]} == 0 )); then
+          echo "::error::No release files were produced under ${ARTIFACTS_DIR}"
+          exit 1
+        fi
+
+        ota_url=""
+        if [[ -f ota-out/ota.json ]]; then
+          ota_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/ota.json"
+        fi
+
+        notes_args=(
+          --artifacts-dir "${ARTIFACTS_DIR}"
+          --output release-notes.md
+          --run-number "${GITHUB_RUN_NUMBER}"
+          --run-url "${RUN_URL}"
+          --ota-url "${ota_url}"
+          --diff-file release-diff.md
+          --repository "${GITHUB_REPOSITORY}"
+        )
+        if [[ -n "${FINGERPRINT}" ]]; then
+          notes_args+=(--fingerprint "${FINGERPRINT}")
+        fi
+        python3 scripts/generate_release_notes.py "${notes_args[@]}"
+
+        release_flags=()
+        if [[ "${RELEASE_DRAFT}" == "true" ]]; then
+          release_flags+=(--draft)
+        fi
+        gh release create "${RELEASE_TAG}" "${files[@]}" \
+          "${release_flags[@]}" \
+          --target "${GITHUB_SHA}" \
+          --title "${RELEASE_TITLE}" \
+          --notes-file release-notes.md

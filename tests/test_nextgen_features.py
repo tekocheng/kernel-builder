@@ -399,15 +399,79 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
         self.assertNotIn("innerHTML", text)
         self.assertIn("gh attestation verify", text)
         self.assertIn("ota.json", text)
+        self.assertIn("latest-strip", text)
+        self.assertIn("tab-catalog", text)
+        self.assertIn("openQrModal", text)
 
-    def test_all_release_workflows_wire_slsa_and_diff(self) -> None:
+    def test_all_release_workflows_wire_publish_release_slsa_and_diff(self) -> None:
         for name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
             text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
             self.assertIn("id-token: write", text, name)
             self.assertIn("attestations: write", text, name)
-            self.assertIn("actions/attest@v4", text, name)
-            self.assertIn("scripts/diff_release_audit.py", text, name)
+            self.assertIn("./.github/actions/publish-release", text, name)
             self.assertIn("TELEGRAM_TOPIC_MAP", text, name)
+
+        pub = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("actions/attest@v4", pub)
+        self.assertIn("scripts/generate_ota_json.py", pub)
+        self.assertIn("scripts/diff_release_audit.py", pub)
+        self.assertIn("scripts/generate_release_notes.py", pub)
+
+        pz = (ROOT / ".github" / "workflows" / "build-pzqqt.yml").read_text(encoding="utf-8")
+        self.assertIn("lto: thin", pz)
+
+    def test_auto_pr_workflows_have_graceful_permission_fallback(self) -> None:
+        for name in ("update-toolchain.yml", "check-updates.yml"):
+            text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("not permitted to create or approve pull requests", text, name)
+            self.assertIn("/pull/new/", text, name)
+
+    def test_multi_source_autobuild_matrix_filters_unchanged(self) -> None:
+        from scripts import check_autobuild
+
+        self.assertEqual(
+            check_autobuild.parse_source_list("aospa-shadedark, evolutionx, aospa-shadedark"),
+            ["aospa-shadedark", "evolutionx"],
+        )
+        with self.assertRaises(SystemExit):
+            check_autobuild.parse_source_list("custom")
+
+        fake_states = {
+            "aospa-shadedark": {
+                "kernel_sha": "1" * 40,
+                "manager": "kernelsu-next",
+                "manager_sha": "2" * 40,
+                "susfs": "stable",
+                "susfs_sha": "3" * 40,
+                "fingerprint": "aaaa1111bbbb2222",
+            },
+            "evolutionx": {
+                "kernel_sha": "4" * 40,
+                "manager": "kernelsu-next",
+                "manager_sha": "2" * 40,
+                "susfs": "stable",
+                "susfs_sha": "5" * 40,
+                "fingerprint": "cccc3333dddd4444",
+            },
+        }
+
+        def fake_fp(_repo: str, tag_prefix: str, _token: str) -> tuple[str, str]:
+            if "aospa-shadedark" in tag_prefix:
+                return ("autobuild-marble-aospa-shadedark-r1", "aaaa1111bbbb2222")
+            return ("autobuild-marble-evolutionx-r1", "0000000000000000")
+
+        matrix, rows = check_autobuild.evaluate_autobuild_matrix(
+            device_key="marble",
+            sources_list=["aospa-shadedark", "evolutionx"],
+            manager_key="kernelsu-next",
+            susfs_choice="stable",
+            state_resolver=lambda **kw: fake_states[kw["source_key"]],
+            fp_fetcher=fake_fp,
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(matrix), 1)
+        self.assertEqual(matrix[0]["source"], "evolutionx")
+        self.assertEqual(matrix[0]["toolchain"], "android-r510928")
 
 
 if __name__ == "__main__":

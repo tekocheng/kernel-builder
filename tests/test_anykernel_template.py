@@ -46,16 +46,22 @@ class AnyKernelTemplateTests(unittest.TestCase):
             text = tpl_path.read_text(encoding="utf-8")
             match = re.search(r"(?ms)^backup_current_boot\(\) \{.*?^\}", text)
             self.assertIsNotNone(match, f"backup_current_boot() missing in {tpl_path.name}")
+            func_body = match.group(0)
             with tempfile.TemporaryDirectory() as tmp_str:
                 tmp = Path(tmp_str)
-                backup_dir = tmp / "backup"
+                ak_home = tmp / "ak"
+                ak_home.mkdir()
+                (ak_home / "anykernel.sh").write_text("device.name1=marble\n", encoding="utf-8")
+                backup_base = tmp / "sdcard"
+                backup_dir = backup_base / "marble-kernel-backup"
                 boot_img = tmp / "boot.img"
                 boot_img.write_bytes(b"original-stock-boot")
-                func_body = match.group(0).replace("/sdcard/marble-kernel-backup", str(backup_dir))
 
-                def run_backup(slot: str) -> subprocess.CompletedProcess[str]:
+                def run_backup(slot: str, dev_ak: Path = ak_home) -> subprocess.CompletedProcess[str]:
                     script = (
                         'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{dev_ak}"\n'
+                        f'BACKUP_BASE_DIR="{backup_base}"\n'
                         f'BOOTIMG="{boot_img}"\n'
                         f'SLOT="{slot}"\n'
                         f"{func_body}\n"
@@ -81,6 +87,52 @@ class AnyKernelTemplateTests(unittest.TestCase):
                 slot_b = run_backup("_b")
                 self.assertIn("Backup saved:", slot_b.stdout)
                 self.assertEqual(len(list(backup_dir.glob("boot-marble_b-*.img"))), 1)
+
+                # Multi-device support: another device codename uses its own backup directory and filename.
+                ak_other = tmp / "ak-garnet"
+                ak_other.mkdir()
+                (ak_other / "anykernel.sh").write_text("device.name1=garnet\n", encoding="utf-8")
+                other_res = run_backup("_a", dev_ak=ak_other)
+                self.assertIn("Backup saved:", other_res.stdout)
+                self.assertEqual(len(list((backup_base / "garnet-kernel-backup").glob("boot-garnet_a-*.img"))), 1)
+
+    def test_show_flash_info_warns_on_major_version_mismatch(self):
+        for tpl_path in (TEMPLATE, ROOT / "ak3" / "anykernel-patch.sh"):
+            text = tpl_path.read_text(encoding="utf-8")
+            ext_m = re.search(r"(?ms)^extract_kernel_ver\(\) \{.*?^\}", text)
+            show_m = re.search(r"(?ms)^show_flash_info\(\) \{.*?^\}", text)
+            self.assertIsNotNone(ext_m, f"extract_kernel_ver() missing in {tpl_path.name}")
+            self.assertIsNotNone(show_m, f"show_flash_info() missing in {tpl_path.name}")
+            helpers = ext_m.group(0) + "\n" + show_m.group(0)
+
+            with tempfile.TemporaryDirectory() as tmp_str:
+                tmp = Path(tmp_str)
+                split_dir = tmp / "split_img"
+                split_dir.mkdir()
+                (split_dir / "boot.img-kernel").write_bytes(
+                    b"\x00\x01Linux version 5.10.272-calcite (user@host)\x00"
+                )
+                (tmp / "Image").write_bytes(
+                    b"\x00\x02Linux version 6.6.144-android15-8-g123456-4k (kleaf@build-host)\x00"
+                )
+                script = (
+                    'ui_print() { echo "$1"; }\n'
+                    f'AKHOME="{tmp}"\n'
+                    'SLOT="_a"\n'
+                    f"{helpers}\n"
+                    "show_flash_info\n"
+                )
+                mismatch = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
+                self.assertIn("Active slot: _a", mismatch.stdout)
+                self.assertIn("Current kernel: 5.10.272-calcite", mismatch.stdout)
+                self.assertIn("Flashing kernel: 6.6.144-android15-8-g123456-4k", mismatch.stdout)
+                self.assertIn("WARNING: Kernel major version changed (5.10 -> 6.6)!", mismatch.stdout)
+
+                # Same major.minor (5.10 -> 5.10) should NOT print the mismatch warning.
+                (tmp / "Image").write_bytes(b"\x00\x02Linux version 5.10.276-lunaris (user@host)\x00")
+                same = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
+                self.assertIn("Flashing kernel: 5.10.276-lunaris", same.stdout)
+                self.assertNotIn("WARNING: Kernel major version changed", same.stdout)
 
 
 if __name__ == "__main__":

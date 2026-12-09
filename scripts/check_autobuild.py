@@ -227,70 +227,183 @@ def resolve_upstream_state(
     return components
 
 
+def parse_source_list(raw: str) -> list[str]:
+    """Parse a comma/space-separated source list, preserving order and dropping duplicates."""
+    seen: set[str] = set()
+    result: list[str] = []
+    for token in re.split(r"[,\s]+", raw or ""):
+        key = token.strip()
+        if not key or key in seen:
+            continue
+        if key == "custom":
+            raise SystemExit("Auto-build does not support source 'custom'")
+        if key not in plan_mod.SOURCES:
+            raise SystemExit(
+                f"Unknown auto-build source '{key}'. Known: {', '.join(sorted(k for k in plan_mod.SOURCES if k != 'custom'))}"
+            )
+        seen.add(key)
+        result.append(key)
+    if not result:
+        raise SystemExit("At least one auto-build kernel source must be specified")
+    return result
+
+
+def evaluate_autobuild_matrix(
+    *,
+    device_key: str,
+    sources_list: list[str],
+    manager_key: str,
+    susfs_choice: str,
+    lto: str = "thin",
+    build_boot_img: bool = False,
+    publish_release: bool = False,
+    repository: str = "",
+    token: str = "",
+    force: bool = False,
+    state_resolver=None,
+    fp_fetcher=None,
+) -> tuple[list[dict[str, str]], list[dict[str, object]]]:
+    """Evaluate all requested sources and return (matrix_entries_to_build, check_rows)."""
+    resolve_fn = state_resolver or resolve_upstream_state
+    fetch_fn = fp_fetcher or fetch_last_release_fingerprint
+    matrix_include: list[dict[str, str]] = []
+    rows: list[dict[str, object]] = []
+
+    for source_key in sources_list:
+        state = resolve_fn(
+            device_key=device_key,
+            source_key=source_key,
+            manager_key=manager_key,
+            susfs_choice=susfs_choice,
+        )
+        tag_prefix = f"autobuild-{device_key}-{source_key}-"
+        last_tag, last_fp = fetch_fn(repository, tag_prefix, token)
+
+        if force:
+            needs_build = True
+            reason = "forced via workflow_dispatch"
+        elif not last_fp:
+            needs_build = True
+            reason = "no prior autobuild release found"
+        elif last_fp != state["fingerprint"]:
+            needs_build = True
+            reason = f"upstream changed ({last_fp} -> {state['fingerprint']})"
+        else:
+            needs_build = False
+            reason = f"up to date with {last_tag} ({last_fp})"
+
+        src_cfg = plan_mod.SOURCES[source_key]
+        tc_name, tc_entry = plan_mod.resolve_toolchain("auto", src_cfg)
+        tc_id = plan_mod.toolchain_cache_id(tc_entry)
+
+        rows.append(
+            {
+                "source": source_key,
+                "needs_build": needs_build,
+                "reason": reason,
+                "state": state,
+                "last_tag": last_tag,
+                "toolchain": tc_name,
+            }
+        )
+        if needs_build:
+            matrix_include.append(
+                {
+                    "device": device_key,
+                    "source": source_key,
+                    "manager": manager_key,
+                    "susfs": susfs_choice,
+                    "lto": lto,
+                    "build_boot_img": "true" if build_boot_img else "false",
+                    "publish_release": "true" if publish_release else "false",
+                    "toolchain": tc_name,
+                    "toolchain_id": tc_id,
+                    "fingerprint": state["fingerprint"],
+                    "kernel_sha": state["kernel_sha"][:12],
+                }
+            )
+
+    return matrix_include, rows
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="marble")
-    parser.add_argument("--source", required=True)
+    parser.add_argument("--source", default="")
+    parser.add_argument("--sources", default="", help="Comma-separated kernel sources for multi-source auto-build")
     parser.add_argument("--manager", default="kernelsu")
     parser.add_argument("--susfs", default="stable")
+    parser.add_argument("--lto", default="thin")
+    parser.add_argument("--build-boot-img", action="store_true")
+    parser.add_argument("--publish-release", action="store_true")
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--github-output", type=Path, default=None)
     parser.add_argument("--step-summary", type=Path, default=None)
     args = parser.parse_args(argv)
 
-    state = resolve_upstream_state(
+    raw_sources = args.sources.strip() or args.source.strip()
+    sources_list = parse_source_list(raw_sources)
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    matrix_include, rows = evaluate_autobuild_matrix(
         device_key=args.device,
-        source_key=args.source,
+        sources_list=sources_list,
         manager_key=args.manager,
         susfs_choice=args.susfs,
+        lto=args.lto,
+        build_boot_img=args.build_boot_img,
+        publish_release=args.publish_release,
+        repository=args.repository,
+        token=token,
+        force=args.force,
     )
-    tag_prefix = f"autobuild-{args.device}-{args.source}-"
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
-    last_tag, last_fp = fetch_last_release_fingerprint(args.repository, tag_prefix, token)
 
-    if args.force:
-        needs_build = True
-        reason = "forced via workflow_dispatch"
-    elif not last_fp:
-        needs_build = True
-        reason = "no prior autobuild release found"
-    elif last_fp != state["fingerprint"]:
-        needs_build = True
-        reason = f"upstream changed ({last_fp} -> {state['fingerprint']})"
-    else:
-        needs_build = False
-        reason = f"up to date with {last_tag} ({last_fp})"
+    for row in rows:
+        state = row["state"]
+        assert isinstance(state, dict)
+        print(f"[{row['source']}] needs_build={row['needs_build']} ({row['reason']})")
+        print(
+            f"  kernel={state['kernel_sha'][:12]} manager={state['manager']}@{state['manager_sha'][:12]} "
+            f"susfs={state['susfs']}@{state['susfs_sha'][:12]} fingerprint={state['fingerprint']}"
+        )
 
-    print(f"[{args.source}] needs_build={needs_build} ({reason})")
-    print(
-        f"  kernel={state['kernel_sha'][:12]} manager={state['manager']}@{state['manager_sha'][:12]} "
-        f"susfs={state['susfs']}@{state['susfs_sha'][:12]} fingerprint={state['fingerprint']}"
-    )
+    has_builds = bool(matrix_include)
+    matrix_json = json.dumps({"include": matrix_include}, separators=(",", ":"))
 
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as fh:
-            fh.write(f"needs_build={'true' if needs_build else 'false'}\n")
-            fh.write(f"fingerprint={state['fingerprint']}\n")
-            fh.write(f"kernel_sha={state['kernel_sha'][:12]}\n")
-            fh.write(f"manager_sha={state['manager_sha'][:12]}\n")
-            fh.write(f"susfs_sha={state['susfs_sha'][:12]}\n")
-            fh.write(f"last_tag={last_tag}\n")
-            fh.write(f"reason={reason}\n")
+            fh.write(f"has_builds={'true' if has_builds else 'false'}\n")
+            fh.write(f"build_matrix={matrix_json}\n")
+            if len(rows) == 1:
+                only = rows[0]
+                st = only["state"]
+                assert isinstance(st, dict)
+                fh.write(f"needs_build={'true' if only['needs_build'] else 'false'}\n")
+                fh.write(f"fingerprint={st['fingerprint']}\n")
+                fh.write(f"kernel_sha={st['kernel_sha'][:12]}\n")
+                fh.write(f"manager_sha={st['manager_sha'][:12]}\n")
+                fh.write(f"susfs_sha={st['susfs_sha'][:12]}\n")
+                fh.write(f"last_tag={only['last_tag']}\n")
+                fh.write(f"reason={only['reason']}\n")
 
     if args.step_summary:
         lines = [
-            f"### Smart Auto-Build Check (`{args.device}` / `{args.source}`)",
+            f"### Smart Auto-Build Check (`{args.device}`)",
             "",
-            "| Field | Value |",
-            "| --- | --- |",
-            f"| **Decision** | **{'BUILD' if needs_build else 'SKIP'}** ({reason}) |",
-            f"| **Kernel HEAD** | `{state['kernel_sha'][:12]}` |",
-            f"| **Manager** | `{state['manager']}` (`{state['manager_sha'][:12]}`) |",
-            f"| **SUSFS** | `{state['susfs']}` (`{state['susfs_sha'][:12]}`) |",
-            f"| **Fingerprint** | `{state['fingerprint']}` |",
-            "",
+            "| Source | Decision | Kernel HEAD | Manager | SUSFS | Fingerprint | Reason |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
         ]
+        for row in rows:
+            st = row["state"]
+            assert isinstance(st, dict)
+            decision = "**BUILD**" if row["needs_build"] else "SKIP"
+            lines.append(
+                f"| `{row['source']}` | {decision} | `{st['kernel_sha'][:12]}` | "
+                f"`{st['manager']}` (`{st['manager_sha'][:12]}`) | "
+                f"`{st['susfs']}` (`{st['susfs_sha'][:12]}`) | "
+                f"`{st['fingerprint']}` | {row['reason']} |"
+            )
+        lines.append("")
         with args.step_summary.open("a", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
 

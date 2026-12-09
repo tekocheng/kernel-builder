@@ -271,7 +271,7 @@ class CommunityFeaturesTests(unittest.TestCase):
         ab_text = (ROOT / ".github" / "workflows" / "auto-build.yml").read_text(encoding="utf-8")
         check_section = ab_text.split("  build:\n", 1)[0]
         self.assertIn("contents: write", check_section)
-        self.assertIn("needs.check.outputs.source == 'aospa-shadedark' && 'aospa' || 'default'", ab_text)
+        self.assertIn("matrix.source == 'aospa-shadedark' && 'aospa' || 'default'", ab_text)
 
         # 2 & 3. build-pzqqt.yml configures ccache AFTER Restore ccache with 4G, not 2G before restore,
         #        and stages SUSFS metadata outside release/ until Image_susfs succeeds.
@@ -353,12 +353,16 @@ class CommunityFeaturesTests(unittest.TestCase):
         self.assertIsNotNone(apply_kcfi_full_lto.INLINE_DEF_RE.search(sample))
 
     def test_third_audit_fixes(self) -> None:
-        # 1. All release workflows restrict checksum uploads to *.zip.sha256 / *.img.sha256
+        # 1. All release workflows use the shared publish-release action, which restricts
+        #    checksum uploads to *.zip.sha256 / *.img.sha256 (never internal *.sha256 files)
         for wf_name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
             text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
             self.assertNotIn("-o -name '*.sha256'", text, f"{wf_name} should not upload internal *.sha256 files")
-            self.assertIn("-name '*.zip.sha256'", text)
-            self.assertIn("-name '*.img.sha256'", text)
+            self.assertIn("./.github/actions/publish-release", text)
+        pub_action = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
+        self.assertNotIn("-o -name '*.sha256'", pub_action)
+        self.assertIn("-name '*.zip.sha256'", pub_action)
+        self.assertIn("-name '*.img.sha256'", pub_action)
 
         # 2. write_metadata reproduces nomount=stable (choice value), not raw tag v2.3.1
         with tempfile.TemporaryDirectory() as tmp:
