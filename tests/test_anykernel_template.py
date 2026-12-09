@@ -4,9 +4,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts import render_ak3
+
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "ak3" / "anykernel.sh"
+COMMON = ROOT / "ak3" / "common.sh"
+RENDER_VALUES = {
+    "__KERNEL_STRING__": "test",
+    "__DEVICE_NAME_1__": "marble",
+    "__DEVICE_NAME_2__": "marblein",
+}
 # AnyKernel3 reads only these UPPERCASE names. Lowercase ones are silently
 # ignored, which leaves BLOCK empty and aborts with "Unable to determine
 # partition" on every flash.
@@ -30,20 +38,23 @@ class AnyKernelTemplateTests(unittest.TestCase):
         self.assertGreater(self.text.index("flash_boot;"), self.text.index("split_boot;"))
 
     def test_rendered_script_parses(self):
-        rendered = (
-            self.text.replace("__KERNEL_STRING__", "test")
-            .replace("__DEVICE_NAME_1__", "marble")
-            .replace("__DEVICE_NAME_2__", "marblein")
-        )
+        rendered = render_ak3.render_template(TEMPLATE, RENDER_VALUES)
         self.assertEqual(re.findall(r"__[A-Z_0-9]+__", rendered), [])
+        self.assertNotIn("@include", rendered)
+        self.assertIn("backup_current_boot()", rendered)
+        self.assertIn("show_flash_info()", rendered)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "anykernel.sh"
             path.write_text(rendered, encoding="utf-8")
             subprocess.run(["sh", "-n", str(path)], check=True)
 
+    def test_include_rejects_path_traversal(self):
+        with self.assertRaises(SystemExit):
+            render_ak3.expand_includes("# @include ../README.md\n", TEMPLATE.parent)
+
     def test_backup_skips_when_backup_for_slot_already_exists(self):
         for tpl_path in (TEMPLATE, ROOT / "ak3" / "anykernel-patch.sh"):
-            text = tpl_path.read_text(encoding="utf-8")
+            text = render_ak3.render_template(tpl_path, RENDER_VALUES)
             match = re.search(r"(?ms)^backup_current_boot\(\) \{.*?^\}", text)
             self.assertIsNotNone(match, f"backup_current_boot() missing in {tpl_path.name}")
             func_body = match.group(0)
@@ -98,7 +109,7 @@ class AnyKernelTemplateTests(unittest.TestCase):
 
     def test_show_flash_info_warns_on_major_version_mismatch(self):
         for tpl_path in (TEMPLATE, ROOT / "ak3" / "anykernel-patch.sh"):
-            text = tpl_path.read_text(encoding="utf-8")
+            text = render_ak3.render_template(tpl_path, RENDER_VALUES)
             ext_m = re.search(r"(?ms)^extract_kernel_ver\(\) \{.*?^\}", text)
             show_m = re.search(r"(?ms)^show_flash_info\(\) \{.*?^\}", text)
             self.assertIsNotNone(ext_m, f"extract_kernel_ver() missing in {tpl_path.name}")

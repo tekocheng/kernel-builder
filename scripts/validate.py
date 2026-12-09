@@ -389,9 +389,13 @@ def validate() -> list[str]:
     for input_name in sorted(required_inputs):
         workflow_choice_options(advanced_workflow, input_name)
 
+    anykernel_common = ROOT / "ak3" / "common.sh"
+    require(anykernel_common.is_file(), "Missing ak3/common.sh shared AnyKernel helper")
+
     anykernel = (ROOT / "ak3" / "anykernel.sh").read_text(encoding="utf-8")
     for placeholder in ("__KERNEL_STRING__", "__DEVICE_NAME_1__", "__DEVICE_NAME_2__"):
         require(anykernel.count(placeholder) == 1, f"AnyKernel template must contain exactly one {placeholder}")
+    require("# @include common.sh" in anykernel, "ak3/anykernel.sh must include common.sh")
 
     # Actions outside the "actions/" organisation run with sudo on the runner, so they must not float.
     action_files = [
@@ -411,11 +415,13 @@ def validate() -> list[str]:
     patch_template = (ROOT / "ak3" / "anykernel-patch.sh").read_text(encoding="utf-8")
     for placeholder in ("__KERNEL_STRING__", "__DEVICE_NAME_1__", "__DEVICE_NAME_2__"):
         require(patch_template.count(placeholder) == 1, f"Patch-menu AnyKernel template must contain exactly one {placeholder}")
+    require("# @include common.sh" in patch_template, "ak3/anykernel-patch.sh must include common.sh")
     for tool in ("hpatchz", "keycheck"):
         require((ROOT / "ak3" / "tools-extra" / tool).is_file(), f"Missing ak3/tools-extra/{tool}")
 
     for script in (
         "scripts/plan.py",
+        "scripts/gh_http.py",
         "scripts/build.sh",
         "scripts/build_melt.sh",
         "scripts/prepare_marble_melt.py",

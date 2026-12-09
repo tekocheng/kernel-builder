@@ -7,6 +7,8 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from scripts import render_ak3
+
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "ak3" / "anykernel-patch.sh"
@@ -16,16 +18,17 @@ REQUIRED = ("BLOCK", "IS_SLOT_DEVICE", "RAMDISK_COMPRESSION", "PATCH_VBMETA_FLAG
 
 def render(text: str) -> str:
     return (
-        text.replace("__KERNEL_STRING__", "test")
+        render_ak3.expand_includes(text, TEMPLATE.parent)
+        .replace("__KERNEL_STRING__", "test")
         .replace("__DEVICE_NAME_1__", "marble")
         .replace("__DEVICE_NAME_2__", "marblein")
     )
 
 
 def helper_functions(text: str) -> str:
-    """The menu and patch helpers: everything between the key constants and the backup helper."""
+    """The menu and patch helpers: everything between the key constants and the shared common helpers."""
     start = text.index("KEYCODE_UP=42;")
-    end = text.index("# Keep a copy of the current boot image")
+    end = text.index("# @include common.sh")
     return text[start:end]
 
 
@@ -73,6 +76,9 @@ class PatchTemplateTests(unittest.TestCase):
             rendered = out.read_text(encoding="utf-8")
             self.assertIn("device.name2=marblein", rendered)
             self.assertIn("kernel.string=marble it'\\''s", rendered)
+            self.assertIn("backup_current_boot()", rendered)
+            self.assertIn("show_flash_info()", rendered)
+            self.assertNotIn("@include", rendered)
             self.assertEqual(re.findall(r"__[A-Z_0-9]+__", rendered), [])
 
 
