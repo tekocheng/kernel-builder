@@ -832,6 +832,9 @@
       document.getElementById("qr-modal").addEventListener("click", (e) => {
         if (e.target.id === "qr-modal") closeQrModal();
       });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeQrModal();
+      });
 
       function fmtMiB(bytes) {
         if (!bytes || bytes <= 0) return "0 MiB";
@@ -852,6 +855,11 @@
           const nameMatch = sec.match(/^([^`]+)`/);
           const shaMatch = sec.match(/\b([0-9a-f]{64})\b/i);
           if (nameMatch && shaMatch) map[nameMatch[1]] = shaMatch[1].toLowerCase();
+          const bootRegex = /`([^`\s]+\.img)`[^\n]*?`([0-9a-f]{64})`/gi;
+          let bm;
+          while ((bm = bootRegex.exec(sec)) !== null) {
+            map[bm[1]] = bm[2].toLowerCase();
+          }
         }
         return map;
       }
@@ -1144,7 +1152,7 @@
       async function loadCatalog() {
         if (catalogLoaded) return;
         catalogLoaded = true;
-        const base = `https://raw.githubusercontent.com/${repo}/main/config`;
+        const base = `https://raw.githubusercontent.com/${repo}/HEAD/config`;
         const srcGrid = document.getElementById("sources-grid");
         const preGrid = document.getElementById("presets-grid");
         srcGrid.textContent = "Loading kernel trees...";

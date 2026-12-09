@@ -74,11 +74,11 @@ def extract_fingerprint(body: str) -> str:
     return match.group(1) if match else ""
 
 
-def fetch_last_release_fingerprint(repository: str, tag_prefix: str, token: str = "") -> tuple[str, str]:
-    """Return (tag_name, fingerprint) from the newest release matching tag_prefix."""
+def fetch_releases(repository: str, token: str = "", *, per_page: int = 100) -> list[dict]:
+    """Fetch recent GitHub releases once (including drafts when token has contents:write)."""
     if not repository:
-        return "", ""
-    url = f"https://api.github.com/repos/{repository}/releases?per_page=30"
+        return []
+    url = f"https://api.github.com/repos/{repository}/releases?per_page={per_page}"
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "kernel-builder-autobuild"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -87,13 +87,20 @@ def fetch_last_release_fingerprint(repository: str, tag_prefix: str, token: str 
         with urllib.request.urlopen(req, timeout=20) as resp:
             releases = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, json.JSONDecodeError, OSError):
-        return "", ""
+        return []
+    return [rel for rel in releases if isinstance(rel, dict)] if isinstance(releases, list) else []
 
-    if not isinstance(releases, list):
-        return "", ""
-    for rel in releases:
-        if not isinstance(rel, dict):
-            continue
+
+def fetch_last_release_fingerprint(
+    repository: str,
+    tag_prefix: str,
+    token: str = "",
+    *,
+    releases: list[dict] | None = None,
+) -> tuple[str, str]:
+    """Return (tag_name, fingerprint) from the newest release matching tag_prefix."""
+    rel_list = releases if releases is not None else fetch_releases(repository, token, per_page=100)
+    for rel in rel_list:
         tag = str(rel.get("tag_name") or "")
         if not tag.startswith(tag_prefix):
             continue
@@ -265,7 +272,12 @@ def evaluate_autobuild_matrix(
 ) -> tuple[list[dict[str, str]], list[dict[str, object]]]:
     """Evaluate all requested sources and return (matrix_entries_to_build, check_rows)."""
     resolve_fn = state_resolver or resolve_upstream_state
-    fetch_fn = fp_fetcher or fetch_last_release_fingerprint
+    cached_releases: list[dict] | None = None
+    if fp_fetcher is None:
+        cached_releases = fetch_releases(repository, token, per_page=100)
+        fetch_fn = lambda r, p, t: fetch_last_release_fingerprint(r, p, t, releases=cached_releases)  # noqa: E731
+    else:
+        fetch_fn = fp_fetcher
     matrix_include: list[dict[str, str]] = []
     rows: list[dict[str, object]] = []
 
@@ -279,9 +291,18 @@ def evaluate_autobuild_matrix(
         tag_prefix = f"autobuild-{device_key}-{source_key}-"
         last_tag, last_fp = fetch_fn(repository, tag_prefix, token)
 
+        unresolved_fields = [
+            f"{k}={state[k]}"
+            for k in ("kernel_sha", "manifest_sha", "manager_sha", "susfs_sha")
+            if str(state.get(k, "")).startswith("unresolved:")
+        ]
         if force:
             needs_build = True
             reason = "forced via workflow_dispatch"
+        elif unresolved_fields:
+            needs_build = False
+            reason = f"unresolved upstream ref ({', '.join(unresolved_fields)}); skipping to avoid spurious rebuild"
+            print(f"::warning::[{source_key}] {reason}")
         elif not last_fp:
             needs_build = True
             reason = "no prior autobuild release found"

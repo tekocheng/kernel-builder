@@ -169,7 +169,7 @@ def find_previous_release_audit(
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    url = f"https://api.github.com/repos/{repository}/releases?per_page=30"
+    url = f"https://api.github.com/repos/{repository}/releases?per_page=100"
     try:
         releases = json.loads(getter(url, headers=headers))
     except (urllib.error.URLError, json.JSONDecodeError, OSError):

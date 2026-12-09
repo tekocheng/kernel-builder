@@ -133,7 +133,7 @@ pick_manager() {
 backup_current_boot() {
   local dev_name backup_dir existing candidate stamp backup_img
 
-  dev_name="$(sed -n 's/^device\.name1=//p' "${AKHOME:-.}/anykernel.sh" 2>/dev/null | head -n1)"
+  dev_name="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
   [ -n "$dev_name" ] || dev_name="marble"
   backup_dir="${BACKUP_BASE_DIR:-/sdcard}/${dev_name}-kernel-backup"
 
@@ -167,9 +167,9 @@ backup_current_boot() {
 extract_kernel_ver() {
   local target="$1" raw=""
   [ -s "$target" ] || return 0
-  raw="$(strings "$target" 2>/dev/null | sed -n 's/^Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
+  raw="$(strings "$target" 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
   if [ -z "$raw" ]; then
-    raw="$(gzip -dc "$target" 2>/dev/null | strings 2>/dev/null | sed -n 's/^Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
+    raw="$(gzip -dc "$target" 2>/dev/null | strings 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
   fi
   if [ -z "$raw" ]; then
     raw="$(grep -a 'Linux version [0-9]' "$target" 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
@@ -179,7 +179,8 @@ extract_kernel_ver() {
 
 show_flash_info() {
   local old_kimg="" new_kimg="" old_ver="" new_ver="" old_mm="" new_mm="" c
-  for c in "${AKHOME:-.}/split_img/"*-kernel "${AKHOME:-.}/split_img/kernel"; do
+  local split_dir="${SPLITIMG:-${AKHOME:-.}/split_img}"
+  for c in "${split_dir}/kernel" "${split_dir}/"*-kernel; do
     if [ -s "$c" ]; then old_kimg="$c"; break; fi
   done
   for c in "${AKHOME:-.}/Image" "${AKHOME:-.}/Image.gz" "${AKHOME:-.}/Image.gz-dtb"; do

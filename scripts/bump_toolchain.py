@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -41,21 +42,33 @@ except ImportError:  # pragma: no cover - direct script invocation
     )
 
 
-def _stream_sha256(url: str, *, timeout: int = 300) -> tuple[str, int]:
-    """Download url in chunks and return (hex_sha256, total_bytes)."""
-    req = urllib.request.Request(url, headers={"User-Agent": "kernel-builder-toolchain-bump"})
-    hasher = hashlib.sha256()
-    total = 0
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        while True:
-            chunk = resp.read(256 * 1024)
-            if not chunk:
+def _stream_sha256(url: str, *, timeout: int = 300, retries: int = 3) -> tuple[str, int]:
+    """Download url in chunks with retry/backoff and return (hex_sha256, total_bytes)."""
+    last_err: Exception | None = None
+    for attempt in range(1, max(1, retries) + 1):
+        req = urllib.request.Request(url, headers={"User-Agent": "kernel-builder-toolchain-bump"})
+        hasher = hashlib.sha256()
+        total = 0
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    hasher.update(chunk)
+                    total += len(chunk)
+            if total == 0:
+                raise RuntimeError(f"Downloaded 0 bytes from {url}")
+            return hasher.hexdigest(), total
+        except (urllib.error.URLError, TimeoutError, OSError, RuntimeError) as exc:
+            last_err = exc
+            if attempt >= retries:
                 break
-            hasher.update(chunk)
-            total += len(chunk)
-    if total == 0:
-        raise RuntimeError(f"Downloaded 0 bytes from {url}")
-    return hasher.hexdigest(), total
+            delay = attempt * 3
+            print(f"::warning::Download attempt {attempt}/{retries} failed for {url}: {exc}; retrying in {delay}s", file=sys.stderr)
+            time.sleep(delay)
+    assert last_err is not None
+    raise last_err
 
 
 def _fetch_aosp_clang_dirs(

@@ -212,6 +212,17 @@ jobs:
               fh.write("\n".join(lines))
           PY
 
+      - name: Extract failure diagnostics
+        if: failure()
+        continue-on-error: true
+        run: |
+          mkdir -p release
+          python3 scripts/extract_build_error.py \
+            --search-dir . \
+            --telegram-out release/build-error-summary.txt \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --title "Dry-run failure (${{ inputs.kernel_source }} / ${{ inputs.manager }})"
+
       - name: Upload dry-run report
         if: always()
         uses: actions/upload-artifact@v7

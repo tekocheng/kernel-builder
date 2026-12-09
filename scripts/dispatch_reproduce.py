@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import urllib.error
@@ -202,6 +203,8 @@ def filter_and_apply_overrides(
         if "susfs" in allowed:
             resolved["susfs"] = override_susfs
             resolved.pop("susfs_ref", None)
+            if resolved.pop("manager_ref", None):
+                warnings.append("Cleared pinned manager_ref because override_susfs changed the SUSFS mode")
         else:
             warnings.append(f"Ignored override_susfs='{override_susfs}' ({workflow} has no susfs input)")
 
@@ -260,7 +263,7 @@ def render_summary(
         lines.extend(["", "**Notices:**"])
         for w in warnings:
             lines.append(f"- {w}")
-    lines.extend(["", "```bash", " ".join(cmd), "```", ""])
+    lines.extend(["", "```bash", shlex.join(cmd), "```", ""])
     return "\n".join(lines)
 
 
@@ -332,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::warning::{w}")
 
     if args.dry_run:
-        print("Dry-run command:", " ".join(cmd))
+        print("Dry-run command:", shlex.join(cmd))
         return 0
 
     subprocess.run(cmd, check=True)

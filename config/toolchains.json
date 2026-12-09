@@ -36,6 +36,6 @@
     "url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261128/Alchemist-LLVM-24-20261128.tar.xz",
     "sha256": "d3ec4557cdb08aceda67807f4e32c37b1fee8fa0cbea22c082a0634d72ecf6eb",
     "max_jobs": 2,
-    "notes": "Alchemist LLVM 23 (clang 23.0.1), release lto-20261128 from nekoshirro/Alchemist-LLVM. Pinned by SHA-256. Make jobs are capped like the other LLVM entries."
+    "notes": "Alchemist LLVM (Alchemist-LLVM-24), release lto-20261128 from nekoshirro/Alchemist-LLVM. Pinned by SHA-256. Make jobs are capped like the other LLVM entries."
   }
 }

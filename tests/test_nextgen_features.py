@@ -473,6 +473,58 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
         self.assertEqual(matrix[0]["source"], "evolutionx")
         self.assertEqual(matrix[0]["toolchain"], "android-r510928")
 
+        # Unresolved ls-remote ref must NOT trigger a spurious rebuild unless forced.
+        unresolved_state = {
+            **fake_states["evolutionx"],
+            "kernel_sha": "unresolved:cnb-6.6",
+            "fingerprint": "deadbeef12345678",
+        }
+        matrix_unres, rows_unres = check_autobuild.evaluate_autobuild_matrix(
+            device_key="marble",
+            sources_list=["evolutionx"],
+            manager_key="kernelsu-next",
+            susfs_choice="stable",
+            state_resolver=lambda **_kw: unresolved_state,
+            fp_fetcher=fake_fp,
+        )
+        self.assertEqual(matrix_unres, [])
+        self.assertFalse(rows_unres[0]["needs_build"])
+        self.assertIn("unresolved upstream ref", str(rows_unres[0]["reason"]))
+
+    def test_audit_round4_regressions(self) -> None:
+        # 1. override_susfs clears stale manager_ref and render_summary quotes spaced args via shlex.join
+        resolved, warnings = dispatch_reproduce.filter_and_apply_overrides(
+            "build-aospa.yml",
+            {"device": "marble", "manager": "sukisu-nova", "manager_ref": "a" * 40, "susfs": "none"},
+            override_susfs="stable",
+            override_extra_kconfig="bbr, ntfs3",
+        )
+        self.assertNotIn("manager_ref", resolved)
+        self.assertTrue(any("Cleared pinned manager_ref" in w for w in warnings))
+        cmd = dispatch_reproduce.build_dispatch_command("build-aospa.yml", resolved)
+        summary = dispatch_reproduce.render_summary(
+            source_label="test",
+            workflow="build-aospa.yml",
+            inputs=resolved,
+            warnings=warnings,
+            dry_run=True,
+            cmd=cmd,
+        )
+        self.assertIn("'extra_kconfig=bbr, ntfs3'", summary)
+
+        # 2. docs/index.html uses /HEAD/config, Escape closes QR modal, and boot.img SHA-256 is parsed
+        hub = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("/HEAD/config", hub)
+        self.assertNotIn("/main/config", hub)
+        self.assertIn('e.key === "Escape"', hub)
+        self.assertIn("bootRegex", hub)
+
+        # 3. dry-run.yml wires extract_build_error.py on failure and release lookups use per_page=100
+        dry = (ROOT / ".github" / "workflows" / "dry-run.yml").read_text(encoding="utf-8")
+        self.assertIn("scripts/extract_build_error.py", dry)
+        self.assertIn("per_page=100", (ROOT / "scripts" / "diff_release_audit.py").read_text(encoding="utf-8"))
+        self.assertIn("per_page: int = 100", (ROOT / "scripts" / "check_autobuild.py").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

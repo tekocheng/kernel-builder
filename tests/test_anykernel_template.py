@@ -109,8 +109,8 @@ class AnyKernelTemplateTests(unittest.TestCase):
                 tmp = Path(tmp_str)
                 split_dir = tmp / "split_img"
                 split_dir.mkdir()
-                (split_dir / "boot.img-kernel").write_bytes(
-                    b"\x00\x01Linux version 5.10.272-calcite (user@host)\x00"
+                (split_dir / "kernel").write_bytes(
+                    b"\x00\x015Linux version 5.10.272-calcite (user@host)\x00"
                 )
                 (tmp / "Image").write_bytes(
                     b"\x00\x02Linux version 6.6.144-android15-8-g123456-4k (kleaf@build-host)\x00"
