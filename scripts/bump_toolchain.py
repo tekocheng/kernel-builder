@@ -4,15 +4,12 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import sys
-import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
@@ -24,10 +21,13 @@ try:
         CLANG_REV_RE,
         GITHUB_RELEASE_URL_RE,
         KERNEL_ORG_LLVM_RE,
-        _github_headers,
-        _http_get_text,
         fetch_aosp_latest_clang_dir,
         fetch_github_latest_release,
+    )
+    from scripts.gh_http import (
+        github_headers as _github_headers,
+        http_get_text as _http_get_text,
+        stream_sha256 as _stream_sha256,
     )
 except ImportError:  # pragma: no cover - direct script invocation
     sys.path.insert(0, str(ROOT))
@@ -35,40 +35,14 @@ except ImportError:  # pragma: no cover - direct script invocation
         CLANG_REV_RE,
         GITHUB_RELEASE_URL_RE,
         KERNEL_ORG_LLVM_RE,
-        _github_headers,
-        _http_get_text,
         fetch_aosp_latest_clang_dir,
         fetch_github_latest_release,
     )
-
-
-def _stream_sha256(url: str, *, timeout: int = 300, retries: int = 3) -> tuple[str, int]:
-    """Download url in chunks with retry/backoff and return (hex_sha256, total_bytes)."""
-    last_err: Exception | None = None
-    for attempt in range(1, max(1, retries) + 1):
-        req = urllib.request.Request(url, headers={"User-Agent": "kernel-builder-toolchain-bump"})
-        hasher = hashlib.sha256()
-        total = 0
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                while True:
-                    chunk = resp.read(256 * 1024)
-                    if not chunk:
-                        break
-                    hasher.update(chunk)
-                    total += len(chunk)
-            if total == 0:
-                raise RuntimeError(f"Downloaded 0 bytes from {url}")
-            return hasher.hexdigest(), total
-        except (urllib.error.URLError, TimeoutError, OSError, RuntimeError) as exc:
-            last_err = exc
-            if attempt >= retries:
-                break
-            delay = attempt * 3
-            print(f"::warning::Download attempt {attempt}/{retries} failed for {url}: {exc}; retrying in {delay}s", file=sys.stderr)
-            time.sleep(delay)
-    assert last_err is not None
-    raise last_err
+    from scripts.gh_http import (
+        github_headers as _github_headers,
+        http_get_text as _http_get_text,
+        stream_sha256 as _stream_sha256,
+    )
 
 
 def _fetch_aosp_clang_dirs(

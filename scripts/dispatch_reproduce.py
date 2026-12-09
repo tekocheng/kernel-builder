@@ -13,7 +13,6 @@ import subprocess
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any, Callable
@@ -24,32 +23,35 @@ RUN_URL_RE = re.compile(r"/actions/runs/([0-9]+)")
 
 try:
     from scripts.diff_release_audit import parse_reproduce_marker
+    from scripts.gh_http import github_headers, http_get_bytes, http_get_json
     from scripts.validate import section_inputs, workflow_choice_options
 except ImportError:  # pragma: no cover - direct script invocation
     sys.path.insert(0, str(ROOT))
     from scripts.diff_release_audit import parse_reproduce_marker
+    from scripts.gh_http import github_headers, http_get_bytes, http_get_json
     from scripts.validate import section_inputs, workflow_choice_options
 
 
 def _github_headers(token: str = "") -> dict[str, str]:
-    headers = {
-        "User-Agent": "kernel-builder-reproduce",
-        "Accept": "application/vnd.github+json",
-    }
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
+    return github_headers(token, user_agent="kernel-builder-reproduce")
 
 
 def _http_get_bytes(url: str, *, headers: dict[str, str] | None = None, timeout: int = 30) -> bytes:
-    req = urllib.request.Request(url, headers=headers or {"User-Agent": "kernel-builder-reproduce"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    return http_get_bytes(
+        url,
+        headers=headers,
+        timeout=timeout,
+        user_agent="kernel-builder-reproduce",
+    )
 
 
 def _http_get_json(url: str, *, token: str = "", getter: Callable[..., bytes] = _http_get_bytes) -> Any:
-    raw = getter(url, headers=_github_headers(token))
-    return json.loads(raw.decode("utf-8", errors="replace"))
+    return http_get_json(
+        url,
+        token=token,
+        user_agent="kernel-builder-reproduce",
+        getter=getter,
+    )
 
 
 def load_from_release_tag(

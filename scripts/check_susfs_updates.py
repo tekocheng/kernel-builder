@@ -21,6 +21,12 @@ from typing import Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PATCH_CONFIG = ROOT / "config" / "patch.json"
+
+try:
+    from scripts.gh_http import http_get_text
+except ImportError:  # pragma: no cover - direct script invocation
+    sys.path.insert(0, str(ROOT))
+    from scripts.gh_http import http_get_text
 KSU_COMMIT_RE = re.compile(r"github\.com/tiann/KernelSU/commit/([0-9a-fA-F]{40})")
 BUMP_VERSION_RE = re.compile(r"(?i)\bbump\s+version\s+to\s+v?([0-9][A-Za-z0-9._-]*)")
 
@@ -39,9 +45,7 @@ def fetch_gitlab_commits(repo_url: str, branch: str, per_page: int = 30) -> list
     project = urllib.parse.quote(gitlab_project_path(repo_url), safe="")
     ref = urllib.parse.quote(branch, safe="")
     url = f"https://gitlab.com/api/v4/projects/{project}/repository/commits?ref_name={ref}&per_page={per_page}"
-    req = urllib.request.Request(url, headers={"User-Agent": "kernel-builder-susfs-checker/1.0"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    data = json.loads(http_get_text(url, user_agent="kernel-builder-susfs-checker/1.0"))
     if not isinstance(data, list):
         raise RuntimeError(f"Unexpected GitLab API payload for branch {branch}")
     return data

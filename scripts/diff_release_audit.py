@@ -9,9 +9,16 @@ import os
 import re
 import sys
 import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parent.parent
+
+try:
+    from scripts.gh_http import github_headers, http_get_text
+except ImportError:  # pragma: no cover - direct script invocation
+    sys.path.insert(0, str(ROOT))
+    from scripts.gh_http import github_headers, http_get_text
 
 AUDIT_MARKER_RE = re.compile(r"<!--\s*release-audit:(\{.*?\})\s*-->")
 REPRO_MARKER_RE = re.compile(r"<!--\s*release-reproduce:(\{.*?\})\s*-->")
@@ -21,12 +28,12 @@ IMAGE_DELTA_WARN_BYTES = 2 * 1024 * 1024
 
 
 def _http_get_text(url: str, *, headers: dict[str, str] | None = None, timeout: int = 20) -> str:
-    req_headers = {"User-Agent": "kernel-builder-release-diff"}
-    if headers:
-        req_headers.update(headers)
-    req = urllib.request.Request(url, headers=req_headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+    return http_get_text(
+        url,
+        headers=headers,
+        timeout=timeout,
+        user_agent="kernel-builder-release-diff",
+    )
 
 
 def collect_audit_snapshot(artifacts_dir: Path) -> dict[str, Any]:
@@ -166,9 +173,7 @@ def find_previous_release_audit(
 ) -> tuple[str, dict[str, Any]] | None:
     if not repository or "/" not in repository or not source:
         return None
-    headers = {"Accept": "application/vnd.github+json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
+    headers = github_headers(token, user_agent="kernel-builder-release-diff")
     url = f"https://api.github.com/repos/{repository}/releases?per_page=100"
     try:
         releases = json.loads(getter(url, headers=headers))

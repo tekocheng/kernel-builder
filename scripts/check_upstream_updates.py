@@ -19,6 +19,12 @@ DEFAULT_TOOLCHAINS_JSON = ROOT / "config" / "toolchains.json"
 DEFAULT_SOURCES_JSON = ROOT / "config" / "sources.json"
 PZQQT_REPO = "Pzqqt/android_kernel_xiaomi_marble"
 
+try:
+    from scripts.gh_http import github_headers, http_get_text
+except ImportError:  # pragma: no cover - direct script invocation
+    sys.path.insert(0, str(ROOT))
+    from scripts.gh_http import github_headers, http_get_text
+
 GITHUB_RELEASE_URL_RE = re.compile(
     r"^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/download/([^/]+)/"
 )
@@ -29,19 +35,16 @@ CLANG_REV_RE = re.compile(r"^clang-r(\d+)$")
 
 
 def _http_get_text(url: str, *, headers: dict[str, str] | None = None, timeout: int = 20) -> str:
-    req_headers = {"User-Agent": "kernel-builder-upstream-check"}
-    if headers:
-        req_headers.update(headers)
-    req = urllib.request.Request(url, headers=req_headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+    return http_get_text(
+        url,
+        headers=headers,
+        timeout=timeout,
+        user_agent="kernel-builder-upstream-check",
+    )
 
 
 def _github_headers(token: str = "") -> dict[str, str]:
-    headers = {"Accept": "application/vnd.github+json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
+    return github_headers(token, user_agent="kernel-builder-upstream-check")
 
 
 def fetch_github_latest_release(

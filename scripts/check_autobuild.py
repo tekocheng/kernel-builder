@@ -12,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +19,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+import gh_http  # noqa: E402
 import plan as plan_mod  # noqa: E402
 
 FINGERPRINT_RE = re.compile(r"<!--\s*autobuild-fingerprint:([0-9a-f]{16,64})\s*-->")
@@ -78,17 +78,15 @@ def fetch_releases(repository: str, token: str = "", *, per_page: int = 100) -> 
     """Fetch recent GitHub releases once (including drafts when token has contents:write)."""
     if not repository:
         return []
-    url = f"https://api.github.com/repos/{repository}/releases?per_page={per_page}"
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "kernel-builder-autobuild"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            releases = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, json.JSONDecodeError, OSError):
+        return gh_http.fetch_github_releases(
+            repository,
+            token=token,
+            per_page=per_page,
+            user_agent="kernel-builder-autobuild",
+        )
+    except (urllib.error.URLError, json.JSONDecodeError, OSError, ValueError):
         return []
-    return [rel for rel in releases if isinstance(rel, dict)] if isinstance(releases, list) else []
 
 
 def fetch_last_release_fingerprint(
@@ -128,9 +126,7 @@ def resolve_manifest_kernel_target(source: dict) -> tuple[str, str]:
         if "/" in manifest_repo and not manifest_repo.startswith(("https://", "http://", "git@", "ssh://", "/")):
             raw_url = f"https://raw.githubusercontent.com/{manifest_repo}/{manifest_ref}/{manifest_file}"
             try:
-                req = urllib.request.Request(raw_url, headers={"User-Agent": "kernel-builder-autobuild"})
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    xml_text = resp.read().decode("utf-8", errors="replace")
+                xml_text = gh_http.http_get_text(raw_url, user_agent="kernel-builder-autobuild")
                 if "<include" not in xml_text:
                     xml_path.parent.mkdir(parents=True, exist_ok=True)
                     xml_path.write_text(xml_text, encoding="utf-8")

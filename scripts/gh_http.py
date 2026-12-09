@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Shared stdlib HTTP and GitHub API helpers with transient retry/backoff."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Callable
+
+DEFAULT_USER_AGENT = "kernel-builder"
+GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+
+
+def env_github_token(token: str = "") -> str:
+    """Return an explicit GitHub token or fall back to GH_TOKEN / GITHUB_TOKEN."""
+    for candidate in (token, os.environ.get("GH_TOKEN", ""), os.environ.get("GITHUB_TOKEN", "")):
+        stripped = str(candidate or "").strip()
+        if stripped:
+            return stripped
+    return ""
+
+
+def github_headers(token: str = "", *, user_agent: str = DEFAULT_USER_AGENT) -> dict[str, str]:
+    """Build standard GitHub REST API headers."""
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": user_agent or DEFAULT_USER_AGENT,
+    }
+    clean = str(token or "").strip()
+    if clean:
+        headers["Authorization"] = f"Bearer {clean}"
+    return headers
+
+
+def _merge_headers(
+    headers: dict[str, str] | None,
+    *,
+    user_agent: str = DEFAULT_USER_AGENT,
+) -> dict[str, str]:
+    merged: dict[str, str] = {}
+    if headers:
+        merged.update(headers)
+    if not any(k.lower() == "user-agent" for k in merged):
+        merged["User-Agent"] = user_agent or DEFAULT_USER_AGENT
+    return merged
+
+
+def _is_retryable_error(exc: Exception) -> bool:
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 429 or 500 <= exc.code < 600
+    return isinstance(exc, (urllib.error.URLError, TimeoutError, OSError))
+
+
+def _retry_delay(attempt: int, backoff: float, exc: Exception) -> float:
+    if isinstance(exc, urllib.error.HTTPError) and exc.headers is not None:
+        raw = exc.headers.get("Retry-After")
+        if raw and raw.strip().isdigit():
+            return float(min(max(1, int(raw.strip())), 30))
+    return max(0.0, backoff * attempt)
+
+
+def http_get_bytes(
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    timeout: int = 20,
+    retries: int = 3,
+    backoff: float = 1.5,
+    user_agent: str = DEFAULT_USER_AGENT,
+) -> bytes:
+    """GET a URL and return raw bytes, retrying transient network/5xx/429 errors."""
+    req_headers = _merge_headers(headers, user_agent=user_agent)
+    attempts = max(1, retries)
+    last_err: Exception | None = None
+
+    for attempt in range(1, attempts + 1):
+        req = urllib.request.Request(url, headers=req_headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except Exception as exc:  # noqa: BLE001 - narrowed via _is_retryable_error
+            if not _is_retryable_error(exc) or attempt >= attempts:
+                raise
+            last_err = exc
+            delay = _retry_delay(attempt, backoff, exc)
+            if delay > 0:
+                time.sleep(delay)
+
+    assert last_err is not None
+    raise last_err
+
+
+def http_get_text(
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    timeout: int = 20,
+    retries: int = 3,
+    backoff: float = 1.5,
+    user_agent: str = DEFAULT_USER_AGENT,
+) -> str:
+    """GET a URL and decode the response body as UTF-8."""
+    return http_get_bytes(
+        url,
+        headers=headers,
+        timeout=timeout,
+        retries=retries,
+        backoff=backoff,
+        user_agent=user_agent,
+    ).decode("utf-8", errors="replace")
+
+
+def http_get_json(
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    token: str = "",
+    timeout: int = 20,
+    retries: int = 3,
+    backoff: float = 1.5,
+    user_agent: str = DEFAULT_USER_AGENT,
+    getter: Callable[..., bytes | str] | None = None,
+) -> Any:
+    """GET a URL and parse the response as JSON."""
+    req_headers = github_headers(token, user_agent=user_agent)
+    if headers:
+        req_headers.update(headers)
+    if getter is not None:
+        raw = getter(url, headers=req_headers)
+    else:
+        raw = http_get_bytes(
+            url,
+            headers=req_headers,
+            timeout=timeout,
+            retries=retries,
+            backoff=backoff,
+            user_agent=user_agent,
+        )
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    return json.loads(text)
+
+
+def fetch_github_releases(
+    repository: str,
+    *,
+    token: str = "",
+    per_page: int = 100,
+    timeout: int = 20,
+    retries: int = 3,
+    user_agent: str = DEFAULT_USER_AGENT,
+    getter: Callable[..., bytes | str] | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch recent GitHub releases for owner/repo."""
+    if not GITHUB_REPO_RE.fullmatch(repository or ""):
+        raise ValueError(f"Invalid GitHub repository: {repository!r}")
+    url = f"https://api.github.com/repos/{repository}/releases?per_page={per_page}"
+    payload = http_get_json(
+        url,
+        token=token,
+        timeout=timeout,
+        retries=retries,
+        user_agent=user_agent,
+        getter=getter,
+    )
+    if not isinstance(payload, list):
+        raise ValueError(f"Unexpected GitHub releases payload for {repository}")
+    return [rel for rel in payload if isinstance(rel, dict)]
+
+
+def stream_sha256(
+    url: str,
+    *,
+    timeout: int = 300,
+    retries: int = 3,
+    backoff: float = 3.0,
+    user_agent: str = "kernel-builder-toolchain-bump",
+) -> tuple[str, int]:
+    """Download a URL in chunks with retry/backoff and return (hex_sha256, total_bytes)."""
+    attempts = max(1, retries)
+    last_err: Exception | None = None
+
+    for attempt in range(1, attempts + 1):
+        req = urllib.request.Request(url, headers={"User-Agent": user_agent})
+        hasher = hashlib.sha256()
+        total = 0
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    hasher.update(chunk)
+                    total += len(chunk)
+            if total == 0:
+                raise RuntimeError(f"Downloaded 0 bytes from {url}")
+            return hasher.hexdigest(), total
+        except Exception as exc:  # noqa: BLE001 - narrowed below
+            retryable = isinstance(exc, RuntimeError) or _is_retryable_error(exc)
+            if not retryable or attempt >= attempts:
+                raise
+            last_err = exc
+            delay = _retry_delay(attempt, backoff, exc)
+            print(
+                f"::warning::Download attempt {attempt}/{attempts} failed for {url}: {exc}; retrying in {delay:.0f}s",
+                file=sys.stderr,
+            )
+            if delay > 0:
+                time.sleep(delay)
+
+    assert last_err is not None
+    raise last_err

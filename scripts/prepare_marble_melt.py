@@ -24,10 +24,17 @@ import sys
 import tempfile
 import urllib.error
 import urllib.parse
-import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Callable
+
+ROOT = Path(__file__).resolve().parent.parent
+
+try:
+    from scripts.gh_http import env_github_token, fetch_github_releases as _gh_fetch_releases
+except ImportError:  # pragma: no cover - direct script invocation
+    sys.path.insert(0, str(ROOT))
+    from scripts.gh_http import env_github_token, fetch_github_releases as _gh_fetch_releases
 
 DEFAULT_MELT_RELEASES_REPO = "Pzqqt/android_kernel_xiaomi_marble"
 DEFAULT_MELT_SEED_TAG = "melt-seed"
@@ -82,23 +89,15 @@ def fetch_github_releases(repo: str, per_page: int = 20) -> list[dict]:
     """Fetch recent GitHub releases for owner/repo."""
     if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
         raise PrepareError(f"Invalid GitHub repository for Melt releases: {repo!r}")
-    url = f"https://api.github.com/repos/{repo}/releases?per_page={per_page}"
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "User-Agent": "kernel-builder-marble-melt/1.0",
-    }
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
-    if token.strip():
-        headers["Authorization"] = f"Bearer {token.strip()}"
-    req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
+        return _gh_fetch_releases(
+            repo,
+            token=env_github_token(),
+            per_page=per_page,
+            user_agent="kernel-builder-marble-melt/1.0",
+        )
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as exc:
         raise PrepareError(f"Failed to query GitHub releases for {repo}: {exc}") from exc
-    if not isinstance(payload, list):
-        raise PrepareError(f"Unexpected GitHub releases payload for {repo}")
-    return payload
 
 
 def _pick_melt_asset_url(releases: list[dict], *, seed_tag: str = DEFAULT_MELT_SEED_TAG) -> str:
