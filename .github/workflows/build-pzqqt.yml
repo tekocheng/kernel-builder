@@ -27,9 +27,9 @@ on:
         type: string
         default: ""
       melt_release_zip_url:
-        description: "Optional 'auto' (latest official Melt-marble-*.zip) or HTTPS URL to enable full Pzqqt/AnyKernel3@Marble-Melt packaging with HyperOS modules & DTB (blank = safe osm0sis/AnyKernel3 boot-image menu)"
+        description: "Melt only: 'auto' (searches this repo's Releases tag 'melt-seed' / Melt|Glow ZIP, then Pzqqt; falls back to osm0sis menu), 'none' (force osm0sis menu), or an HTTPS ZIP URL"
         type: string
-        default: ""
+        default: "auto"
       kernel_name:
         description: "Optional custom uname localversion (e.g. -MyKernel; leave blank for default -Bouquet or -Melt)"
         type: string
@@ -117,6 +117,7 @@ jobs:
           INPUT_KERNEL_REF: ${{ inputs.kernel_ref }}
           INPUT_AK3_REF: ${{ inputs.ak3_ref }}
           INPUT_MELT_RELEASE_ZIP_URL: ${{ inputs.melt_release_zip_url }}
+          VAR_MELT_RELEASE_ZIP_URL: ${{ vars.MELT_RELEASE_ZIP_URL }}
           INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
           INPUT_EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
           INPUT_TOOLCHAIN: ${{ inputs.toolchain || 'llvm-slim-23.1.7' }}
@@ -135,16 +136,33 @@ jobs:
               ak3_repo="Pzqqt/AnyKernel3"
               default_ak3_ref="Marble-Bouquet"
               variant_label="Bouquet"
-              if [[ -n "${melt_release_zip_url}" ]]; then
+              melt_choice="${melt_release_zip_url,,}"
+              if [[ -n "${melt_release_zip_url}" && "${melt_choice}" != "auto" && "${melt_choice}" != "none" && "${melt_choice}" != "off" && "${melt_choice}" != "osm0sis" ]]; then
                 echo "::warning::melt_release_zip_url is only used when variant=melt; ignoring it for bouquet."
-                melt_release_zip_url=""
               fi
+              melt_release_zip_url=""
               ;;
             melt)
               default_kernel_ref="melt-rebase-4LazyGoogle"
               variant_label="Melt"
-              if [[ -n "${melt_release_zip_url}" ]]; then
+              melt_choice="${melt_release_zip_url,,}"
+              if [[ "${melt_choice}" == "none" || "${melt_choice}" == "off" || "${melt_choice}" == "osm0sis" ]]; then
+                melt_release_zip_url=""
+              elif [[ -z "${melt_release_zip_url}" || "${melt_choice}" == "auto" ]]; then
+                if [[ -n "${VAR_MELT_RELEASE_ZIP_URL:-}" ]]; then
+                  melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py --resolve-url "${VAR_MELT_RELEASE_ZIP_URL}")"
+                else
+                  melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py \
+                    --resolve-url auto \
+                    --repo "${GITHUB_REPOSITORY}" \
+                    --repo "Pzqqt/android_kernel_xiaomi_marble" \
+                    --seed-tag melt-seed \
+                    --allow-missing)"
+                fi
+              else
                 melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py --resolve-url "${melt_release_zip_url}")"
+              fi
+              if [[ -n "${melt_release_zip_url}" ]]; then
                 ak3_repo="Pzqqt/AnyKernel3"
                 default_ak3_ref="Marble-Melt"
                 melt_ak3_mode="marble-melt"

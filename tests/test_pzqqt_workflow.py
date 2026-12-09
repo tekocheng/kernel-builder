@@ -136,6 +136,10 @@ class PzqqtWorkflowTests(unittest.TestCase):
         self.assertIn("CCACHE_NOHASHDIR: \"true\"", text)
         self.assertIn("path: toolchains/${{ steps.resolve.outputs.toolchain }}", text)
         self.assertGreaterEqual(text.count("scripts/apply_custom_patches.py"), 3)
+        self.assertIn('default: "auto"', text)
+        self.assertIn("--seed-tag melt-seed", text)
+        self.assertIn("--allow-missing", text)
+        self.assertIn("VAR_MELT_RELEASE_ZIP_URL: ${{ vars.MELT_RELEASE_ZIP_URL }}", text)
 
 
 if __name__ == "__main__":

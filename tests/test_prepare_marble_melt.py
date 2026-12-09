@@ -363,9 +363,71 @@ class PrepareMarbleMeltTests(unittest.TestCase):
         self.assertEqual(prep.resolve_release_zip_url("AUTO", fetcher=fake_fetch), expected)
         self.assertEqual(prep.resolve_release_zip_url(expected, fetcher=fake_fetch), expected)
         self.assertEqual(prep.resolve_release_zip_url("", fetcher=fake_fetch), "")
+        for off_val in ("none", "OFF", "osm0sis"):
+            self.assertEqual(prep.resolve_release_zip_url(off_val, fetcher=fake_fetch), "")
 
         with self.assertRaises(prep.PrepareError):
             prep.resolve_release_zip_url("auto", fetcher=lambda _repo: [{"draft": False, "assets": []}])
+
+    def test_resolve_release_zip_url_prefers_own_repo_melt_seed_and_glow_zip_with_fallback(self) -> None:
+        own_seed = "https://github.com/tekocheng/kernel-builder/releases/download/melt-seed/Glow-marble-20261209.zip"
+        upstream = "https://github.com/Pzqqt/android_kernel_xiaomi_marble/releases/download/v1/Melt-marble-20261201-multi.zip"
+
+        def fetch_seed_and_regular(repo: str) -> list[dict]:
+            if repo == "tekocheng/kernel-builder":
+                return [
+                    {
+                        "tag_name": "marble-r10",
+                        "draft": False,
+                        "assets": [
+                            {"name": "Melt-marble-older.zip", "browser_download_url": "https://github.com/tekocheng/kernel-builder/releases/download/marble-r10/Melt-marble-older.zip"}
+                        ],
+                    },
+                    {
+                        "tag_name": "melt-seed",
+                        "draft": False,
+                        "assets": [
+                            {"name": "Glow-marble-20261209.zip", "browser_download_url": own_seed}
+                        ],
+                    },
+                ]
+            return [{"tag_name": "v1", "draft": False, "assets": [{"name": "Melt-marble-20261201-multi.zip", "browser_download_url": upstream}]}]
+
+        resolved = prep.resolve_release_zip_url(
+            "auto",
+            repos=["tekocheng/kernel-builder", "Pzqqt/android_kernel_xiaomi_marble"],
+            seed_tag="melt-seed",
+            allow_missing=True,
+            fetcher=fetch_seed_and_regular,
+        )
+        self.assertEqual(resolved, own_seed)
+
+        # When own repo has no releases, falls back cleanly to upstream Pzqqt
+        def fetch_empty_own(repo: str) -> list[dict]:
+            if repo == "tekocheng/kernel-builder":
+                return []
+            return [{"tag_name": "v1", "draft": False, "assets": [{"name": "Glow-marble-v2.zip", "browser_download_url": upstream}]}]
+
+        self.assertEqual(
+            prep.resolve_release_zip_url(
+                "auto",
+                repos=["tekocheng/kernel-builder", "Pzqqt/android_kernel_xiaomi_marble"],
+                allow_missing=True,
+                fetcher=fetch_empty_own,
+            ),
+            upstream,
+        )
+
+        # When neither repo has a matching release and allow_missing=True, returns "" without error
+        self.assertEqual(
+            prep.resolve_release_zip_url(
+                "auto",
+                repos=["tekocheng/kernel-builder", "Pzqqt/android_kernel_xiaomi_marble"],
+                allow_missing=True,
+                fetcher=lambda _repo: [],
+            ),
+            "",
+        )
 
 
 if __name__ == "__main__":

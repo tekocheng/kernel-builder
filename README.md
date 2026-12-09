@@ -46,7 +46,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 ### Pzqqt `Bouquet / Melt` (`build-pzqqt.yml`)
 1. Resolves variant defaults, `susfs` channel (`latest`, `stable`, or `none`) from `config/patch.json`, selected `toolchain` (default `llvm-slim-23.1.7`, configurable across all `config/toolchains.json` entries with shared extracted directory caching), and HDiffPatch from `config/runner.json`.
 2. Compiles Stock + modules, plain KernelSU (`ksu_ref`), and optional KernelSU + SUSFS (automatically pinning official `tiann/KernelSU` when `susfs=stable` is selected and `ksu_ref` is left at `main`, re-applying `patches/` cleanly across variants, and verifying `CONFIG_KSU` / `CONFIG_KSU_SUSFS` post-`olddefconfig`).
-3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Melt-marble-*-multi.zip` — defaulting to the safe `osm0sis/AnyKernel3` boot-image HDiffPatch menu, or switching to full `Pzqqt/AnyKernel3@Marble-Melt` (real HyperOS modules, DTB/DTBO, and `vmlinux.symvers` kABI simulation via `scripts/prepare_marble_melt.py`) when `melt_release_zip_url` is set to `auto` (latest official release) or an explicit HTTPS URL — and posts the GitHub Step Summary table.
+3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Melt-marble-*-multi.zip` — with `melt_release_zip_url=auto` by default, automatically searching your own repository's GitHub Releases (preferring tag `melt-seed` and matching `Melt*.zip` / `Glow*.zip`, or optional `vars.MELT_RELEASE_ZIP_URL`) before falling back to `Pzqqt/android_kernel_xiaomi_marble` to enable full `Pzqqt/AnyKernel3@Marble-Melt` (real HyperOS modules, DTB/DTBO, and `vmlinux.symvers` kABI simulation via `scripts/prepare_marble_melt.py`), or gracefully falling back to `osm0sis/AnyKernel3` boot-image menu mode when no seed release is published (set `melt_release_zip_url=none` to force `osm0sis/AnyKernel3`). Posts the GitHub Step Summary table.
 
 ---
 
@@ -68,7 +68,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 | Variant | Repository / Branch | Packaging | Target ROM | Toolchain |
 | --- | --- | --- | --- | --- |
 | `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | `Pzqqt/AnyKernel3` (`Marble-Bouquet`, DTB + modules) | AOSP | `llvm-slim-23.1.7` |
-| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | `osm0sis/AnyKernel3` (`master` boot-image menu) by default; `Pzqqt/AnyKernel3` (`Marble-Melt`, modules + DTB) when `melt_release_zip_url` is set | HyperOS | `llvm-slim-23.1.7` |
+| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | `Pzqqt/AnyKernel3` (`Marble-Melt`, modules + DTB) when `melt_release_zip_url=auto` finds a `melt-seed` / `Melt*.zip` / `Glow*.zip` release in this repo (or Pzqqt), falling back to `osm0sis/AnyKernel3` (`master` boot-image menu) | HyperOS | `llvm-slim-23.1.7` |
 
 > **Match your ROM:** Flash AOSP/LOS kernels (including `bouquet`) only on AOSP/LOS-based ROMs, and `melt` only on HyperOS.
 

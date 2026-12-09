@@ -30,7 +30,9 @@ from pathlib import Path
 from typing import Callable
 
 DEFAULT_MELT_RELEASES_REPO = "Pzqqt/android_kernel_xiaomi_marble"
-MELT_ASSET_RE = re.compile(r"^Melt-marble-.*\.zip$", re.IGNORECASE)
+DEFAULT_MELT_SEED_TAG = "melt-seed"
+MELT_ASSET_RE = re.compile(r"^(?:Melt|Glow).*\.zip$", re.IGNORECASE)
+MELT_DISABLE_VALUES = frozenset({"none", "off", "osm0sis"})
 
 REQUIRED_NESTED_ARCHIVES = ("_modules_hyperos.7z", "_dtb.7z")
 REQUIRED_LOAD_FILES = (
@@ -99,39 +101,103 @@ def fetch_github_releases(repo: str, per_page: int = 20) -> list[dict]:
     return payload
 
 
-def resolve_latest_melt_release_zip_url(
-    repo: str = DEFAULT_MELT_RELEASES_REPO,
-    *,
-    fetcher: Callable[[str], list[dict]] = fetch_github_releases,
-) -> str:
-    """Resolve the newest non-draft Melt-marble-*.zip asset URL from GitHub Releases."""
-    releases = fetcher(repo)
-    for release in releases:
-        if not isinstance(release, dict) or release.get("draft"):
-            continue
-        assets = release.get("assets") or []
-        for asset in assets:
+def _pick_melt_asset_url(releases: list[dict], *, seed_tag: str = DEFAULT_MELT_SEED_TAG) -> str:
+    """Pick a Melt/Glow flasher ZIP URL from non-draft GitHub releases.
+
+    Pass 1 prefers a dedicated `seed_tag` release (e.g. `melt-seed`) and accepts any `.zip`
+    asset uploaded there. Pass 2 scans all non-draft releases for `Melt*.zip` or `Glow*.zip`.
+    """
+    non_drafts = [rel for rel in releases if isinstance(rel, dict) and not rel.get("draft")]
+    clean_tag = seed_tag.strip().lower()
+    if clean_tag:
+        for release in non_drafts:
+            if str(release.get("tag_name") or "").strip().lower() != clean_tag:
+                continue
+            for asset in release.get("assets") or []:
+                if not isinstance(asset, dict):
+                    continue
+                name = str(asset.get("name", ""))
+                dl_url = str(asset.get("browser_download_url", ""))
+                if name.lower().endswith(".zip") and dl_url:
+                    return validate_release_zip_url(dl_url)
+
+    for release in non_drafts:
+        for asset in release.get("assets") or []:
             if not isinstance(asset, dict):
                 continue
             name = str(asset.get("name", ""))
             dl_url = str(asset.get("browser_download_url", ""))
             if MELT_ASSET_RE.fullmatch(name) and dl_url:
                 return validate_release_zip_url(dl_url)
-    raise PrepareError(f"No Melt-marble-*.zip asset found in recent GitHub releases of {repo}")
+    return ""
+
+
+def resolve_latest_melt_release_zip_url(
+    repo: str = DEFAULT_MELT_RELEASES_REPO,
+    *,
+    repos: list[str] | tuple[str, ...] | None = None,
+    seed_tag: str = DEFAULT_MELT_SEED_TAG,
+    allow_missing: bool = False,
+    fetcher: Callable[[str], list[dict]] = fetch_github_releases,
+) -> str:
+    """Resolve the newest non-draft Melt/Glow flasher ZIP asset URL from GitHub Releases."""
+    raw_repos = list(repos) if repos else [repo]
+    candidates: list[str] = []
+    for item in raw_repos:
+        cleaned = item.strip()
+        if cleaned and cleaned not in candidates:
+            candidates.append(cleaned)
+    if not candidates:
+        candidates = [DEFAULT_MELT_RELEASES_REPO]
+
+    errors: list[str] = []
+    for candidate in candidates:
+        try:
+            releases = fetcher(candidate)
+        except PrepareError as exc:
+            errors.append(str(exc))
+            if allow_missing or len(candidates) > 1:
+                print(f"::warning::{exc}", file=sys.stderr)
+                continue
+            raise
+        matched = _pick_melt_asset_url(releases, seed_tag=seed_tag)
+        if matched:
+            return matched
+
+    searched = ", ".join(candidates)
+    detail = f"No Melt/Glow flasher ZIP asset found in GitHub releases of {searched}"
+    if allow_missing:
+        print(
+            f"::warning::{detail}; falling back to osm0sis/AnyKernel3 boot-image menu mode.",
+            file=sys.stderr,
+        )
+        return ""
+    if errors:
+        detail = f"{detail} ({'; '.join(errors)})"
+    raise PrepareError(detail)
 
 
 def resolve_release_zip_url(
     raw_value: str,
     *,
     repo: str = DEFAULT_MELT_RELEASES_REPO,
+    repos: list[str] | tuple[str, ...] | None = None,
+    seed_tag: str = DEFAULT_MELT_SEED_TAG,
+    allow_missing: bool = False,
     fetcher: Callable[[str], list[dict]] = fetch_github_releases,
 ) -> str:
-    """Resolve 'auto' to the latest official Melt release ZIP URL, or validate an explicit HTTPS URL."""
+    """Resolve 'auto' to the latest Melt/Glow release ZIP URL, or validate an explicit HTTPS URL."""
     val = raw_value.strip()
-    if not val:
+    if not val or val.lower() in MELT_DISABLE_VALUES:
         return ""
     if val.lower() == "auto":
-        return resolve_latest_melt_release_zip_url(repo=repo, fetcher=fetcher)
+        return resolve_latest_melt_release_zip_url(
+            repo=repo,
+            repos=repos,
+            seed_tag=seed_tag,
+            allow_missing=allow_missing,
+            fetcher=fetcher,
+        )
     return validate_release_zip_url(val)
 
 
@@ -424,7 +490,23 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_MELT_RELEASES_REPO,
         help="GitHub owner/repo queried when --resolve-url auto is used",
     )
-    parser.add_argument("--release-zip", type=Path, help="Path to downloaded Melt-marble-*.zip release")
+    parser.add_argument(
+        "--repo",
+        action="append",
+        dest="repos",
+        help="Ordered GitHub owner/repo list queried when --resolve-url auto is used (repeatable)",
+    )
+    parser.add_argument(
+        "--seed-tag",
+        default=DEFAULT_MELT_SEED_TAG,
+        help="Preferred release tag (e.g. melt-seed) whose .zip asset is picked first",
+    )
+    parser.add_argument(
+        "--allow-missing",
+        action="store_true",
+        help="Return empty output with a warning instead of failing when --resolve-url auto finds no release",
+    )
+    parser.add_argument("--release-zip", type=Path, help="Path to downloaded Melt/Glow flasher ZIP release")
     parser.add_argument("--ak3-dir", type=Path, help="Path to Pzqqt/AnyKernel3@Marble-Melt checkout")
     parser.add_argument("--dist-dir", type=Path, help="Path to built kernel Image* directory")
     parser.add_argument("--symvers", type=Path, help="Path to compiled vmlinux.symvers file")
@@ -436,7 +518,15 @@ def main(argv: list[str] | None = None) -> int:
             print(validate_release_zip_url(args.check_url))
             return 0
         if args.resolve_url is not None:
-            print(resolve_release_zip_url(args.resolve_url, repo=args.releases_repo))
+            print(
+                resolve_release_zip_url(
+                    args.resolve_url,
+                    repo=args.releases_repo,
+                    repos=args.repos,
+                    seed_tag=args.seed_tag,
+                    allow_missing=args.allow_missing,
+                )
+            )
             return 0
 
         missing = [
