@@ -649,10 +649,39 @@ setlocalversion_uses_scmversion() {
   [[ -f "${KERNEL_DIR}/scripts/setlocalversion" ]] && grep -q '\.scmversion' "${KERNEL_DIR}/scripts/setlocalversion"
 }
 
+gki_kleaf_prefix() {
+  local cfg_common="${KERNEL_DIR}/build.config.common"
+  [[ -f "${cfg_common}" ]] || return 0
+  local branch="" kmi_gen="" android_rel=""
+  branch="$(sed -n 's/^[[:space:]]*BRANCH=\([^#[:space:]]*\).*$/\1/p' "${cfg_common}" | tail -n 1 | tr -d "\"'")"
+  kmi_gen="$(sed -n 's/^[[:space:]]*KMI_GENERATION=\([^#[:space:]]*\).*$/\1/p' "${cfg_common}" | tail -n 1 | tr -d "\"'")"
+  if [[ "${branch}" =~ ^(android[0-9]+)- ]]; then
+    android_rel="${BASH_REMATCH[1]}"
+    if [[ "${kmi_gen}" =~ ^[0-9]+$ ]]; then
+      printf -- '-%s-%s' "${android_rel}" "${kmi_gen}"
+    fi
+  fi
+}
+
 configure_uname_suffix() {
   local out="$1" aospa_suffix="$2"
   local cfg=(scripts/config --file "${out}/.config")
-  local scm=""
+  local scm="" gki_prefix="" page_suffix=""
+  local use_scmversion="false"
+  if setlocalversion_uses_scmversion; then
+    use_scmversion="true"
+  fi
+
+  if [[ "${use_scmversion}" == "false" && -z "${KERNEL_NAME:-}" && -z "${aospa_suffix}" ]]; then
+    gki_prefix="$(gki_kleaf_prefix)"
+    local current_lv=""
+    current_lv="$(sed -n 's/^CONFIG_LOCALVERSION="\(.*\)"$/\1/p; s/^CONFIG_LOCALVERSION=\([^"].*\)$/\1/p' "${out}/.config" | tail -n 1)"
+    if [[ "${current_lv}" =~ ^-(4|16)k$ ]]; then
+      page_suffix="${current_lv}"
+      ( cd "${KERNEL_DIR}" && "${cfg[@]}" --set-str LOCALVERSION "" ) || true
+    fi
+  fi
+
   if [[ -n "${aospa_suffix}" ]]; then
     scm="${aospa_suffix}"
   elif [[ "${UNAME_HASH}" == "true" || "${UNAME_RUN_ID}" != "off" ]]; then
@@ -664,12 +693,18 @@ configure_uname_suffix() {
     fi
     case "${UNAME_RUN_ID}" in
       off) ;;
-      auto) scm+="-ab${GITHUB_RUN_ID:-0}" ;;
+      auto)
+        # Android GKI 6.3+ (Kleaf, e.g. Evolution X 6.6) uses -android15-8-g<sha>-4k
+        # without an -ab<run_id> suffix unless an explicit custom uname_run_id is requested.
+        if [[ -z "${gki_prefix}" ]]; then
+          scm+="-ab${GITHUB_RUN_ID:-0}"
+        fi
+        ;;
       *) scm+="-${UNAME_RUN_ID}" ;;
     esac
   fi
 
-  if setlocalversion_uses_scmversion; then
+  if [[ "${use_scmversion}" == "true" ]]; then
     # Linux <= 6.2 reads .scmversion inside scm_version() when LOCALVERSION_AUTO=y.
     if [[ -n "${scm}" ]]; then
       ( cd "${KERNEL_DIR}" && "${cfg[@]}" -e LOCALVERSION_AUTO ) || true
@@ -681,6 +716,9 @@ configure_uname_suffix() {
     # Linux 6.3+ (e.g. 6.6) dropped .scmversion support in scripts/setlocalversion.
     # Disable LOCALVERSION_AUTO so git hash/-dirty detection never runs, and pass
     # LOCALVERSION="${scm}" to make (which suppresses "+" even when scm is empty).
+    # For Android GKI trees, assemble <gki_prefix><scm><page_suffix> so -android15-8
+    # comes first and -4k/-16k stays at the end (matching official Kleaf uname format).
+    scm="${gki_prefix}${scm}${page_suffix}"
     ( cd "${KERNEL_DIR}" && "${cfg[@]}" -d LOCALVERSION_AUTO ) || true
     rm -f "${KERNEL_DIR}/.scmversion" "${out}/.scmversion"
     UNAME_LOCALVERSION_SET="true"

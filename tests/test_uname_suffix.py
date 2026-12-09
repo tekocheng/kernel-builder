@@ -15,7 +15,13 @@ def extract_function(name: str) -> str:
     return match.group(0)
 
 
-HELPERS = extract_function("setlocalversion_uses_scmversion") + "\n" + extract_function("configure_uname_suffix")
+HELPERS = (
+    extract_function("setlocalversion_uses_scmversion")
+    + "\n"
+    + extract_function("gki_kleaf_prefix")
+    + "\n"
+    + extract_function("configure_uname_suffix")
+)
 
 SETLOCALVERSION_5_10 = """#!/bin/sh
 if test -e .scmversion; then
@@ -54,6 +60,13 @@ while [[ $# -gt 0 ]]; do
       echo "# ${sym} is not set" >> "$file"
       shift 2
       ;;
+    --set-str)
+      sym="CONFIG_$2"
+      val="$3"
+      sed -i "/^${sym}=/d;/^# ${sym} is not set$/d" "$file"
+      echo "${sym}=${val}" >> "$file"
+      shift 3
+      ;;
     *) shift ;;
   esac
 done
@@ -69,12 +82,18 @@ class UnameSuffixTests(unittest.TestCase):
         uname_run_id: str,
         github_run_id: str = "987654",
         aospa_suffix: str = "",
+        build_config_common: str = "",
+        kernel_name: str = "",
+        initial_localversion: str = "-4k",
     ) -> tuple[str, str, str, bool, bool]:
         with tempfile.TemporaryDirectory() as d:
             kdir = Path(d) / "kernel"
             out = kdir / "out"
             (kdir / "scripts").mkdir(parents=True)
             out.mkdir(parents=True)
+
+            if build_config_common:
+                (kdir / "build.config.common").write_text(build_config_common, encoding="utf-8")
 
             slv = kdir / "scripts" / "setlocalversion"
             slv.write_text(setlocalversion_body, encoding="utf-8")
@@ -98,7 +117,7 @@ class UnameSuffixTests(unittest.TestCase):
 
             # Simulate Linux 6.6 defconfig enabling LOCALVERSION_AUTO=y and dirty tree
             (out / ".config").write_text(
-                "CONFIG_LOCALVERSION=-4k\nCONFIG_LOCALVERSION_AUTO=y\n", encoding="utf-8"
+                f"CONFIG_LOCALVERSION={initial_localversion}\nCONFIG_LOCALVERSION_AUTO=y\n", encoding="utf-8"
             )
             (kdir / ".scmversion").write_text("stale", encoding="utf-8")
             (out / ".scmversion").write_text("stale", encoding="utf-8")
@@ -106,6 +125,7 @@ class UnameSuffixTests(unittest.TestCase):
             script = f"""set -euo pipefail
 log() {{ :; }}
 KERNEL_DIR="{kdir}"
+KERNEL_NAME="{kernel_name}"
 UNAME_HASH="{uname_hash}"
 UNAME_RUN_ID="{uname_run_id}"
 GITHUB_RUN_ID="{github_run_id}"
@@ -136,14 +156,46 @@ printf '%s\\n%s\\n%s\\n' "${{UNAME_SCM_SUFFIX}}" "${{UNAME_LOCALVERSION_SET}}" "
                 lv_set == "true",
             )
 
-    def test_linux_6_6_includes_run_id_and_never_appends_dirty(self) -> None:
+    def test_evolutionx_gki_6_6_matches_official_kleaf_uname_automatically(self) -> None:
+        evox_cfg = "KMI_GENERATION=8\nBRANCH=android15-6.6\n"
+        sha12, scm, rel, has_scm_file, lv_set = self._run_configure(
+            SETLOCALVERSION_6_6,
+            uname_hash="true",
+            uname_run_id="auto",
+            github_run_id="246810",
+            build_config_common=evox_cfg,
+        )
+        self.assertTrue(lv_set)
+        self.assertFalse(has_scm_file)
+        self.assertEqual(scm, f"-android15-8-g{sha12}-4k")
+        self.assertEqual(rel, f"6.6.144-android15-8-g{sha12}-4k")
+
+        # Explicit custom uname_run_id still appears before -4k
+        _, _, rel_custom, _, _ = self._run_configure(
+            SETLOCALVERSION_6_6,
+            uname_hash="true",
+            uname_run_id="r35",
+            build_config_common=evox_cfg,
+        )
+        self.assertEqual(rel_custom, f"6.6.144-android15-8-g{sha12}-r35-4k")
+
+        # Both hash and run_id off still produces -android15-8-4k without "+" or "-dirty"
+        _, _, rel_clean, _, _ = self._run_configure(
+            SETLOCALVERSION_6_6,
+            uname_hash="false",
+            uname_run_id="off",
+            build_config_common=evox_cfg,
+        )
+        self.assertEqual(rel_clean, "6.6.144-android15-8-4k")
+
+    def test_linux_6_6_moves_4k_suffix_to_end_and_never_appends_dirty(self) -> None:
         sha12, scm, rel, has_scm_file, lv_set = self._run_configure(
             SETLOCALVERSION_6_6, uname_hash="true", uname_run_id="auto", github_run_id="246810"
         )
         self.assertTrue(lv_set)
         self.assertFalse(has_scm_file)
-        self.assertEqual(scm, f"-g{sha12}-ab246810")
-        self.assertEqual(rel, f"6.6.144-4k-g{sha12}-ab246810")
+        self.assertEqual(scm, f"-g{sha12}-ab246810-4k")
+        self.assertEqual(rel, f"6.6.144-g{sha12}-ab246810-4k")
         self.assertNotIn("dirty", rel)
 
     def test_linux_6_6_off_hash_and_off_run_id_suppresses_plus_and_dirty(self) -> None:
@@ -152,7 +204,7 @@ printf '%s\\n%s\\n%s\\n' "${{UNAME_SCM_SUFFIX}}" "${{UNAME_LOCALVERSION_SET}}" "
         )
         self.assertTrue(lv_set)
         self.assertFalse(has_scm_file)
-        self.assertEqual(scm, "")
+        self.assertEqual(scm, "-4k")
         self.assertEqual(rel, "6.6.144-4k")
 
     def test_linux_6_6_custom_run_id_only(self) -> None:
@@ -160,8 +212,22 @@ printf '%s\\n%s\\n%s\\n' "${{UNAME_SCM_SUFFIX}}" "${{UNAME_LOCALVERSION_SET}}" "
             SETLOCALVERSION_6_6, uname_hash="false", uname_run_id="r77"
         )
         self.assertTrue(lv_set)
-        self.assertEqual(scm, "-r77")
-        self.assertEqual(rel, "6.6.144-4k-r77")
+        self.assertEqual(scm, "-r77-4k")
+        self.assertEqual(rel, "6.6.144-r77-4k")
+
+    def test_linux_6_6_respects_explicit_kernel_name(self) -> None:
+        evox_cfg = "KMI_GENERATION=8\nBRANCH=android15-6.6\n"
+        sha12, scm, rel, _, lv_set = self._run_configure(
+            SETLOCALVERSION_6_6,
+            uname_hash="true",
+            uname_run_id="off",
+            build_config_common=evox_cfg,
+            kernel_name="MyEvox",
+            initial_localversion="-MyEvox",
+        )
+        self.assertTrue(lv_set)
+        self.assertEqual(scm, f"-g{sha12}")
+        self.assertEqual(rel, f"6.6.144-MyEvox-g{sha12}")
 
     def test_linux_5_10_keeps_scmversion_behavior(self) -> None:
         sha12, scm, rel, has_scm_file, lv_set = self._run_configure(
