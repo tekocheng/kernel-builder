@@ -206,11 +206,13 @@ class DroidspacesIntegrationTests(unittest.TestCase):
         adv = (ROOT / ".github" / "workflows" / "build-advanced.yml").read_text(encoding="utf-8")
         self.assertIn("ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}", adv)
         self.assertIn("BUILD_STAGE: patch-droidspaces", adv)
-        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        from tests.helpers import BUILD_MODULES, read_build_sources
+        build_sh = read_build_sources()
         self.assertIn("apply_droidspaces()", build_sh)
         self.assertIn("scripts/apply_droidspaces.py", build_sh)
-        proc = subprocess.run(["bash", "-n", str(ROOT / "scripts" / "build.sh")], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        for mod in BUILD_MODULES:
+            proc = subprocess.run(["bash", "-n", str(mod)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"{mod}: {proc.stderr}")
 
 
 if __name__ == "__main__":

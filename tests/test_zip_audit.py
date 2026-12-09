@@ -5,8 +5,10 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from tests.helpers import read_build_sources
+
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = (ROOT / "scripts" / "build.sh").read_text()
+BUILD = read_build_sources()
 # audit_zip is a plain function, so it can be run on its own with stand-ins for die and log.
 FUNCTION = BUILD[BUILD.index("audit_zip() {"):BUILD.index("package_zip() {")]
 

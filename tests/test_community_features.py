@@ -287,7 +287,8 @@ class CommunityFeaturesTests(unittest.TestCase):
 
         # 5 & 7. build.sh zeroes ccache once per job, keeps ld-thinlto-wrapper out of release/,
         #        and uses render_ak3.py in package_zip.
-        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        from tests.helpers import read_build_sources
+        build_sh = read_build_sources()
         self.assertIn(".ccache-zeroed", build_sh)
         self.assertIn('local wrapper="${SRC}/ld-thinlto-wrapper"', build_sh)
         self.assertNotIn('local wrapper="${RELEASE}/ld-thinlto-wrapper"', build_sh)
@@ -330,7 +331,8 @@ class CommunityFeaturesTests(unittest.TestCase):
         self.assertEqual(state["kernel_sha"], "2" * 40)
 
         # build.sh uses --retry for manager/nomount curl and hardens reset_kernel_tree
-        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        from tests.helpers import read_build_sources
+        build_sh = read_build_sources()
         self.assertIn('curl -fsSL --retry 3 --retry-all-errors "${url}" -o "${SRC}/manager-setup.sh"', build_sh)
         self.assertIn('curl -fsSL --retry 3 --retry-all-errors "${raw}" -o "${SRC}/nomount-setup.sh"', build_sh)
         self.assertIn('git -C "${KERNEL_DIR}" clean -ffdq -e out', build_sh)
@@ -412,7 +414,8 @@ class CommunityFeaturesTests(unittest.TestCase):
             self.assertEqual(audit["dtbs_count"], 2)
 
         # 4 & 5. build.sh exports RELEASE + set -euo pipefail in xargs and retries git fetch
-        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        from tests.helpers import read_build_sources
+        build_sh = read_build_sources()
         self.assertIn("git_fetch_retry()", build_sh)
         self.assertIn("export SRC ROOT RELEASE KERNEL_PATH", build_sh)
 

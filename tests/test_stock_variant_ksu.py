@@ -3,8 +3,10 @@ import unittest
 from pathlib import Path
 
 
+from tests.helpers import read_build_sources
+
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+BUILD = read_build_sources()
 
 
 def make_kernel() -> str:

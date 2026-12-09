@@ -4,8 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.helpers import read_build_sources
+
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = (ROOT / "scripts" / "build.sh").read_text()
+BUILD = read_build_sources()
 KERNEL_PATH = "kernel_platform/xiaomi/sm8450"
 
 # The two helpers are plain functions, so they can be run on their own.

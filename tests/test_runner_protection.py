@@ -31,14 +31,16 @@ class RunnerProtectionTests(unittest.TestCase):
         self.assertNotIn("JOBS_FORCE", adv)
 
     def test_build_script_caps_thinlto_jobs_and_deprioritizes_make(self) -> None:
-        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        from tests.helpers import BUILD_MODULES, read_build_sources
+        build_sh = read_build_sources()
         self.assertIn("mem_gib <= 18", build_sh)
         self.assertIn("default_lto_jobs=2", build_sh)
         self.assertIn("ionice -c 2 -n 7", build_sh)
         self.assertIn("nice -n 5", build_sh)
         self.assertIn("/proc/self/oom_score_adj", build_sh)
-        proc = subprocess.run(["bash", "-n", str(ROOT / "scripts" / "build.sh")], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        for mod in BUILD_MODULES:
+            proc = subprocess.run(["bash", "-n", str(mod)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"{mod}: {proc.stderr}")
 
 
 if __name__ == "__main__":

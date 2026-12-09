@@ -8,8 +8,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("kernel_plan_next", ROOT / "scripts" / "plan.py")
 assert SPEC and SPEC.loader
 plan = importlib.util.module_from_spec(SPEC)
+from tests.helpers import read_build_sources
+
 SPEC.loader.exec_module(plan)
-BUILD = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+BUILD = read_build_sources()
 
 
 def make_kernel() -> str:

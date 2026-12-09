@@ -10,9 +10,11 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from tests.helpers import read_build_sources
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "fetch_hdiffpatch.py"
-BUILD = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+BUILD = read_build_sources()
 
 
 def make_zip(path: Path, names: dict[str, bytes]) -> str:

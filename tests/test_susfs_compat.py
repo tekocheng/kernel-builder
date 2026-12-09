@@ -185,7 +185,8 @@ class SusfsCompatTests(unittest.TestCase):
             self.assertEqual(applied.returncode, 0, applied.stderr)
 
     def test_build_sh_runs_susfs_compat_before_applying_kernel_patch(self) -> None:
-        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        from tests.helpers import read_build_sources
+        build_sh = read_build_sources()
         compat_idx = build_sh.index('python3 "${ROOT}/scripts/apply_susfs_compat.py"')
         apply_idx = build_sh.index('apply_patch "${KERNEL_DIR}" "${kernel_patch}"')
         self.assertLess(compat_idx, apply_idx)

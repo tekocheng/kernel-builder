@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD_SH = ROOT / "scripts" / "build.sh"
+COMPILE_SH = ROOT / "scripts" / "lib" / "compile.sh"
 
 SAMPLE_PROC_S = """\
 /* void idmap_cpu_replace_ttbr1(phys_addr_t ttbr1) */
@@ -52,7 +53,7 @@ log() {{ echo "$*"; }}
 ROOT="{ROOT}"
 LTO="{lto}"
 KERNEL_DIR="{kernel_dir}"
-eval "$(awk '/^apply_kcfi_full_lto_fixup\\(\\)/,/^\\}}/' "{BUILD_SH}")"
+eval "$(awk '/^apply_kcfi_full_lto_fixup\\(\\)/,/^\\}}/' "{COMPILE_SH}")"
 apply_kcfi_full_lto_fixup "{out_dir}"
 """
     return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
@@ -80,13 +81,14 @@ class KcfiFullLtoFixupTests(unittest.TestCase):
         return kdir, out
 
     def test_build_sh_syntax_and_hook_order(self) -> None:
-        text = BUILD_SH.read_text(encoding="utf-8")
+        text = COMPILE_SH.read_text(encoding="utf-8")
         self.assertIn("apply_kcfi_full_lto_fixup()", text)
         olddef_idx = text.index('make -C "${KERNEL_DIR}" "${common[@]}" olddefconfig')
         hook_idx = text.index('apply_kcfi_full_lto_fixup "${out}"')
         self.assertGreater(hook_idx, olddef_idx)
-        proc = subprocess.run(["bash", "-n", str(BUILD_SH)], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        for path in (BUILD_SH, COMPILE_SH):
+            proc = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"{path}: {proc.stderr}")
 
     def test_moves_cpu_replace_ttbr1_out_of_line_under_full_lto_kcfi_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
