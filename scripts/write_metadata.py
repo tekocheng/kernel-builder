@@ -11,7 +11,9 @@ import os
 import re
 import shlex
 import urllib.parse
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 
 def read_text(directory: Path, name: str, default: str = "") -> str:
@@ -358,41 +360,24 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         fh.write(markdown)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--release-dir", required=True, type=Path)
-    parser.add_argument("--zip-name", required=True)
-    parser.add_argument("--step-summary", default="", help="Optional path to GITHUB_STEP_SUMMARY")
-    parser.add_argument("--menu-variants", default="", help="Optional menu patch list for image-menu summaries")
-    parser.add_argument("--pzqqt-summary", action="store_true", help="Render summary table for build-pzqqt.yml")
-    args = parser.parse_args()
+def _sanitize_toolchain_url(url: str) -> str:
+    if not url:
+        return ""
+    parsed = urllib.parse.urlsplit(url)
+    safe_netloc = parsed.hostname or ""
+    if parsed.port:
+        safe_netloc += f":{parsed.port}"
+    return urllib.parse.urlunsplit((parsed.scheme, safe_netloc, parsed.path, "", ""))
 
-    release = args.release_dir.resolve()
-    if args.pzqqt_summary:
-        if args.step_summary:
-            write_pzqqt_summary(release, args.zip_name, Path(args.step_summary))
-        return
 
-    zip_path = release / args.zip_name
-    if not zip_path.is_file():
-        raise SystemExit(f"ZIP output not found: {zip_path}")
-
-    env = os.environ
+def collect_build_context(release: Path, env: Mapping[str, str], menu_variants: str) -> dict[str, Any]:
+    """Collect device, source, manager, feature, toolchain, build, and workflow metadata."""
     device = {
         "key": env.get("DEVICE", ""),
         "architecture": env.get("ARCH", ""),
         "name1": env.get("DEVICE_NAME_1", ""),
         "name2": env.get("DEVICE_NAME_2", ""),
     }
-    manifest_url = env.get("MANIFEST_REPO", "")
-    toolchain_url = env.get("TOOLCHAIN_URL", "")
-    if toolchain_url:
-        parsed_toolchain_url = urllib.parse.urlsplit(toolchain_url)
-        safe_netloc = parsed_toolchain_url.hostname or ""
-        if parsed_toolchain_url.port:
-            safe_netloc += f":{parsed_toolchain_url.port}"
-        toolchain_url = urllib.parse.urlunsplit((parsed_toolchain_url.scheme, safe_netloc, parsed_toolchain_url.path, "", ""))
-
     source = {
         "key": env.get("SOURCE_KEY", ""),
         "display": env.get("SOURCE_DISPLAY", ""),
@@ -400,7 +385,7 @@ def main() -> None:
         "fetch_method": env.get("FETCH", ""),
         "repository": env.get("KERNEL_REPO", ""),
         "requested_revision": env.get("KERNEL_REF", ""),
-        "manifest_repository": manifest_url,
+        "manifest_repository": env.get("MANIFEST_REPO", ""),
         "manifest_revision": env.get("MANIFEST_REF", ""),
         "kernel_revision_override": env.get("SOURCE_REF_OVERRIDE", ""),
         "manifest_commit": read_text(release, "manifest-commit.txt", ""),
@@ -436,7 +421,7 @@ def main() -> None:
     }
     compiler = {
         "name": env.get("TOOLCHAIN", ""),
-        "url": toolchain_url,
+        "url": _sanitize_toolchain_url(env.get("TOOLCHAIN_URL", "")),
         "expected_sha256": env.get("TOOLCHAIN_SHA256", ""),
         "archive_sha256": read_text(release, "toolchain-archive.sha256", ""),
         "git": env.get("TOOLCHAIN_GIT", ""),
@@ -445,11 +430,6 @@ def main() -> None:
         "git_commit": read_text(release, "toolchain-commit.txt", ""),
         "version": read_text(release, "toolchain-version.txt", ""),
     }
-    extra_kconfig_status = read_text(release, "extra-kconfig-status.txt", "")
-    custom_patches = [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line]
-    kernel_changelog = read_changelog(release)
-    build_stats = read_json_file(release, "build-stats.json")
-    kernel_audit = read_json_file(release, "kernel-audit.json")
     build = {
         "lto": env.get("LTO", ""),
         "scope": env.get("BUILD_SCOPE", ""),
@@ -460,12 +440,12 @@ def main() -> None:
         "build_user": env.get("KBUILD_BUILD_USER", ""),
         "build_host": env.get("KBUILD_BUILD_HOST", ""),
         "kernel_release": read_text(release, "kernel-release.txt", ""),
-        "menu_variants": args.menu_variants,
+        "menu_variants": menu_variants,
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
-        "extra_kconfig_status": extra_kconfig_status,
-        "custom_patches": custom_patches,
-        "audit": kernel_audit,
-        "stats": build_stats,
+        "extra_kconfig_status": read_text(release, "extra-kconfig-status.txt", ""),
+        "custom_patches": [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line],
+        "audit": read_json_file(release, "kernel-audit.json"),
+        "stats": read_json_file(release, "build-stats.json"),
         "anykernel_commit": read_text(release, "anykernel-commit.txt", ""),
         "skipped_techpack": [line for line in read_text(release, "skipped-techpack.txt", "").splitlines() if line],
     }
@@ -476,6 +456,41 @@ def main() -> None:
         "commit": env.get("GITHUB_SHA", ""),
         "ref": env.get("GITHUB_REF", ""),
     }
+    return {
+        "workflow": workflow,
+        "device": device,
+        "source": source,
+        "manager": manager,
+        "features": features,
+        "compiler": compiler,
+        "build": build,
+    }
+
+
+def _resolve_nomount_repro_choice(nomount_revision: str, env: Mapping[str, str]) -> str:
+    nomount_choice_env = (env.get("NOMOUNT_CHOICE") or "").strip().lower()
+    if nomount_choice_env in {"dev", "stable"}:
+        return nomount_choice_env
+    patch_cfg_path = Path(__file__).resolve().parents[1] / "config" / "patch.json"
+    if patch_cfg_path.is_file():
+        try:
+            nm_channels = json.loads(patch_cfg_path.read_text(encoding="utf-8")).get("nomount", {}).get("channels", {})
+            for ch_name, ch_val in nm_channels.items():
+                if isinstance(ch_val, dict) and str(ch_val.get("ref", "")) == str(nomount_revision):
+                    return ch_name
+        except (OSError, json.JSONDecodeError):
+            pass
+    return "dev"
+
+
+def build_reproduce_spec(
+    ctx: dict[str, Any],
+    env: Mapping[str, str],
+    menu_variants: str,
+) -> tuple[dict[str, object], str]:
+    """Build the reproduce.json payload and its Markdown details block."""
+    device, source, manager = ctx["device"], ctx["source"], ctx["manager"]
+    features, compiler, build = ctx["features"], ctx["compiler"], ctx["build"]
 
     mgr_keys = [m.strip() for m in manager["key"].split(",") if m.strip() and m.strip() != "none"]
     mgr_checkbox_map = {
@@ -488,81 +503,65 @@ def main() -> None:
     is_aospa_wf = (
         env.get("WORKFLOW_FILE") == "build-aospa.yml"
         or env.get("GITHUB_WORKFLOW") == "Build Kernel AOSPA"
-    ) and not is_custom_source and not args.menu_variants and len(mgr_keys) == 1
+    ) and not is_custom_source and not menu_variants and len(mgr_keys) == 1
     if is_custom_source:
         target_wf = "build-custom.yml"
     elif is_aospa_wf:
         target_wf = "build-aospa.yml"
     else:
         target_wf = "build-advanced.yml"
+
     pinned_kernel_sha = source["commit"] if re.fullmatch(r"[0-9a-fA-F]{12,40}", source["commit"]) else ""
-    std_repro_inputs: dict[str, str] = {
-        "device": device["key"],
-    }
+    repro_inputs: dict[str, str] = {"device": device["key"]}
     if is_custom_source:
-        std_repro_inputs["custom_type"] = source["fetch_method"] or "manifest"
+        repro_inputs["custom_type"] = source["fetch_method"] or "manifest"
         if source["fetch_method"] == "manifest":
             cs_repo = source["manifest_repository"]
             cs_ref = source["manifest_revision"]
-            std_repro_inputs["custom_source"] = f"{cs_repo}#{cs_ref}" if cs_repo and cs_ref and "#" not in cs_repo else cs_repo
+            repro_inputs["custom_source"] = f"{cs_repo}#{cs_ref}" if cs_repo and cs_ref and "#" not in cs_repo else cs_repo
         else:
             cs_repo = source["repository"]
             cs_ref = source["requested_revision"]
-            std_repro_inputs["custom_source"] = (
+            repro_inputs["custom_source"] = (
                 f"{cs_repo}#{cs_ref}" if cs_repo and cs_ref and cs_ref != "HEAD" and "#" not in cs_repo else cs_repo
             )
-        std_repro_inputs["custom_path"] = source["kernel_path"] if source["fetch_method"] == "manifest" else ""
+        repro_inputs["custom_path"] = source["kernel_path"] if source["fetch_method"] == "manifest" else ""
     elif not is_aospa_wf:
-        std_repro_inputs["kernel_source"] = source["key"]
+        repro_inputs["kernel_source"] = source["key"]
     if pinned_kernel_sha:
-        std_repro_inputs["source_ref"] = pinned_kernel_sha
+        repro_inputs["source_ref"] = pinned_kernel_sha
     if is_aospa_wf:
-        std_repro_inputs["manager"] = mgr_keys[0]
+        repro_inputs["manager"] = mgr_keys[0]
     else:
         for mk, cb_name in mgr_checkbox_map.items():
-            std_repro_inputs[cb_name] = "true" if mk in mgr_keys else "false"
+            repro_inputs[cb_name] = "true" if mk in mgr_keys else "false"
     if len(mgr_keys) == 1 and re.fullmatch(r"[0-9a-fA-F]{12,40}", manager["commit"]):
-        std_repro_inputs["manager_ref"] = manager["commit"]
+        repro_inputs["manager_ref"] = manager["commit"]
+
     susfs_choice_env = env.get("SUSFS_CHOICE", "")
     if features["susfs"]:
-        std_repro_inputs["susfs"] = susfs_choice_env if susfs_choice_env and susfs_choice_env not in {"none", "false"} else "latest"
+        repro_inputs["susfs"] = susfs_choice_env if susfs_choice_env and susfs_choice_env not in {"none", "false"} else "latest"
     else:
-        std_repro_inputs["susfs"] = "none"
-    nomount_choice_env = (env.get("NOMOUNT_CHOICE") or "").strip().lower()
-    if features["nomount"]:
-        if nomount_choice_env in {"dev", "stable"}:
-            std_repro_inputs["nomount"] = nomount_choice_env
-        else:
-            patch_cfg_path = Path(__file__).resolve().parents[1] / "config" / "patch.json"
-            matched_nm_channel = ""
-            if patch_cfg_path.is_file():
-                try:
-                    nm_channels = json.loads(patch_cfg_path.read_text(encoding="utf-8")).get("nomount", {}).get("channels", {})
-                    for ch_name, ch_val in nm_channels.items():
-                        if isinstance(ch_val, dict) and str(ch_val.get("ref", "")) == str(features["nomount_revision"]):
-                            matched_nm_channel = ch_name
-                            break
-                except (OSError, json.JSONDecodeError):
-                    matched_nm_channel = ""
-            std_repro_inputs["nomount"] = matched_nm_channel or "dev"
-    else:
-        std_repro_inputs["nomount"] = "none"
-    std_repro_inputs["droidspaces"] = "true" if features["droidspaces"] else "false"
-    std_repro_inputs["toolchain"] = compiler["name"]
-    std_repro_inputs["lto"] = build["lto"]
+        repro_inputs["susfs"] = "none"
+    repro_inputs["nomount"] = (
+        _resolve_nomount_repro_choice(features["nomount_revision"], env) if features["nomount"] else "none"
+    )
+    repro_inputs["droidspaces"] = "true" if features["droidspaces"] else "false"
+    repro_inputs["toolchain"] = compiler["name"]
+    repro_inputs["lto"] = build["lto"]
     if not is_aospa_wf:
-        std_repro_inputs["build_scope"] = "image-menu" if args.menu_variants else build["scope"]
+        repro_inputs["build_scope"] = "image-menu" if menu_variants else build["scope"]
         if env.get("USE_UNAME_STYLE") == "aospa":
-            std_repro_inputs["uname_style"] = "aospa"
+            repro_inputs["uname_style"] = "aospa"
         run_id_val = (env.get("USE_UNAME_RUN_ID") or "").strip()
         if run_id_val and run_id_val.lower() != "auto":
-            std_repro_inputs["uname_run_id"] = run_id_val
+            repro_inputs["uname_run_id"] = run_id_val
     if env.get("KERNEL_NAME"):
-        std_repro_inputs["kernel_name"] = env["KERNEL_NAME"]
+        repro_inputs["kernel_name"] = env["KERNEL_NAME"]
     if build["extra_kconfig"]:
-        std_repro_inputs["extra_kconfig"] = build["extra_kconfig"]
+        repro_inputs["extra_kconfig"] = build["extra_kconfig"]
     if env.get("BUILD_BOOT_IMG") == "true":
-        std_repro_inputs["build_boot_img"] = "true"
+        repro_inputs["build_boot_img"] = "true"
 
     repro_notes: list[str] = []
     if source["fetch_method"] == "manifest" and source["manifest_commit"]:
@@ -573,40 +572,32 @@ def main() -> None:
         repro_notes.append(f"NoMount ref at build time: `{features['nomount_revision']}`")
     if len(mgr_keys) > 1 and manager["commit"] and manager["commit"] != "unknown":
         repro_notes.append(f"Menu manager commits: `{manager['commit']}`")
-    std_repro_payload, std_repro_md = format_reproduce_markdown(target_wf, std_repro_inputs, notes=repro_notes or None)
-    (release / "reproduce.json").write_text(
-        json.dumps(std_repro_payload, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    return format_reproduce_markdown(target_wf, repro_inputs, notes=repro_notes or None)
 
-    artifacts = []
+
+def collect_release_artifacts(release: Path) -> list[dict[str, object]]:
+    """Hash all distributable and provenance files under release/."""
+    artifacts: list[dict[str, object]] = []
     for path in sorted(release.iterdir()):
         if not path.is_file() or path.name in {"build-manifest.json", "build-info.txt"}:
             continue
-        if path.suffix in {".zip", ".img", ".gz", ".dtb", ".txt", ".sha256", ".tsv", ".json"} or path.name in {"Image", "Image.gz", "Image.gz-dtb"}:
+        if path.suffix in {".zip", ".img", ".gz", ".dtb", ".txt", ".sha256", ".tsv", ".json"} or path.name in {
+            "Image",
+            "Image.gz",
+            "Image.gz-dtb",
+        }:
             artifacts.append({"name": path.name, "size_bytes": path.stat().st_size, "sha256": sha256(path)})
+    return artifacts
 
-    metadata = {
-        "schema_version": 1,
-        "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "workflow": workflow,
-        "device": device,
-        "source": source,
-        "manager": manager,
-        "features": features,
-        "toolchain": compiler,
-        "build": build,
-        "reproduce": std_repro_payload,
-        "artifacts": artifacts,
-    }
-    (release / "build-manifest.json").write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
+def format_build_info(ctx: dict[str, Any], env: Mapping[str, str], zip_name: str, zip_sum: str) -> str:
+    """Render the plain-text build-info.txt provenance report."""
+    device, source, manager = ctx["device"], ctx["source"], ctx["manager"]
+    features, compiler, build = ctx["features"], ctx["compiler"], ctx["build"]
     kernel_repository = source["repository"] or source["manifest_repository"]
     kernel_revision = source["requested_revision"] or source["manifest_revision"]
     if source["kernel_revision_override"] and source["fetch_method"] == "manifest":
         kernel_revision += f" (kernel project override: {source['kernel_revision_override']})"
-
-    zip_sum = sha256(zip_path)
     lines = [
         f"device: {device['key']} ({device['name1']} {device['name2']})",
         f"architecture: {device['architecture']}",
@@ -635,95 +626,174 @@ def main() -> None:
         f"lto: {build['lto']}",
         f"scope: {build['scope']}",
         f"skipped_techpack_count: {len(build['skipped_techpack'])}",
-        f"zip: {args.zip_name}",
+        f"zip: {zip_name}",
         f"zip_sha256: {zip_sum}",
         "build_manifest: build-manifest.json",
         "project_commits: project-commits.tsv",
     ]
-    build_info_text = "\n".join(lines)
+    return "\n".join(lines)
+
+
+def write_standard_step_summary(
+    release: Path,
+    ctx: dict[str, Any],
+    artifacts: list[dict[str, object]],
+    zip_path: Path,
+    zip_sum: str,
+    build_info_text: str,
+    repro_md: str,
+    menu_variants: str,
+    summary_path: Path,
+) -> None:
+    """Append the Markdown build summary table for standard kernel builds."""
+    device, source, manager = ctx["device"], ctx["source"], ctx["manager"]
+    features, compiler, build = ctx["features"], ctx["compiler"], ctx["build"]
+    kernel_repository = source["repository"] or source["manifest_repository"]
+    kernel_revision = source["requested_revision"] or source["manifest_revision"]
+    if source["kernel_revision_override"] and source["fetch_method"] == "manifest":
+        kernel_revision += f" (kernel project override: {source['kernel_revision_override']})"
+
+    uname_release = read_text(release, "kernel-release.txt", "n/a")
+    proc_version = read_text(release, "proc-version.txt", "")
+    zip_size = format_size_mib(zip_path.stat().st_size)
+
+    manager_commit_short = shorten_commit_spec(manager["commit"])
+    if manager["key"] == "none":
+        manager_cell = "None (stock)"
+    else:
+        mgr_ref = f" `{manager['repository']}@{manager['requested_revision']}`" if manager["repository"] else ""
+        mgr_meta = f"`{manager_commit_short}`"
+        if manager["version"]:
+            mgr_meta += f" · ver `{manager['version']}`"
+        manager_cell = f"{manager['display']}{mgr_ref} ({mgr_meta})"
+
+    if features["susfs"]:
+        susfs_ver = parse_susfs_version(features["susfs_version"])
+        susfs_parts = [f"`{features['susfs_branch']}`"]
+        if susfs_ver:
+            susfs_parts.append(f"`{susfs_ver}`")
+        if features["susfs_commit"]:
+            susfs_parts.append(f"(`{shorten_commit_spec(features['susfs_commit'])}`)")
+        susfs_cell = " · ".join(susfs_parts)
+    else:
+        susfs_cell = "disabled"
+
+    extras: list[str] = []
+    if features["nomount"]:
+        extras.append(f"NoMount (`{features['nomount_revision']}`)")
+    if features["droidspaces"]:
+        extras.append(f"Droidspaces (`{features['droidspaces_version'] or 'enabled'}`)")
+    if build["extra_kconfig"]:
+        ek_label = f"Extra Kconfig (`{build['extra_kconfig']}`"
+        if build["extra_kconfig_status"]:
+            ek_label += f", {build['extra_kconfig_status']}"
+        ek_label += ")"
+        extras.append(ek_label)
+    if build["custom_patches"]:
+        extras.append(f"Patches ({', '.join(f'`{p}`' for p in build['custom_patches'])})")
+    extras_cell = " · ".join(extras) if extras else "none"
+
+    tc_cell = f"`{compiler['name']}`"
+    if compiler["version"]:
+        tc_cell += f" ({compiler['version'].splitlines()[0][:64]})"
+
+    scope_label = "image-menu" if menu_variants else build["scope"]
+    subtitle = f"Menu ZIP: stock `Image` plus {menu_variants}." if menu_variants else ""
+    rows = [
+        ("Device", f"`{device['key']}` (`{device['name1']}` / `{device['name2']}`) · `{device['architecture']}`"),
+        ("Source", f"{source['display']} (`{kernel_repository}@{kernel_revision}`, `{shorten_commit_spec(source['commit'])}`)"),
+        ("Kernel `uname`", f"`{uname_release}`"),
+        ("Scope & LTO", f"`{scope_label}` · `lto={build['lto']}` · `ccache={'on' if build['ccache'] else 'off'}`"),
+        ("Root Manager", manager_cell),
+        ("SUSFS", susfs_cell),
+        ("Extra Patches", extras_cell),
+        ("Toolchain", tc_cell),
+        ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
+    ]
+    if build["audit"].get("summary"):
+        rows.insert(-1, ("Kernel Audit", str(build["audit"]["summary"])))
+    if build["stats"].get("summary"):
+        rows.insert(-1, ("Build Stats", str(build["stats"]["summary"])))
+    boot_entry = next((a for a in artifacts if str(a.get("name", "")).endswith(".img")), None)
+    if boot_entry is not None:
+        rows.append(
+            (
+                "Fastboot `boot.img`",
+                f"`{boot_entry['name']}` (`{format_size_mib(int(boot_entry['size_bytes']))}`, GKI v4) · SHA-256 `{boot_entry['sha256']}`",
+            )
+        )
+    markdown = render_table_summary(
+        zip_path.name,
+        rows,
+        subtitle=subtitle,
+        proc_version=proc_version,
+        build_info=build_info_text,
+        reproduce_md=repro_md,
+        changelog=source["changelog"],
+    )
+    with summary_path.open("a", encoding="utf-8") as fh:
+        fh.write(markdown)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--release-dir", required=True, type=Path)
+    parser.add_argument("--zip-name", required=True)
+    parser.add_argument("--step-summary", default="", help="Optional path to GITHUB_STEP_SUMMARY")
+    parser.add_argument("--menu-variants", default="", help="Optional menu patch list for image-menu summaries")
+    parser.add_argument("--pzqqt-summary", action="store_true", help="Render summary table for build-pzqqt.yml")
+    args = parser.parse_args()
+
+    release = args.release_dir.resolve()
+    if args.pzqqt_summary:
+        if args.step_summary:
+            write_pzqqt_summary(release, args.zip_name, Path(args.step_summary))
+        return
+
+    zip_path = release / args.zip_name
+    if not zip_path.is_file():
+        raise SystemExit(f"ZIP output not found: {zip_path}")
+
+    env = os.environ
+    ctx = collect_build_context(release, env, args.menu_variants)
+    std_repro_payload, std_repro_md = build_reproduce_spec(ctx, env, args.menu_variants)
+    (release / "reproduce.json").write_text(
+        json.dumps(std_repro_payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    artifacts = collect_release_artifacts(release)
+    metadata = {
+        "schema_version": 1,
+        "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "workflow": ctx["workflow"],
+        "device": ctx["device"],
+        "source": ctx["source"],
+        "manager": ctx["manager"],
+        "features": ctx["features"],
+        "toolchain": ctx["compiler"],
+        "build": ctx["build"],
+        "reproduce": std_repro_payload,
+        "artifacts": artifacts,
+    }
+    (release / "build-manifest.json").write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    zip_sum = sha256(zip_path)
+    build_info_text = format_build_info(ctx, env, args.zip_name, zip_sum)
     (release / "build-info.txt").write_text(build_info_text + "\n", encoding="utf-8")
 
     if args.step_summary:
-        uname_release = read_text(release, "kernel-release.txt", "n/a")
-        proc_version = read_text(release, "proc-version.txt", "")
-        zip_size = format_size_mib(zip_path.stat().st_size)
-
-        manager_commit_short = shorten_commit_spec(manager["commit"])
-        if manager["key"] == "none":
-            manager_cell = "None (stock)"
-        else:
-            mgr_ref = f" `{manager['repository']}@{manager['requested_revision']}`" if manager["repository"] else ""
-            mgr_meta = f"`{manager_commit_short}`"
-            if manager["version"]:
-                mgr_meta += f" · ver `{manager['version']}`"
-            manager_cell = f"{manager['display']}{mgr_ref} ({mgr_meta})"
-
-        if features["susfs"]:
-            susfs_ver = parse_susfs_version(features["susfs_version"])
-            susfs_parts = [f"`{features['susfs_branch']}`"]
-            if susfs_ver:
-                susfs_parts.append(f"`{susfs_ver}`")
-            if features["susfs_commit"]:
-                susfs_parts.append(f"(`{shorten_commit_spec(features['susfs_commit'])}`)")
-            susfs_cell = " · ".join(susfs_parts)
-        else:
-            susfs_cell = "disabled"
-
-        extras: list[str] = []
-        if features["nomount"]:
-            extras.append(f"NoMount (`{features['nomount_revision']}`)")
-        if features["droidspaces"]:
-            extras.append(f"Droidspaces (`{features['droidspaces_version'] or 'enabled'}`)")
-        if build["extra_kconfig"]:
-            ek_label = f"Extra Kconfig (`{build['extra_kconfig']}`"
-            if build["extra_kconfig_status"]:
-                ek_label += f", {build['extra_kconfig_status']}"
-            ek_label += ")"
-            extras.append(ek_label)
-        if build["custom_patches"]:
-            extras.append(f"Patches ({', '.join(f'`{p}`' for p in build['custom_patches'])})")
-        extras_cell = " · ".join(extras) if extras else "none"
-
-        tc_cell = f"`{compiler['name']}`"
-        if compiler["version"]:
-            tc_cell += f" ({compiler['version'].splitlines()[0][:64]})"
-
-        scope_label = "image-menu" if args.menu_variants else build["scope"]
-        subtitle = f"Menu ZIP: stock `Image` plus {args.menu_variants}." if args.menu_variants else ""
-        rows = [
-            ("Device", f"`{device['key']}` (`{device['name1']}` / `{device['name2']}`) · `{device['architecture']}`"),
-            ("Source", f"{source['display']} (`{kernel_repository}@{kernel_revision}`, `{shorten_commit_spec(source['commit'])}`)"),
-            ("Kernel `uname`", f"`{uname_release}`"),
-            ("Scope & LTO", f"`{scope_label}` · `lto={build['lto']}` · `ccache={'on' if build['ccache'] else 'off'}`"),
-            ("Root Manager", manager_cell),
-            ("SUSFS", susfs_cell),
-            ("Extra Patches", extras_cell),
-            ("Toolchain", tc_cell),
-            ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
-        ]
-        if build["audit"].get("summary"):
-            rows.insert(-1, ("Kernel Audit", str(build["audit"]["summary"])))
-        if build["stats"].get("summary"):
-            rows.insert(-1, ("Build Stats", str(build["stats"]["summary"])))
-        boot_entry = next((a for a in artifacts if str(a.get("name", "")).endswith(".img")), None)
-        if boot_entry is not None:
-            rows.append(
-                (
-                    "Fastboot `boot.img`",
-                    f"`{boot_entry['name']}` (`{format_size_mib(int(boot_entry['size_bytes']))}`, GKI v4) · SHA-256 `{boot_entry['sha256']}`",
-                )
-            )
-        markdown = render_table_summary(
-            args.zip_name,
-            rows,
-            subtitle=subtitle,
-            proc_version=proc_version,
-            build_info=build_info_text,
-            reproduce_md=std_repro_md,
-            changelog=source["changelog"],
+        write_standard_step_summary(
+            release,
+            ctx,
+            artifacts,
+            zip_path,
+            zip_sum,
+            build_info_text,
+            std_repro_md,
+            args.menu_variants,
+            Path(args.step_summary),
         )
-        with Path(args.step_summary).open("a", encoding="utf-8") as fh:
-            fh.write(markdown)
 
 
 if __name__ == "__main__":
