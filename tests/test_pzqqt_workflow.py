@@ -84,7 +84,9 @@ class PzqqtWorkflowTests(unittest.TestCase):
         self.assertIn("ak3/tools-extra/keycheck", text)
         self.assertIn("bs_patches/ksu.p", text)
         self.assertIn("bs_patches/ksu-susfs.p", text)
-        self.assertIn("bash scripts/notify_telegram.sh", text)
+        self.assertIn("./.github/actions/finalize-build", text)
+        fin = (ROOT / ".github" / "actions" / "finalize-build" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("bash scripts/notify_telegram.sh", fin)
         self.assertIn("GITHUB_STEP_SUMMARY", text)
 
     def test_melt_anykernel_patch_template_renders_cleanly(self) -> None:

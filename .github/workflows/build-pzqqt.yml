@@ -789,47 +789,26 @@ jobs:
               --pzqqt-summary \
               --step-summary "${GITHUB_STEP_SUMMARY}"
 
-      - name: Extract failure diagnostics
-        if: failure()
-        continue-on-error: true
-        run: |
-          mkdir -p release
-          python3 scripts/extract_build_error.py \
-            --log "${RUNNER_TEMP:-/tmp}/pzqqt-build.log" \
-            --search-dir release \
-            --telegram-out release/build-error-summary.txt \
-            --step-summary "${GITHUB_STEP_SUMMARY}" \
-            --title "Failure diagnostics (Pzqqt ${{ inputs.variant }})"
-
-      - name: Upload build outputs
+      - name: Finalize build (diagnostics, artifacts, Telegram)
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/finalize-build
         with:
-          name: marble-${{ inputs.variant }}-r${{ github.run_number }}
-          path: release/
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Notify Telegram
-        if: always()
-        continue-on-error: true
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
-          TELEGRAM_TOPIC_MAP: ${{ vars.TELEGRAM_TOPIC_MAP }}
-          TELEGRAM_INLINE_BUTTONS: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
-          KERNEL_HUB_URL: ${{ vars.KERNEL_HUB_URL }}
-          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
-          JOB_STATUS: ${{ job.status }}
-          DEVICE: marble
-          SOURCE: ${{ inputs.variant }}
-          MANAGER: kernelsu
-          RUN_NUMBER: ${{ github.run_number }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BUILD_SCOPE: full
-        run: bash scripts/notify_telegram.sh
+          job_status: ${{ job.status }}
+          artifact_name: marble-${{ inputs.variant }}-r${{ github.run_number }}
+          device: marble
+          source: ${{ inputs.variant }}
+          manager: kernelsu
+          build_scope: full
+          diag_title: "Failure diagnostics (Pzqqt ${{ inputs.variant }})"
+          diag_search_dir: release
+          diag_log: "${{ runner.temp }}/pzqqt-build.log"
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
+          telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
+          telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
+          kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
+          send_zip: ${{ vars.TELEGRAM_SEND_ZIP }}
 
   release:
     name: Draft release

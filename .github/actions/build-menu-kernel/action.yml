@@ -1,0 +1,122 @@
+name: Build Multi-Manager Menu Kernel
+description: Run prepare, optional NoMount/Droidspaces patches, stock build, all selected manager + SUSFS menu variants, and menu ZIP packaging.
+
+inputs:
+  nomount:
+    description: NoMount choice (none, dev, stable)
+    required: false
+    default: "none"
+  droidspaces:
+    description: Enable Droidspaces container patches ('true' or 'false')
+    required: false
+    default: "false"
+  susfs:
+    description: SUSFS choice (none, latest, stable)
+    required: false
+    default: "none"
+  managers:
+    description: Comma-separated list of selected managers (e.g. kernelsu,kernelsu-next)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare & Fetch
+      shell: bash
+      env:
+        BUILD_STAGE: prepare
+      run: bash scripts/build.sh
+
+    - name: Patch NoMount
+      if: ${{ inputs.nomount != 'none' }}
+      shell: bash
+      env:
+        SKIP_APT: "1"
+        BUILD_STAGE: patch-nomount
+      run: bash scripts/build.sh
+
+    - name: Patch Droidspaces
+      if: ${{ inputs.droidspaces == 'true' }}
+      shell: bash
+      env:
+        SKIP_APT: "1"
+        BUILD_STAGE: patch-droidspaces
+      run: bash scripts/build.sh
+
+    - name: Build Kernel (Stock)
+      shell: bash
+      env:
+        SKIP_APT: "1"
+        BUILD_STAGE: menu-stock
+      run: bash scripts/build.sh
+
+    - name: Build KernelSU
+      if: ${{ contains(format(',{0},', inputs.managers), ',kernelsu,') }}
+      uses: ./.github/actions/build-menu-variant
+      with:
+        manager: kernelsu
+        susfs: "false"
+        builtin_susfs: "false"
+
+    - name: Build KernelSU + SUSFS
+      if: ${{ contains(format(',{0},', inputs.managers), ',kernelsu,') && inputs.susfs != 'none' }}
+      uses: ./.github/actions/build-menu-variant
+      with:
+        manager: kernelsu
+        susfs: "true"
+        builtin_susfs: "false"
+
+    - name: Build KernelSU-Next
+      if: ${{ contains(format(',{0},', inputs.managers), ',kernelsu-next,') }}
+      uses: ./.github/actions/build-menu-variant
+      with:
+        manager: kernelsu-next
+        susfs: "false"
+        builtin_susfs: "true"
+
+    - name: Build KernelSU-Next + SUSFS
+      if: ${{ contains(format(',{0},', inputs.managers), ',kernelsu-next,') && inputs.susfs != 'none' }}
+      uses: ./.github/actions/build-menu-variant
+      with:
+        manager: kernelsu-next
+        susfs: "true"
+        builtin_susfs: "true"
+
+    - name: Build SukiSU Nova
+      if: ${{ contains(format(',{0},', inputs.managers), ',sukisu-nova,') }}
+      uses: ./.github/actions/build-menu-variant
+      with:
+        manager: sukisu-nova
+        susfs: "false"
+        builtin_susfs: "true"
+
+    - name: Build SukiSU Nova + SUSFS
+      if: ${{ contains(format(',{0},', inputs.managers), ',sukisu-nova,') && inputs.susfs != 'none' }}
+      uses: ./.github/actions/build-menu-variant
+      with:
+        manager: sukisu-nova
+        susfs: "true"
+        builtin_susfs: "true"
+
+    - name: Build BakaSU
+      if: ${{ contains(format(',{0},', inputs.managers), ',bakasu,') }}
+      uses: ./.github/actions/build-menu-variant
+      with:
+        manager: bakasu
+        susfs: "false"
+        builtin_susfs: "true"
+
+    - name: Build BakaSU + SUSFS
+      if: ${{ contains(format(',{0},', inputs.managers), ',bakasu,') && inputs.susfs != 'none' }}
+      uses: ./.github/actions/build-menu-variant
+      with:
+        manager: bakasu
+        susfs: "true"
+        builtin_susfs: "true"
+
+    - name: Package Menu ZIP & Metadata
+      shell: bash
+      env:
+        SKIP_APT: "1"
+        BUILD_STAGE: menu-package
+      run: bash scripts/build.sh

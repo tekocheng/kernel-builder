@@ -1,0 +1,67 @@
+name: Build Single Kernel Variant
+description: Run prepare, optional NoMount/Droidspaces/SUSFS patch stages, and build-kernel (or config-check) stages via scripts/build.sh.
+
+inputs:
+  nomount:
+    description: NoMount choice (none, dev, stable)
+    required: false
+    default: "none"
+  droidspaces:
+    description: Enable Droidspaces container patches ('true' or 'false')
+    required: false
+    default: "false"
+  susfs:
+    description: SUSFS choice (none, latest, stable)
+    required: false
+    default: "none"
+  manager:
+    description: Root manager key (none, kernelsu, kernelsu-next, sukisu-nova, bakasu)
+    required: false
+    default: "none"
+  final_stage:
+    description: Final BUILD_STAGE to execute (build-kernel or config-check)
+    required: false
+    default: "build-kernel"
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare & Fetch
+      shell: bash
+      env:
+        BUILD_STAGE: prepare
+      run: bash scripts/build.sh
+
+    - name: Patch NoMount
+      if: ${{ inputs.nomount != 'none' }}
+      shell: bash
+      env:
+        SKIP_APT: "1"
+        BUILD_STAGE: patch-nomount
+      run: bash scripts/build.sh
+
+    - name: Patch Droidspaces
+      if: ${{ inputs.droidspaces == 'true' }}
+      shell: bash
+      env:
+        SKIP_APT: "1"
+        BUILD_STAGE: patch-droidspaces
+      run: bash scripts/build.sh
+
+    - name: Patch SUSFS
+      if: ${{ inputs.susfs != 'none' && inputs.manager != 'none' }}
+      shell: bash
+      env:
+        SKIP_APT: "1"
+        BUILD_STAGE: patch-susfs
+        STAGE_MANAGER: ${{ inputs.manager }}
+        STAGE_SUSFS: "true"
+        STAGE_MANAGER_BUILTIN_SUSFS: ${{ inputs.manager != 'kernelsu' && inputs.manager != 'ksu' }}
+      run: bash scripts/build.sh
+
+    - name: Build Kernel
+      shell: bash
+      env:
+        SKIP_APT: "1"
+        BUILD_STAGE: ${{ inputs.final_stage }}
+      run: bash scripts/build.sh

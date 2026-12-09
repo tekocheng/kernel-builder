@@ -1,0 +1,115 @@
+name: Finalize Kernel Build
+description: Extract failure diagnostics (when failed), upload release artifacts, and send Telegram build notification.
+
+inputs:
+  job_status:
+    description: Calling job status (pass github job.status)
+    required: true
+  artifact_name:
+    description: Artifact name for release/ upload
+    required: true
+  device:
+    description: Device key (e.g. marble)
+    required: true
+  source:
+    description: Kernel source key or Pzqqt variant
+    required: true
+  manager:
+    description: Root manager key or comma-separated menu list
+    required: true
+  build_scope:
+    description: Build scope (image-only, full, image-menu)
+    required: true
+  diag_title:
+    description: Title for failure diagnostics summary
+    required: true
+  diag_search_dir:
+    description: Directory to scan for build logs on failure
+    required: false
+    default: "."
+  diag_log:
+    description: Optional explicit build log file path on failure
+    required: false
+    default: ""
+  telegram_bot_token:
+    description: Telegram bot token secret
+    required: false
+    default: ""
+  telegram_chat_id:
+    description: Telegram chat ID secret
+    required: false
+    default: ""
+  telegram_topic_id:
+    description: Default Telegram forum topic/thread ID
+    required: false
+    default: ""
+  telegram_topic_map:
+    description: Per-source Telegram forum topic mapping
+    required: false
+    default: ""
+  telegram_inline_buttons:
+    description: Enable compact inline URL buttons on Telegram messages
+    required: false
+    default: ""
+  kernel_hub_url:
+    description: Optional Web Kernel Hub URL for the Telegram Hub button
+    required: false
+    default: ""
+  send_zip:
+    description: Whether Telegram notification uploads the built ZIP
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Extract failure diagnostics
+      if: ${{ inputs.job_status == 'failure' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        DIAG_LOG: ${{ inputs.diag_log }}
+        DIAG_SEARCH_DIR: ${{ inputs.diag_search_dir }}
+        DIAG_TITLE: ${{ inputs.diag_title }}
+      run: |
+        mkdir -p release
+        args=(
+          --search-dir "${DIAG_SEARCH_DIR}"
+          --telegram-out release/build-error-summary.txt
+          --step-summary "${GITHUB_STEP_SUMMARY}"
+          --title "${DIAG_TITLE}"
+        )
+        if [[ -n "${DIAG_LOG}" ]]; then
+          args=(--log "${DIAG_LOG}" "${args[@]}")
+        fi
+        python3 scripts/extract_build_error.py "${args[@]}"
+
+    - name: Upload build outputs
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact_name }}
+        path: release/
+        if-no-files-found: warn
+        retention-days: 14
+
+    - name: Notify Telegram
+      if: always()
+      continue-on-error: true
+      shell: bash
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ inputs.telegram_bot_token }}
+        TELEGRAM_CHAT_ID: ${{ inputs.telegram_chat_id }}
+        TELEGRAM_TOPIC_ID: ${{ inputs.telegram_topic_id }}
+        TELEGRAM_TOPIC_MAP: ${{ inputs.telegram_topic_map }}
+        TELEGRAM_INLINE_BUTTONS: ${{ inputs.telegram_inline_buttons }}
+        KERNEL_HUB_URL: ${{ inputs.kernel_hub_url }}
+        REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        SEND_ZIP: ${{ inputs.send_zip }}
+        JOB_STATUS: ${{ inputs.job_status }}
+        DEVICE: ${{ inputs.device }}
+        SOURCE: ${{ inputs.source }}
+        MANAGER: ${{ inputs.manager }}
+        RUN_NUMBER: ${{ github.run_number }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        BUILD_SCOPE: ${{ inputs.build_scope }}
+      run: bash scripts/notify_telegram.sh

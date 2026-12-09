@@ -207,67 +207,30 @@ jobs:
           restore-keys: |
             ccache-v2-${{ runner.os }}-${{ matrix.device }}-${{ matrix.source }}-${{ matrix.toolchain }}-
 
-      - name: Prepare & Fetch
-        env:
-          BUILD_STAGE: prepare
-        run: bash scripts/build.sh
-
-      - name: Patch SUSFS
-        if: ${{ matrix.susfs != 'none' && matrix.manager != 'none' }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: patch-susfs
-          STAGE_MANAGER: ${{ matrix.manager }}
-          STAGE_SUSFS: "true"
-          STAGE_MANAGER_BUILTIN_SUSFS: ${{ matrix.manager != 'kernelsu' && matrix.manager != 'ksu' }}
-        run: bash scripts/build.sh
-
-      - name: Build Kernel
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: build-kernel
-        run: bash scripts/build.sh
-
-      - name: Extract failure diagnostics
-        if: failure()
-        continue-on-error: true
-        run: |
-          mkdir -p release
-          python3 scripts/extract_build_error.py \
-            --search-dir . \
-            --telegram-out release/build-error-summary.txt \
-            --step-summary "${GITHUB_STEP_SUMMARY}" \
-            --title "Auto-build failure (${{ matrix.source }} / ${{ matrix.manager }})"
-
-      - name: Upload build outputs
-        if: always()
-        uses: actions/upload-artifact@v7
+      - name: Build kernel
+        uses: ./.github/actions/build-single-kernel
         with:
-          name: autobuild-${{ matrix.device }}-${{ matrix.source }}-r${{ github.run_number }}
-          path: release/
-          if-no-files-found: warn
-          retention-days: 14
+          susfs: ${{ matrix.susfs }}
+          manager: ${{ matrix.manager }}
 
-      - name: Notify Telegram
+      - name: Finalize build (diagnostics, artifacts, Telegram)
         if: always()
-        continue-on-error: true
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
-          TELEGRAM_TOPIC_MAP: ${{ vars.TELEGRAM_TOPIC_MAP }}
-          TELEGRAM_INLINE_BUTTONS: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
-          KERNEL_HUB_URL: ${{ vars.KERNEL_HUB_URL }}
-          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
-          JOB_STATUS: ${{ job.status }}
-          DEVICE: ${{ matrix.device }}
-          SOURCE: ${{ matrix.source }}
-          MANAGER: ${{ matrix.manager }}
-          RUN_NUMBER: ${{ github.run_number }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BUILD_SCOPE: image-only
-        run: bash scripts/notify_telegram.sh
+        uses: ./.github/actions/finalize-build
+        with:
+          job_status: ${{ job.status }}
+          artifact_name: autobuild-${{ matrix.device }}-${{ matrix.source }}-r${{ github.run_number }}
+          device: ${{ matrix.device }}
+          source: ${{ matrix.source }}
+          manager: ${{ matrix.manager }}
+          build_scope: image-only
+          diag_title: "Auto-build failure (${{ matrix.source }} / ${{ matrix.manager }})"
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
+          telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
+          telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
+          kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
+          send_zip: ${{ vars.TELEGRAM_SEND_ZIP }}
 
   release:
     name: Release (${{ matrix.source }})

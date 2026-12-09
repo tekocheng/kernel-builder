@@ -439,7 +439,13 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
             self.assertIn("id-token: write", text, name)
             self.assertIn("attestations: write", text, name)
             self.assertIn("./.github/actions/publish-release", text, name)
+            self.assertIn("./.github/actions/finalize-build", text, name)
             self.assertIn("TELEGRAM_TOPIC_MAP", text, name)
+
+        fin = (ROOT / ".github" / "actions" / "finalize-build" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("scripts/extract_build_error.py", fin)
+        self.assertIn("actions/upload-artifact@v7", fin)
+        self.assertIn("scripts/notify_telegram.sh", fin)
 
         pub = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
         self.assertIn("actions/attest@v4", pub)

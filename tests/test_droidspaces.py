@@ -205,7 +205,11 @@ class DroidspacesIntegrationTests(unittest.TestCase):
             self.assertIn("droidspaces:", text, name)
         adv = (ROOT / ".github" / "workflows" / "build-advanced.yml").read_text(encoding="utf-8")
         self.assertIn("ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}", adv)
-        self.assertIn("BUILD_STAGE: patch-droidspaces", adv)
+        self.assertIn("./.github/actions/build-single-kernel", adv)
+        self.assertIn("./.github/actions/build-menu-kernel", adv)
+        for act in ("build-single-kernel", "build-menu-kernel"):
+            act_text = (ROOT / ".github" / "actions" / act / "action.yml").read_text(encoding="utf-8")
+            self.assertIn("BUILD_STAGE: patch-droidspaces", act_text, act)
         from tests.helpers import BUILD_MODULES, read_build_sources
         build_sh = read_build_sources()
         self.assertIn("apply_droidspaces()", build_sh)

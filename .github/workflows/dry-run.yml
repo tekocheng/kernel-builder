@@ -139,40 +139,14 @@ jobs:
           path: toolchains/${{ steps.plan.outputs.toolchain }}
           key: toolchain-v1-${{ runner.os }}-${{ steps.plan.outputs.toolchain }}-${{ steps.plan.outputs.toolchain_id }}
 
-      - name: Prepare & Fetch
-        env:
-          BUILD_STAGE: prepare
-        run: bash scripts/build.sh
-
-      - name: Patch NoMount
-        if: ${{ inputs.nomount != 'none' }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: patch-nomount
-        run: bash scripts/build.sh
-
-      - name: Patch Droidspaces
-        if: ${{ inputs.droidspaces }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: patch-droidspaces
-        run: bash scripts/build.sh
-
-      - name: Patch SUSFS
-        if: ${{ inputs.susfs != 'none' && inputs.manager != 'none' }}
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: patch-susfs
-          STAGE_MANAGER: ${{ inputs.manager }}
-          STAGE_SUSFS: "true"
-          STAGE_MANAGER_BUILTIN_SUSFS: ${{ inputs.manager != 'kernelsu' && inputs.manager != 'ksu' }}
-        run: bash scripts/build.sh
-
-      - name: Verify Patches & Defconfig (No Compile)
-        env:
-          SKIP_APT: "1"
-          BUILD_STAGE: config-check
-        run: bash scripts/build.sh
+      - name: Prepare, Patch & Verify Defconfig (No Compile)
+        uses: ./.github/actions/build-single-kernel
+        with:
+          nomount: ${{ inputs.nomount }}
+          droidspaces: ${{ inputs.droidspaces }}
+          susfs: ${{ inputs.susfs }}
+          manager: ${{ inputs.manager }}
+          final_stage: config-check
 
       - name: Write dry-run summary
         if: success()
