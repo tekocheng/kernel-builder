@@ -16,11 +16,12 @@ import hashlib
 import sys
 import zipfile
 from pathlib import Path, PurePosixPath
+from typing import NoReturn
 
 TOOLS = ("hdiffz", "hpatchz")
 
 
-def fail(message: str) -> "NoReturn":
+def fail(message: str) -> NoReturn:
     print(f"::error::{message}", file=sys.stderr)
     raise SystemExit(1)
 

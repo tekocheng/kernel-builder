@@ -352,6 +352,82 @@ class CommunityFeaturesTests(unittest.TestCase):
         sample = "static inline void cpu_replace_ttbr1(pgd_t *pgdp) {\n\tfoo();\n}\n"
         self.assertIsNotNone(apply_kcfi_full_lto.INLINE_DEF_RE.search(sample))
 
+    def test_third_audit_fixes(self) -> None:
+        # 1. All release workflows restrict checksum uploads to *.zip.sha256 / *.img.sha256
+        for wf_name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
+            text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+            self.assertNotIn("-o -name '*.sha256'", text, f"{wf_name} should not upload internal *.sha256 files")
+            self.assertIn("-name '*.zip.sha256'", text)
+            self.assertIn("-name '*.img.sha256'", text)
+
+        # 2. write_metadata reproduces nomount=stable (choice value), not raw tag v2.3.1
+        with tempfile.TemporaryDirectory() as tmp:
+            rel = Path(tmp) / "release"
+            rel.mkdir()
+            (rel / "test.zip").write_bytes(b"zipdata")
+            (rel / "kernel-commit.txt").write_text("a" * 40 + "\n", encoding="utf-8")
+            (rel / "manager-commit.txt").write_text("b" * 40 + "\n", encoding="utf-8")
+            env = {
+                **os.environ,
+                "WORKFLOW_FILE": "build-aospa.yml",
+                "DEVICE": "marble",
+                "ARCH": "arm64",
+                "DEVICE_NAME_1": "marble",
+                "DEVICE_NAME_2": "marblein",
+                "SOURCE_KEY": "aospa-shadedark",
+                "SOURCE_DISPLAY": "AOSPA",
+                "FETCH": "manifest",
+                "MANAGER": "kernelsu-next",
+                "MANAGER_DISPLAY": "KernelSU-Next",
+                "ENABLE_NOMOUNT": "true",
+                "NOMOUNT_CHOICE": "stable",
+                "NOMOUNT_REF": "v2.3.1",
+                "TOOLCHAIN": "android-r596125",
+                "LTO": "thin",
+                "BUILD_SCOPE": "image-only",
+            }
+            subprocess.run(
+                [sys.executable, str(SCRIPTS / "write_metadata.py"), "--release-dir", str(rel), "--zip-name", "test.zip"],
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            repro = json.loads((rel / "reproduce.json").read_text(encoding="utf-8"))
+            self.assertEqual(repro["inputs"]["nomount"], "stable")
+            self.assertTrue(any("v2.3.1" in n for n in repro.get("notes", [])))
+
+        # 3. audit_kernel counts Marble-Melt dtb / dtbo.img files inside --dtbs-dir
+        import audit_kernel
+        with tempfile.TemporaryDirectory() as tmp:
+            dtb_dir = Path(tmp) / "_dtb"
+            dtb_dir.mkdir()
+            (dtb_dir / "dtb").write_bytes(b"dtb")
+            (dtb_dir / "dtbo.img").write_bytes(b"dtbo")
+            audit = audit_kernel.build_kernel_audit(dtbs_dirs=[dtb_dir])
+            self.assertEqual(audit["dtbs_count"], 2)
+
+        # 4 & 5. build.sh exports RELEASE + set -euo pipefail in xargs and retries git fetch
+        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn("git_fetch_retry()", build_sh)
+        self.assertIn("export SRC ROOT RELEASE KERNEL_PATH", build_sh)
+
+        # 6. render_ak3 allows kernel_name containing __UPPER__ without false-positive abort
+        with tempfile.TemporaryDirectory() as tmp:
+            out_sh = Path(tmp) / "anykernel.sh"
+            env = {
+                **os.environ,
+                "AK_KERNEL_STRING": "marble __PRO__ KernelSU",
+                "AK_DEVICE_NAME_1": "marble",
+                "AK_DEVICE_NAME_2": "marblein",
+            }
+            subprocess.run(
+                [sys.executable, str(SCRIPTS / "render_ak3.py"), str(ROOT / "ak3" / "anykernel.sh"), str(out_sh)],
+                env=env,
+                check=True,
+            )
+            self.assertIn("marble __PRO__ KernelSU", out_sh.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -552,7 +552,7 @@ jobs:
             --repository "${GITHUB_REPOSITORY}" \
             --tag "${tag}" \
             --server-url "${GITHUB_SERVER_URL}"
-          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.img' -o -name '*.sha256' \))
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.zip.sha256' -o -name '*.img' -o -name '*.img.sha256' \))
           if [[ -d ota-out ]]; then
             while IFS= read -r ota_file; do
               files+=("${ota_file}")

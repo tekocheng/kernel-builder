@@ -528,7 +528,25 @@ def main() -> None:
         std_repro_inputs["susfs"] = susfs_choice_env if susfs_choice_env and susfs_choice_env not in {"none", "false"} else "latest"
     else:
         std_repro_inputs["susfs"] = "none"
-    std_repro_inputs["nomount"] = features["nomount_revision"] if features["nomount"] and features["nomount_revision"] else "none"
+    nomount_choice_env = (env.get("NOMOUNT_CHOICE") or "").strip().lower()
+    if features["nomount"]:
+        if nomount_choice_env in {"dev", "stable"}:
+            std_repro_inputs["nomount"] = nomount_choice_env
+        else:
+            patch_cfg_path = Path(__file__).resolve().parents[1] / "config" / "patch.json"
+            matched_nm_channel = ""
+            if patch_cfg_path.is_file():
+                try:
+                    nm_channels = json.loads(patch_cfg_path.read_text(encoding="utf-8")).get("nomount", {}).get("channels", {})
+                    for ch_name, ch_val in nm_channels.items():
+                        if isinstance(ch_val, dict) and str(ch_val.get("ref", "")) == str(features["nomount_revision"]):
+                            matched_nm_channel = ch_name
+                            break
+                except (OSError, json.JSONDecodeError):
+                    matched_nm_channel = ""
+            std_repro_inputs["nomount"] = matched_nm_channel or "dev"
+    else:
+        std_repro_inputs["nomount"] = "none"
     std_repro_inputs["droidspaces"] = "true" if features["droidspaces"] else "false"
     std_repro_inputs["toolchain"] = compiler["name"]
     std_repro_inputs["lto"] = build["lto"]
@@ -551,6 +569,8 @@ def main() -> None:
         repro_notes.append(f"Manifest commit at build time: `{source['manifest_commit']}`")
     if features["susfs"] and re.fullmatch(r"[0-9a-fA-F]{12,40}", features["susfs_commit"]):
         repro_notes.append(f"SUSFS commit at build time: `{features['susfs_commit']}`")
+    if features["nomount"] and features["nomount_revision"]:
+        repro_notes.append(f"NoMount ref at build time: `{features['nomount_revision']}`")
     if len(mgr_keys) > 1 and manager["commit"] and manager["commit"] != "unknown":
         repro_notes.append(f"Menu manager commits: `{manager['commit']}`")
     std_repro_payload, std_repro_md = format_reproduce_markdown(target_wf, std_repro_inputs, notes=repro_notes or None)

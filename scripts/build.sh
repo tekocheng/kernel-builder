@@ -186,6 +186,20 @@ install_deps() {
     git jq kmod libelf-dev libncurses-dev libssl-dev patch python3 python-is-python3 rsync \
     unzip xz-utils zip zstd device-tree-compiler
 }
+git_fetch_retry() {
+  local dir="$1" depth="$2" target="$3" attempt
+  for attempt in 1 2 3; do
+    if git -C "${dir}" fetch --depth "${depth}" -q origin "${target}"; then
+      return 0
+    fi
+    if (( attempt < 3 )); then
+      log "::warning::git fetch (${target}) attempt ${attempt}/3 failed; retrying..."
+      sleep $((attempt * 3))
+    fi
+  done
+  return 1
+}
+
 clone_ref() {
   local url="$1" dest="$2" ref="$3" depth="${4:-1}"
   local branch="${ref#refs/heads/}"
@@ -194,11 +208,11 @@ clone_ref() {
   mkdir -p "$(dirname "${dest}")"
   git init -q "${dest}"
   git -C "${dest}" remote add origin "${url}"
-  if git -C "${dest}" fetch --depth "${depth}" -q origin "${branch}"; then
+  if git_fetch_retry "${dest}" "${depth}" "${branch}"; then
     git -C "${dest}" checkout -q --detach FETCH_HEAD
     return
   fi
-  if [[ "${branch}" != "${ref}" ]] && git -C "${dest}" fetch --depth "${depth}" -q origin "${ref}"; then
+  if [[ "${branch}" != "${ref}" ]] && git_fetch_retry "${dest}" "${depth}" "${ref}"; then
     git -C "${dest}" checkout -q --detach FETCH_HEAD
     return
   fi
@@ -299,9 +313,10 @@ fetch_tree() {
       log "Clone ${url} @ ${rev} -> ${path}"
       clone_ref "${url}" "${project_dir}" "${rev}" "${depth}"
     }
-    export -f clone_manifest_project_row clone_ref safe_join log die
-    export SRC ROOT KERNEL_PATH
+    export -f clone_manifest_project_row clone_ref git_fetch_retry safe_join log die
+    export SRC ROOT RELEASE KERNEL_PATH
     xargs -P "${MANIFEST_FETCH_JOBS}" -I {} bash -c '
+      set -euo pipefail
       IFS=$'"'"'\t'"'"' read -r u r p <<< "$1"
       [[ -n "${u}" ]] || exit 0
       clone_manifest_project_row "${u}" "${r}" "${p}"
@@ -562,9 +577,9 @@ apply_susfs() {
   rm -rf "${susfs_dir}"
   git init -q "${susfs_dir}"
   git -C "${susfs_dir}" remote add origin "${SUSFS_REPO}"
-  git -C "${susfs_dir}" fetch --depth 1 -q origin "${SUSFS_BRANCH}"
+  git_fetch_retry "${susfs_dir}" 1 "${SUSFS_BRANCH}" || die "Unable to fetch SUSFS branch ${SUSFS_BRANCH}"
   if [[ -n "${SUSFS_REF}" ]]; then
-    git -C "${susfs_dir}" fetch --depth 1 -q origin "${SUSFS_REF}"
+    git_fetch_retry "${susfs_dir}" 1 "${SUSFS_REF}" || die "Unable to fetch SUSFS ref ${SUSFS_REF}"
   fi
   git -C "${susfs_dir}" checkout -q --detach FETCH_HEAD
   git -C "${susfs_dir}" rev-parse HEAD > "${RELEASE}/susfs-commit.txt"

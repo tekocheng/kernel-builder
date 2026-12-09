@@ -42,10 +42,14 @@ def _count_tar_suffix(tar_path: Path, suffix: str) -> int:
         return 0
 
 
-def _count_dir_suffix(directory: Path, suffixes: tuple[str, ...]) -> int:
+def _count_dir_suffix(directory: Path, suffixes: tuple[str, ...], exact_names: tuple[str, ...] = ()) -> int:
     if not directory.is_dir():
         return 0
-    return sum(1 for path in directory.rglob("*") if path.is_file() and path.name.endswith(suffixes))
+    return sum(
+        1
+        for path in directory.rglob("*")
+        if path.is_file() and (path.name.endswith(suffixes) or path.name in exact_names)
+    )
 
 
 def _unquote(val: str) -> str:
@@ -135,7 +139,7 @@ def build_kernel_audit(
     if dtbs_tar is not None:
         dtbs_count += _count_tar_suffix(dtbs_tar, ".dtb")
     for ddir in dtbs_dirs or []:
-        dtbs_count += _count_dir_suffix(ddir, (".dtb", ".dtbo"))
+        dtbs_count += _count_dir_suffix(ddir, (".dtb", ".dtbo"), exact_names=("dtb", "dtbo.img"))
 
     menu_patches = _collect_menu_patches(patch_dir)
     cfg = parse_config(config_file) if config_file is not None else {}

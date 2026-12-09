@@ -22,7 +22,7 @@ def main() -> None:
     }
     pattern = re.compile("|".join(re.escape(key) for key in values))
     source = pattern.sub(lambda match: values[match.group(0)], source)
-    if re.search(r"__[A-Z_0-9]+__", source):
+    if any(placeholder in source for placeholder in values):
         raise SystemExit("Unexpanded AnyKernel template placeholder remains")
     pathlib.Path(sys.argv[2]).write_text(source, encoding="utf-8")
 

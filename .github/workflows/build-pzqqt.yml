@@ -747,10 +747,15 @@ jobs:
             audit_refresh=(--output release/kernel-audit.json --patch-dir pzqqt-ak3/bs_patches)
             [[ -f pzqqt-kernel/out/.config ]] && audit_refresh+=(--config-file pzqqt-kernel/out/.config)
             [[ -f "${DIST_DIR}/Image" ]] && audit_refresh+=(--image "${DIST_DIR}/Image")
-            for mdir in "${DIST_DIR}/vendor_boot_modules" "${DIST_DIR}/vendor_dlkm_modules" "${DIST_DIR}/alt_kernel_modules"; do
-              [[ -d "${mdir}" ]] && audit_refresh+=(--modules-dir "${mdir}")
-            done
-            [[ -d "${DIST_DIR}/devicetree" ]] && audit_refresh+=(--dtbs-dir "${DIST_DIR}/devicetree")
+            if [[ "${VARIANT}" == "bouquet" ]]; then
+              for mdir in "${DIST_DIR}/vendor_boot_modules" "${DIST_DIR}/vendor_dlkm_modules" "${DIST_DIR}/alt_kernel_modules"; do
+                [[ -d "${mdir}" ]] && audit_refresh+=(--modules-dir "${mdir}")
+              done
+              [[ -d "${DIST_DIR}/devicetree" ]] && audit_refresh+=(--dtbs-dir "${DIST_DIR}/devicetree")
+            elif [[ "${MELT_AK3_MODE:-}" == "marble-melt" ]]; then
+              [[ -d pzqqt-ak3/_modules_hyperos ]] && audit_refresh+=(--modules-dir pzqqt-ak3/_modules_hyperos)
+              [[ -d pzqqt-ak3/_dtb ]] && audit_refresh+=(--dtbs-dir pzqqt-ak3/_dtb)
+            fi
             python3 scripts/audit_kernel.py "${audit_refresh[@]}" || true
           fi
           cp -f "pzqqt-ak3/${zip_name}" "release/${zip_name}"
@@ -859,7 +864,7 @@ jobs:
             --repository "${GITHUB_REPOSITORY}" \
             --tag "${tag}" \
             --server-url "${GITHUB_SERVER_URL}"
-          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.img' -o -name '*.sha256' \))
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.zip.sha256' -o -name '*.img' -o -name '*.img.sha256' \))
           if [[ -d ota-out ]]; then
             while IFS= read -r ota_file; do
               files+=("${ota_file}")
