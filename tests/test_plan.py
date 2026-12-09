@@ -81,8 +81,8 @@ class PlanResolutionTests(unittest.TestCase):
             aospa_text = aospa_plan.read_text(encoding="utf-8")
             self.assertIn("KBUILD_BUILD_USER=kleaf\n", evox_text)
             self.assertIn("KBUILD_BUILD_HOST=build-host\n", evox_text)
-            self.assertIn("KBUILD_BUILD_USER=github\n", aospa_text)
-            self.assertIn("KBUILD_BUILD_HOST=ubuntu\n", aospa_text)
+            self.assertIn("KBUILD_BUILD_USER=tekocheng\n", aospa_text)
+            self.assertIn("KBUILD_BUILD_HOST=build-host\n", aospa_text)
 
     def test_auto_toolchain_defaults_per_source(self) -> None:
         expected = {
