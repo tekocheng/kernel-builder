@@ -208,7 +208,8 @@ def validate() -> list[str]:
     advanced_workflow_path = ROOT / ".github" / "workflows" / "build-advanced.yml"
     advanced_workflow = advanced_workflow_path.read_text(encoding="utf-8")
     require("workflow_dispatch:" in workflow and "jobs:" in workflow, "build-aospa.yml must define workflow_dispatch and jobs")
-    require("workflow_dispatch:" in advanced_workflow and "workflow_call:" in advanced_workflow and "jobs:" in advanced_workflow, "build-advanced.yml must define workflow_dispatch, workflow_call, and jobs")
+    require("workflow_dispatch:" in advanced_workflow and "jobs:" in advanced_workflow, "build-advanced.yml must define workflow_dispatch and jobs")
+    require("workflow_call:" not in re.sub(r"(?m)^\s*#.*$", "", advanced_workflow), "build-advanced.yml must not declare workflow_call; all build workflows run standalone")
     # config/patch.json: the SUSFS and NoMount versions the menus offer.
     reserved = {"none", "off", "no", "false", "0", "true", "yes", "on", "1"}
     for kind in ("susfs", "nomount"):
@@ -268,11 +269,12 @@ def validate() -> list[str]:
         )
 
     require("aospa-shadedark" in sources, "config/sources.json must define aospa-shadedark for build-aospa.yml")
-    require(re.search(r"(?m)^      kernel_source:\s*aospa-shadedark\s*$", workflow) is not None, "build-aospa.yml must build with kernel_source: aospa-shadedark")
-    require(re.search(r"(?m)^      build_scope:\s*image-only\s*$", workflow) is not None, "build-aospa.yml must pass build_scope: image-only to build-advanced.yml")
-    require(re.search(r"(?m)^      uname_hash:\s*true\s*$", workflow) is not None, "build-aospa.yml must enable uname_hash: true")
-    require(re.search(r"""(?m)^      uname_run_id:\s*['"]?auto['"]?\s*$""", workflow) is not None, "build-aospa.yml must pass uname_run_id: auto")
-    require(re.search(r"""(?m)^      uname_style:\s*['"]?aospa['"]?\s*$""", workflow) is not None, "build-aospa.yml must lock uname_style: aospa")
+    require("build-advanced.yml" not in re.sub(r"(?m)^\s*#.*$", "", workflow), "build-aospa.yml must run standalone and not call build-advanced.yml")
+    require(re.search(r"(?m)^      KERNEL_SOURCE:\s*aospa-shadedark\s*$", workflow) is not None, "build-aospa.yml must build with KERNEL_SOURCE: aospa-shadedark")
+    require(re.search(r"(?m)^      BUILD_SCOPE:\s*image-only\s*$", workflow) is not None, "build-aospa.yml must build with BUILD_SCOPE: image-only")
+    require(re.search(r"""(?m)^      USE_UNAME_HASH:\s*['"]?true['"]?\s*$""", workflow) is not None, "build-aospa.yml must enable USE_UNAME_HASH: true")
+    require(re.search(r"""(?m)^      USE_UNAME_RUN_ID:\s*['"]?auto['"]?\s*$""", workflow) is not None, "build-aospa.yml must set USE_UNAME_RUN_ID: auto")
+    require(re.search(r"""(?m)^      USE_UNAME_STYLE:\s*['"]?aospa['"]?\s*$""", workflow) is not None, "build-aospa.yml must lock USE_UNAME_STYLE: aospa")
 
     # GitHub rejects a workflow_dispatch with more than 25 inputs, and the whole workflow then fails to load.
     simple_inputs = section_inputs(workflow, "workflow_dispatch", "build-aospa.yml")
@@ -280,15 +282,13 @@ def validate() -> list[str]:
     for label, names in (("build-aospa.yml", simple_inputs), ("build-advanced.yml", advanced_inputs)):
         require(len(names) <= 25, f"{label} declares {len(names)} workflow_dispatch inputs; GitHub allows at most 25")
 
-    # Build Kernel Custom: the same build with kernel_source=custom. The custom_* inputs live there and are
-    # only passed to build-advanced.yml through workflow_call, so they do not use up its 25 dispatch inputs.
+    # Build Kernel Custom runs standalone with KERNEL_SOURCE: custom and its own custom_* dispatch inputs.
     custom_workflow = (ROOT / ".github" / "workflows" / "build-custom.yml").read_text(encoding="utf-8")
-    call_inputs = section_inputs(advanced_workflow, "workflow_call", "build-advanced.yml")
-    require(len(call_inputs) <= 25, f"build-advanced.yml declares {len(call_inputs)} workflow_call inputs; keep it at 25 or fewer")
-    require("managers" in call_inputs, "build-advanced.yml must declare 'managers' for workflow_call")
+    require("workflow_dispatch:" in custom_workflow and "jobs:" in custom_workflow, "build-custom.yml must define workflow_dispatch and jobs")
+    require("build-advanced.yml" not in re.sub(r"(?m)^\s*#.*$", "", custom_workflow), "build-custom.yml must run standalone and not call build-advanced.yml")
+    require(re.search(r"(?m)^\s+KERNEL_SOURCE:\s*custom\s*$", custom_workflow) is not None, "build-custom.yml must build with KERNEL_SOURCE: custom")
     custom_names = ("custom_type", "custom_source", "custom_path")
     for name in custom_names:
-        require(name in call_inputs, f"build-advanced.yml must declare {name} for workflow_call")
         require(name not in advanced_inputs, f"{name} belongs to build-custom.yml, not to the build-advanced.yml dispatch form")
     custom_inputs = section_inputs(custom_workflow, "workflow_dispatch", "build-custom.yml")
     require(len(custom_inputs) <= 25, f"build-custom.yml declares {len(custom_inputs)} workflow_dispatch inputs; GitHub allows at most 25")
@@ -327,30 +327,19 @@ def validate() -> list[str]:
         if aux_wf_path.is_file():
             aux_inputs = section_inputs(aux_wf_path.read_text(encoding="utf-8"), "workflow_dispatch", aux_wf_name)
             require(len(aux_inputs) <= 25, f"{aux_wf_name} declares {len(aux_inputs)} workflow_dispatch inputs; GitHub allows at most 25")
-    custom_forward = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", custom_workflow)
-    require(custom_forward is not None, "build-custom.yml must pass its inputs to build-advanced.yml with a 'with:' block")
-    require(re.search(r"(?m)^    secrets: inherit\s*$", custom_workflow) is not None, "build-custom.yml must pass secrets to build-advanced.yml with 'secrets: inherit'")
-    require(re.search(r"(?m)^      kernel_source:\s*custom\s*$", custom_forward.group(1)) is not None, "build-custom.yml must build with kernel_source: custom")
-    custom_passed = re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):", custom_forward.group(1))
-    require(not sorted(set(custom_passed) - set(call_inputs)), f"build-custom.yml passes inputs that build-advanced.yml does not declare for workflow_call: {sorted(set(custom_passed) - set(call_inputs))}")
-    custom_used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", custom_forward.group(1)))
-    require(not sorted(custom_used - set(custom_inputs)), f"build-custom.yml forwards inputs it does not declare: {sorted(custom_used - set(custom_inputs))}")
-    require(not sorted(set(custom_inputs) - custom_used), f"build-custom.yml declares inputs that are never forwarded: {sorted(set(custom_inputs) - custom_used)}")
-
-    # build-aospa.yml only forwards its inputs to build-advanced.yml, so a mistake here is silent or breaks loading.
-    forwarded = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", workflow)
-    require(forwarded is not None, "build-aospa.yml must pass its inputs to build-advanced.yml with a 'with:' block")
-    # A called workflow gets no repository secrets unless the caller passes them. Without this the Telegram step finds an empty token.
-    require(re.search(r"(?m)^    secrets: inherit\s*$", workflow) is not None, "build-aospa.yml must pass secrets to build-advanced.yml with 'secrets: inherit'")
-    passed = re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):", forwarded.group(1))
-    callable_inputs = section_inputs(advanced_workflow, "workflow_call", "build-advanced.yml")
-    unknown = sorted(set(passed) - set(callable_inputs))
-    require(not unknown, f"build-aospa.yml passes inputs that build-advanced.yml does not declare for workflow_call: {unknown}")
-    used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", forwarded.group(1)))
-    missing = sorted(used - set(simple_inputs))
-    require(not missing, f"build-aospa.yml forwards inputs it does not declare: {missing}")
-    dead = sorted(set(simple_inputs) - used)
-    require(not dead, f"build-aospa.yml declares inputs that are never forwarded to build-advanced.yml: {dead}")
+    # Every standalone build workflow must wire all declared dispatch inputs in jobs: and reference no undeclared input.
+    for wf_label, wf_text, wf_inputs in (
+        ("build-aospa.yml", workflow, simple_inputs),
+        ("build-advanced.yml", advanced_workflow, advanced_inputs),
+        ("build-custom.yml", custom_workflow, custom_inputs),
+    ):
+        jobs_match = re.search(r"(?ms)^jobs:\n(.*)$", wf_text)
+        require(jobs_match is not None, f"{wf_label} must define a jobs: section")
+        used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", jobs_match.group(1)))
+        missing = sorted(used - set(wf_inputs))
+        require(not missing, f"{wf_label} references inputs it does not declare: {missing}")
+        dead = sorted(set(wf_inputs) - used)
+        require(not dead, f"{wf_label} declares inputs that are never used in jobs: {dead}")
 
     required_inputs = {
         "kernel_name", "source_ref",
@@ -414,7 +403,7 @@ def validate() -> list[str]:
     return [
         f"Validated {len(sources)} kernel sources, {len(managers)} managers, {len(toolchains)} toolchains, and {len(devices)} device(s).",
         "Workflow dropdown choices match the configuration files (build-aospa.yml, build-advanced.yml and build-custom.yml).",
-        "build-aospa.yml and build-custom.yml forward every one of their inputs to build-advanced.yml.",
+        "build-aospa.yml, build-advanced.yml, and build-custom.yml all run standalone with every declared input wired in jobs.",
         "Source, manager, toolchain, device, and AnyKernel template checks passed.",
     ]
 

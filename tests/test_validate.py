@@ -42,24 +42,42 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.assertTrue(self.validate.validate())
 
     def test_the_aospa_menu_must_pin_aospa_shadedark(self):
-        self.change_simple("      kernel_source: aospa-shadedark\n", "      kernel_source: melt\n")
-        self.assert_rejected("kernel_source: aospa-shadedark")
+        self.change_simple("      KERNEL_SOURCE: aospa-shadedark\n", "      KERNEL_SOURCE: melt\n")
+        self.assert_rejected("KERNEL_SOURCE: aospa-shadedark")
 
     def test_the_aospa_menu_must_pin_aospa_uname_style(self):
-        self.change_simple('      uname_style: "aospa"\n', '      uname_style: "default"\n')
-        self.assert_rejected("uname_style: aospa")
+        self.change_simple('      USE_UNAME_STYLE: "aospa"\n', '      USE_UNAME_STYLE: "default"\n')
+        self.assert_rejected("USE_UNAME_STYLE: aospa")
 
-    def test_an_input_that_is_not_forwarded_is_rejected(self):
-        self.change_simple("      nomount: ${{ inputs.nomount }}\n", "")
-        self.assert_rejected("never forwarded")
+    def test_the_aospa_workflow_must_stay_independent_from_build_advanced(self):
+        self.change_simple(
+            "      - name: Validate & resolve toolchain\n",
+            "      - name: Forbidden ref\n        run: echo build-advanced.yml\n      - name: Validate & resolve toolchain\n",
+        )
+        self.assert_rejected("must run standalone and not call build-advanced.yml")
 
-    def test_forwarding_an_undeclared_input_is_rejected(self):
-        self.change_simple("${{ inputs.draft_release }}", "${{ inputs.no_such_input }}")
-        self.assert_rejected("forwards inputs it does not declare")
+    def test_an_input_that_is_not_used_in_jobs_is_rejected(self):
+        self.change_simple("      SOURCE_REF: ${{ inputs.source_ref }}\n", "")
+        self.assert_rejected("never used in jobs")
 
-    def test_passing_an_input_the_called_workflow_lacks_is_rejected(self):
-        self.change_simple("      ccache: true\n", "      ccache: true\n      no_such_input: 1\n")
-        self.assert_rejected("does not declare for workflow_call")
+    def test_referencing_an_undeclared_input_is_rejected(self):
+        self.change_simple("inputs.source_ref", "inputs.no_such_input")
+        self.assert_rejected("references inputs it does not declare")
+
+    def test_the_custom_workflow_must_stay_independent_from_build_advanced(self):
+        custom = self.root / ".github" / "workflows" / "build-custom.yml"
+        text = custom.read_text(encoding="utf-8")
+        custom.write_text(
+            text.replace("      - name: Checkout\n", "      - name: Forbidden\n        run: echo build-advanced.yml\n      - name: Checkout\n", 1),
+            encoding="utf-8",
+        )
+        self.assert_rejected("build-custom.yml must run standalone and not call build-advanced.yml")
+
+    def test_the_custom_workflow_must_pin_custom_source_and_wire_inputs(self):
+        custom = self.root / ".github" / "workflows" / "build-custom.yml"
+        text = custom.read_text(encoding="utf-8")
+        custom.write_text(text.replace("KERNEL_SOURCE: custom", "KERNEL_SOURCE: lineage"), encoding="utf-8")
+        self.assert_rejected("KERNEL_SOURCE: custom")
 
     def test_more_than_25_dispatch_inputs_are_rejected(self):
         # More than the limit no matter how many inputs build-aospa.yml declares today.
@@ -81,8 +99,11 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.assert_rejected("build-aospa.yml choice 'manager'")
 
     def test_the_aospa_menu_must_stay_image_only(self):
-        self.change_simple("      build_scope: image-only\n", "      build_scope: full\n")
-        self.assert_rejected("build_scope: image-only")
+        self.change_simple(
+            "      LTO: ${{ inputs.lto }}\n      BUILD_SCOPE: image-only\n",
+            "      LTO: ${{ inputs.lto }}\n      BUILD_SCOPE: full\n",
+        )
+        self.assert_rejected("BUILD_SCOPE: image-only")
 
     def test_invalid_source_susfs_branch_is_rejected(self):
         path = self.root / "config" / "sources.json"
@@ -91,9 +112,9 @@ class WorkflowConsistencyTests(unittest.TestCase):
         path.write_text(json.dumps(sources), encoding="utf-8")
         self.assert_rejected("susfs_branch")
 
-    def test_the_manager_ref_must_be_forwarded(self):
-        self.change_simple("      manager_ref: ${{ inputs.manager_ref }}\n", "      manager_ref: \"\"\n")
-        self.assert_rejected("never forwarded")
+    def test_the_manager_ref_must_be_wired(self):
+        self.change_simple("      MANAGER_REF: ${{ inputs.manager_ref }}\n", '      MANAGER_REF: ""\n')
+        self.assert_rejected("never used in jobs")
 
     def test_validate_workflow_runs_shellcheck_and_scripts_avoid_sc2155(self):
         validate_yml = (REPO / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
@@ -196,11 +217,15 @@ class PatchConfigTests(unittest.TestCase):
             self.validate.validate()
         self.assertIn("build-pzqqt.yml choice 'variant' mismatch", str(caught.exception))
 
-    def test_advanced_workflow_call_consolidates_managers_under_22_inputs(self):
-        adv_text = (self.root / ".github" / "workflows" / "build-advanced.yml").read_text(encoding="utf-8")
-        call_inputs = self.validate.section_inputs(adv_text, "workflow_call", "build-advanced.yml")
-        self.assertIn("managers", call_inputs)
-        self.assertLessEqual(len(call_inputs), 21)
+    def test_all_build_workflows_are_standalone_without_workflow_call(self):
+        for wf_name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml"):
+            wf_text = (self.root / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+            self.assertNotIn("workflow_call:", wf_text, wf_name)
+        adv = self.root / ".github" / "workflows" / "build-advanced.yml"
+        adv.write_text(adv.read_text(encoding="utf-8").replace("\npermissions:\n", "\n  workflow_call:\n\npermissions:\n"), encoding="utf-8")
+        with self.assertRaises(self.validate.ValidationError) as caught:
+            self.validate.validate()
+        self.assertIn("must not declare workflow_call", str(caught.exception))
 
 
 if __name__ == "__main__":

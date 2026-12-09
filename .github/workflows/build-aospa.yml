@@ -1,5 +1,8 @@
 name: Build Kernel AOSPA
 
+# Standalone workflow dedicated to Paranoid Android (aospa-shadedark) single-image builds
+# with official AOSPA uname formatting — runs directly without depending on build-advanced.yml.
+
 on:
   workflow_dispatch:
     inputs:
@@ -9,6 +12,10 @@ on:
         default: marble
         options:
           - marble
+      source_ref:
+        description: "AOSPA kernel branch, tag, or commit (leave blank for preset default)"
+        type: string
+        default: ""
       manager:
         description: "Root manager (kernelsu = official tiann/KernelSU)"
         type: choice
@@ -75,29 +82,186 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
-    name: Build (AOSPA)
-    uses: ./.github/workflows/build-advanced.yml
-    secrets: inherit
-    with:
-      device: ${{ inputs.device }}
-      kernel_name: ${{ inputs.kernel_name }}
-      kernel_source: aospa-shadedark
-      source_ref: ""
-      managers: ${{ inputs.manager }}
-      manager_ref: ${{ inputs.manager_ref }}
-      susfs: ${{ inputs.susfs }}
-      nomount: ${{ inputs.nomount }}
-      droidspaces: ${{ inputs.droidspaces }}
-      extra_kconfig: ${{ inputs.extra_kconfig }}
-      toolchain: ${{ inputs.toolchain }}
-      lto: ${{ inputs.lto }}
-      build_scope: image-only
-      ccache: true
-      uname_hash: true
-      uname_run_id: "auto"
-      uname_style: "aospa"
-      draft_release: ${{ inputs.draft_release }}
+    name: Build AOSPA (${{ inputs.manager }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      WORKFLOW_FILE: "build-aospa.yml"
+      DEVICE: ${{ inputs.device }}
+      KERNEL_NAME: ${{ inputs.kernel_name }}
+      KERNEL_SOURCE: aospa-shadedark
+      SOURCE_REF: ${{ inputs.source_ref }}
+      MANAGER: ${{ inputs.manager }}
+      MANAGER_REF: ${{ inputs.manager_ref }}
+      SUSFS_CHOICE: ${{ inputs.susfs }}
+      NOMOUNT_CHOICE: ${{ inputs.nomount }}
+      ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}
+      EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      LTO: ${{ inputs.lto }}
+      BUILD_SCOPE: image-only
+      USE_CCACHE: "true"
+      CCACHE_MAXSIZE: "2G"
+      MANIFEST_FETCH_JOBS: "4"
+      USE_UNAME_HASH: "true"
+      USE_UNAME_RUN_ID: "auto"
+      USE_UNAME_STYLE: "aospa"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate & resolve toolchain
+        id: plan
+        env:
+          MATRIX_ONLY: "1"
+        run: |
+          python3 scripts/validate.py
+          bash -n scripts/build.sh
+          bash scripts/build.sh
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: ${{ inputs.lto }}
+          build_scope: image-only
+          config: config/runner.json
+
+      - name: Restore toolchain
+        uses: actions/cache@v6
+        with:
+          path: toolchains/${{ steps.plan.outputs.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ steps.plan.outputs.toolchain }}-${{ steps.plan.outputs.toolchain_id }}
+
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: |
+            /home/runner/.ccache
+            /home/runner/.cache/thinlto
+          key: ccache-v1-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ github.run_id }}
+          restore-keys: |
+            ccache-v1-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-
+
+      - name: Prepare & Fetch
+        env:
+          BUILD_STAGE: prepare
+        run: bash scripts/build.sh
+
+      - name: Patch NoMount
+        if: ${{ inputs.nomount != 'none' }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-nomount
+        run: bash scripts/build.sh
+
+      - name: Patch Droidspaces
+        if: ${{ inputs.droidspaces }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-droidspaces
+        run: bash scripts/build.sh
+
+      - name: Patch SUSFS
+        if: ${{ inputs.susfs != 'none' && inputs.manager != 'none' }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-susfs
+          STAGE_MANAGER: ${{ inputs.manager }}
+          STAGE_SUSFS: "true"
+          STAGE_MANAGER_BUILTIN_SUSFS: ${{ inputs.manager != 'kernelsu' && inputs.manager != 'ksu' }}
+        run: bash scripts/build.sh
+
+      - name: Build Kernel
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: build-kernel
+        run: bash scripts/build.sh
+
+      - name: Extract failure diagnostics
+        if: failure()
+        continue-on-error: true
+        run: |
+          mkdir -p release
+          python3 scripts/extract_build_error.py \
+            --search-dir . \
+            --telegram-out release/build-error-summary.txt \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --title "Failure diagnostics (aospa-shadedark / ${{ inputs.manager }})"
+
+      - name: Upload build outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.device }}-aospa-shadedark-${{ inputs.manager }}-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          JOB_STATUS: ${{ job.status }}
+          DEVICE: ${{ inputs.device }}
+          SOURCE: aospa-shadedark
+          MANAGER: ${{ inputs.manager }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_SCOPE: image-only
+        run: bash scripts/notify_telegram.sh
+
+  release:
+    name: Draft release
+    needs: [build]
+    if: ${{ inputs.draft_release && !failure() && !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download zips
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ inputs.device }}-aospa-shadedark-*-r${{ github.run_number }}
+          path: artifacts
+          merge-multiple: false
+
+      - name: Publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.sha256' \))
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No zip files were produced"
+            exit 1
+          fi
+          python3 scripts/generate_release_notes.py \
+            --artifacts-dir artifacts \
+            --output release-notes.md \
+            --run-number "${GITHUB_RUN_NUMBER}" \
+            --run-url "${RUN_URL}"
+          tag="${{ inputs.device }}-aospa-r${GITHUB_RUN_NUMBER}"
+          gh release create "${tag}" "${files[@]}" \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "${{ inputs.device }} AOSPA kernel r${GITHUB_RUN_NUMBER}" \
+            --notes-file release-notes.md

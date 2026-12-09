@@ -105,6 +105,61 @@ class StepSummaryTests(unittest.TestCase):
             self.assertEqual(manifest["build"]["extra_kconfig_status"], "5/5 kept")
             self.assertEqual(manifest["build"]["custom_patches"], ["common/01-fix.patch"])
             self.assertEqual(manifest["build"]["stats"]["duration_seconds"], 425)
+            self.assertNotIn("susfs_ref", manifest["reproduce"]["inputs"])
+
+    def test_standalone_aospa_reproduce_uses_build_aospa_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            release = Path(tmp) / "release"
+            release.mkdir()
+            zip_name = "marble-aospa-shadedark-kernelsu-20261209.zip"
+            (release / zip_name).write_bytes(b"PK\x05\x06" + b"\x00" * 512)
+            (release / "kernel-commit.txt").write_text("1234567890abcdef1234567890abcdef12345678\n", encoding="utf-8")
+            (release / "manager-commit.txt").write_text("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", encoding="utf-8")
+            (release / "susfs-commit.txt").write_text("45a057536ddba12fd59fb583a8f5375f83be703e\n", encoding="utf-8")
+            summary = Path(tmp) / "summary.md"
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "WORKFLOW_FILE": "build-aospa.yml",
+                    "DEVICE": "marble",
+                    "ARCH": "arm64",
+                    "DEVICE_NAME_1": "marble",
+                    "DEVICE_NAME_2": "marblein",
+                    "SOURCE_KEY": "aospa-shadedark",
+                    "SOURCE_DISPLAY": "AOSPA",
+                    "ROM_LABEL": "Paranoid Android",
+                    "FETCH": "manifest",
+                    "MANIFEST_REPO": "https://github.com/aospa-shadedark/kernel_manifest.git",
+                    "MANIFEST_REF": "calcite-xiaomi-sm8450",
+                    "MANAGER": "kernelsu",
+                    "MANAGER_DISPLAY": "KernelSU",
+                    "MANAGER_REPO": "tiann/KernelSU",
+                    "MANAGER_REF": "main",
+                    "ENABLE_SUSFS": "true",
+                    "SUSFS_CHOICE": "stable",
+                    "SUSFS_BRANCH": "gki-android12-5.10",
+                    "TOOLCHAIN": "android-r596125",
+                    "LTO": "thin",
+                    "BUILD_SCOPE": "image-only",
+                    "USE_CCACHE": "true",
+                    "USE_UNAME_STYLE": "aospa",
+                }
+            )
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--release-dir", str(release), "--zip-name", zip_name, "--step-summary", str(summary)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            repro = json.loads((release / "reproduce.json").read_text(encoding="utf-8"))
+            self.assertEqual(repro["workflow"], "build-aospa.yml")
+            self.assertEqual(repro["inputs"]["manager"], "kernelsu")
+            self.assertEqual(repro["inputs"]["source_ref"], "1234567890abcdef1234567890abcdef12345678")
+            self.assertNotIn("kernel_source", repro["inputs"])
+            self.assertNotIn("susfs_ref", repro["inputs"])
 
     def test_pzqqt_summary_shows_pinned_susfs_kernelsu_commit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

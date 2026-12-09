@@ -1,7 +1,7 @@
 name: Build Kernel Custom
 
-# Builds a kernel from any repo manifest or Git URL you pass in.
-# Uses the same pipeline as Build Kernel Advanced with kernel_source=custom.
+# Standalone workflow that builds a kernel from any repo manifest or Git URL you pass in,
+# running directly without depending on build-advanced.yml.
 
 on:
   workflow_dispatch:
@@ -130,34 +130,423 @@ on:
         type: boolean
         default: false
 
-
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  matrix:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate builder configuration
+        run: |
+          python3 scripts/validate.py
+          bash -n scripts/build.sh
+
+      - name: Normalize manager selections
+        env:
+          BUILD_KERNELSU: ${{ inputs.build_kernelsu }}
+          BUILD_KERNELSU_NEXT: ${{ inputs.build_kernelsu_next }}
+          BUILD_SUKISU_NOVA: ${{ inputs.build_sukisu_nova }}
+          BUILD_BAKASU: ${{ inputs.build_bakasu }}
+        run: python3 scripts/plan.py normalize-managers --github-env "${GITHUB_ENV}"
+
+      - name: Warn on full LTO in image-menu mode
+        if: ${{ inputs.build_scope == 'image-menu' && inputs.lto == 'full' }}
+        run: echo "::warning::lto=full in image-menu mode runs several full-LTO links in one job; stick to lto=thin if the runner hits RAM or time limits."
+
+      - name: Expand source and manager matrix
+        id: gen
+        env:
+          MATRIX_ONLY: "1"
+          DEVICE: ${{ inputs.device }}
+          KERNEL_SOURCE: custom
+          SOURCE_REF: ${{ inputs.source_ref }}
+          CUSTOM_TYPE: ${{ inputs.custom_type }}
+          CUSTOM_SOURCE: ${{ inputs.custom_source }}
+          CUSTOM_PATH: ${{ inputs.custom_path }}
+          MANAGER_REF: ${{ inputs.manager_ref }}
+          TOOLCHAIN: ${{ inputs.toolchain }}
+          BUILD_SCOPE: ${{ inputs.build_scope }}
+        run: bash scripts/build.sh
+
   build:
-    name: Build (custom source)
-    uses: ./.github/workflows/build-advanced.yml
-    secrets: inherit
-    with:
-      device: ${{ inputs.device }}
-      kernel_source: custom
-      custom_type: ${{ inputs.custom_type }}
-      custom_source: ${{ inputs.custom_source }}
-      custom_path: ${{ inputs.custom_path }}
-      source_ref: ${{ inputs.source_ref }}
-      managers: ${{ format('{0},{1},{2},{3}', inputs.build_kernelsu && 'kernelsu' || '', inputs.build_kernelsu_next && 'kernelsu-next' || '', inputs.build_sukisu_nova && 'sukisu-nova' || '', inputs.build_bakasu && 'bakasu' || '') }}
-      manager_ref: ${{ inputs.manager_ref }}
-      susfs: ${{ inputs.susfs }}
-      nomount: ${{ inputs.nomount }}
-      droidspaces: ${{ inputs.droidspaces }}
-      extra_kconfig: ${{ inputs.extra_kconfig }}
-      toolchain: ${{ inputs.toolchain }}
-      lto: ${{ inputs.lto }}
-      ccache: ${{ inputs.ccache }}
-      kernel_name: ${{ inputs.kernel_name }}
-      uname_hash: ${{ inputs.uname_hash }}
-      uname_run_id: ${{ inputs.uname_run_id }}
-      uname_style: ${{ inputs.uname_style }}
-      build_scope: ${{ inputs.build_scope }}
-      draft_release: ${{ inputs.draft_release }}
+    name: custom / ${{ matrix.manager }}
+    needs: matrix
+    if: ${{ inputs.build_scope != 'image-menu' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    env:
+      WORKFLOW_FILE: "build-custom.yml"
+      DEVICE: ${{ inputs.device }}
+      KERNEL_NAME: ${{ inputs.kernel_name }}
+      KERNEL_SOURCE: custom
+      SOURCE_REF: ${{ inputs.source_ref }}
+      CUSTOM_TYPE: ${{ inputs.custom_type }}
+      CUSTOM_SOURCE: ${{ inputs.custom_source }}
+      CUSTOM_PATH: ${{ inputs.custom_path }}
+      MANAGER: ${{ matrix.manager }}
+      MANAGER_REF: ${{ inputs.manager_ref }}
+      SUSFS_CHOICE: ${{ inputs.susfs }}
+      NOMOUNT_CHOICE: ${{ inputs.nomount }}
+      ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}
+      EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      LTO: ${{ inputs.lto }}
+      BUILD_SCOPE: ${{ inputs.build_scope }}
+      USE_CCACHE: ${{ inputs.ccache }}
+      CCACHE_MAXSIZE: "2G"
+      MANIFEST_FETCH_JOBS: "4"
+      USE_UNAME_HASH: ${{ inputs.uname_hash }}
+      USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
+      USE_UNAME_STYLE: ${{ inputs.uname_style }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: ${{ inputs.lto }}
+          build_scope: ${{ inputs.build_scope }}
+          config: config/runner.json
+
+      - name: Restore toolchain
+        uses: actions/cache@v6
+        with:
+          path: toolchains/${{ matrix.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ matrix.toolchain }}-${{ matrix.toolchain_id }}
+
+      - name: Restore ccache
+        if: ${{ inputs.ccache }}
+        uses: actions/cache@v6
+        with:
+          path: |
+            /home/runner/.ccache
+            /home/runner/.cache/thinlto
+          key: ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ github.run_id }}-${{ strategy.job-index }}
+          restore-keys: |
+            ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-
+
+      - name: Prepare & Fetch
+        env:
+          BUILD_STAGE: prepare
+        run: bash scripts/build.sh
+
+      - name: Patch NoMount
+        if: ${{ inputs.nomount != 'none' }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-nomount
+        run: bash scripts/build.sh
+
+      - name: Patch Droidspaces
+        if: ${{ inputs.droidspaces }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-droidspaces
+        run: bash scripts/build.sh
+
+      - name: Patch SUSFS
+        if: ${{ inputs.susfs != 'none' && matrix.manager != 'none' }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-susfs
+          STAGE_MANAGER: ${{ matrix.manager }}
+          STAGE_SUSFS: "true"
+          STAGE_MANAGER_BUILTIN_SUSFS: ${{ matrix.manager != 'kernelsu' && matrix.manager != 'ksu' }}
+        run: bash scripts/build.sh
+
+      - name: Build Kernel
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: build-kernel
+        run: bash scripts/build.sh
+
+      - name: Extract failure diagnostics
+        if: failure()
+        continue-on-error: true
+        run: |
+          mkdir -p release
+          python3 scripts/extract_build_error.py \
+            --search-dir . \
+            --telegram-out release/build-error-summary.txt \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --title "Failure diagnostics (custom / ${{ matrix.manager }})"
+
+      - name: Upload build outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.device }}-${{ matrix.source }}-${{ matrix.manager }}-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          JOB_STATUS: ${{ job.status }}
+          DEVICE: ${{ inputs.device }}
+          SOURCE: ${{ matrix.source }}
+          MANAGER: ${{ matrix.manager }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_SCOPE: ${{ inputs.build_scope }}
+        run: bash scripts/notify_telegram.sh
+
+  build_menu:
+    name: custom / ${{ matrix.manager }} (menu)
+    needs: matrix
+    if: ${{ inputs.build_scope == 'image-menu' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    env:
+      WORKFLOW_FILE: "build-custom.yml"
+      DEVICE: ${{ inputs.device }}
+      KERNEL_NAME: ${{ inputs.kernel_name }}
+      KERNEL_SOURCE: custom
+      SOURCE_REF: ${{ inputs.source_ref }}
+      CUSTOM_TYPE: ${{ inputs.custom_type }}
+      CUSTOM_SOURCE: ${{ inputs.custom_source }}
+      CUSTOM_PATH: ${{ inputs.custom_path }}
+      MANAGER: ${{ matrix.manager }}
+      MANAGER_REF: ${{ inputs.manager_ref }}
+      SUSFS_CHOICE: ${{ inputs.susfs }}
+      NOMOUNT_CHOICE: ${{ inputs.nomount }}
+      ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}
+      EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      LTO: ${{ inputs.lto }}
+      BUILD_SCOPE: ${{ inputs.build_scope }}
+      USE_CCACHE: ${{ inputs.ccache }}
+      CCACHE_MAXSIZE: "2G"
+      MANIFEST_FETCH_JOBS: "4"
+      USE_UNAME_HASH: ${{ inputs.uname_hash }}
+      USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
+      USE_UNAME_STYLE: ${{ inputs.uname_style }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: ${{ inputs.lto }}
+          build_scope: ${{ inputs.build_scope }}
+          config: config/runner.json
+
+      - name: Restore toolchain
+        uses: actions/cache@v6
+        with:
+          path: toolchains/${{ matrix.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ matrix.toolchain }}-${{ matrix.toolchain_id }}
+
+      - name: Restore ccache
+        if: ${{ inputs.ccache }}
+        uses: actions/cache@v6
+        with:
+          path: |
+            /home/runner/.ccache
+            /home/runner/.cache/thinlto
+          key: ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ github.run_id }}-${{ strategy.job-index }}
+          restore-keys: |
+            ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-
+
+      - name: Prepare & Fetch
+        env:
+          BUILD_STAGE: prepare
+        run: bash scripts/build.sh
+
+      - name: Patch NoMount
+        if: ${{ inputs.nomount != 'none' }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-nomount
+        run: bash scripts/build.sh
+
+      - name: Patch Droidspaces
+        if: ${{ inputs.droidspaces }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-droidspaces
+        run: bash scripts/build.sh
+
+      - name: Build Kernel (Stock)
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: menu-stock
+        run: bash scripts/build.sh
+
+      - name: Build KernelSU
+        if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu,') }}
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: kernelsu
+          susfs: "false"
+          builtin_susfs: "false"
+
+      - name: Build KernelSU + SUSFS
+        if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu,') && inputs.susfs != 'none' }}
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: kernelsu
+          susfs: "true"
+          builtin_susfs: "false"
+
+      - name: Build KernelSU-Next
+        if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu-next,') }}
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: kernelsu-next
+          susfs: "false"
+          builtin_susfs: "true"
+
+      - name: Build KernelSU-Next + SUSFS
+        if: ${{ contains(format(',{0},', matrix.manager), ',kernelsu-next,') && inputs.susfs != 'none' }}
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: kernelsu-next
+          susfs: "true"
+          builtin_susfs: "true"
+
+      - name: Build SukiSU Nova
+        if: ${{ contains(format(',{0},', matrix.manager), ',sukisu-nova,') }}
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: sukisu-nova
+          susfs: "false"
+          builtin_susfs: "true"
+
+      - name: Build SukiSU Nova + SUSFS
+        if: ${{ contains(format(',{0},', matrix.manager), ',sukisu-nova,') && inputs.susfs != 'none' }}
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: sukisu-nova
+          susfs: "true"
+          builtin_susfs: "true"
+
+      - name: Build BakaSU
+        if: ${{ contains(format(',{0},', matrix.manager), ',bakasu,') }}
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: bakasu
+          susfs: "false"
+          builtin_susfs: "true"
+
+      - name: Build BakaSU + SUSFS
+        if: ${{ contains(format(',{0},', matrix.manager), ',bakasu,') && inputs.susfs != 'none' }}
+        uses: ./.github/actions/build-menu-variant
+        with:
+          manager: bakasu
+          susfs: "true"
+          builtin_susfs: "true"
+
+      - name: Package Menu ZIP & Metadata
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: menu-package
+        run: bash scripts/build.sh
+
+      - name: Extract failure diagnostics
+        if: failure()
+        continue-on-error: true
+        run: |
+          mkdir -p release
+          python3 scripts/extract_build_error.py \
+            --search-dir . \
+            --telegram-out release/build-error-summary.txt \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --title "Failure diagnostics (custom / ${{ matrix.manager }} menu)"
+
+      - name: Upload build outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.device }}-${{ matrix.source }}-${{ matrix.manager }}-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          JOB_STATUS: ${{ job.status }}
+          DEVICE: ${{ inputs.device }}
+          SOURCE: ${{ matrix.source }}
+          MANAGER: ${{ matrix.manager }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_SCOPE: ${{ inputs.build_scope }}
+        run: bash scripts/notify_telegram.sh
+
+  release:
+    name: Draft release
+    needs: [build, build_menu]
+    if: ${{ inputs.draft_release && !failure() && !cancelled() && (needs.build.result == 'success' || needs.build_menu.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download zips
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ inputs.device }}-*-r${{ github.run_number }}
+          path: artifacts
+          merge-multiple: false
+
+      - name: Publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.sha256' \))
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No zip files were produced"
+            exit 1
+          fi
+          python3 scripts/generate_release_notes.py \
+            --artifacts-dir artifacts \
+            --output release-notes.md \
+            --run-number "${GITHUB_RUN_NUMBER}" \
+            --run-url "${RUN_URL}"
+          tag="${{ inputs.device }}-custom-r${GITHUB_RUN_NUMBER}"
+          gh release create "${tag}" "${files[@]}" \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "${{ inputs.device }} custom kernel r${GITHUB_RUN_NUMBER}" \
+            --notes-file release-notes.md

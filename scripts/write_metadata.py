@@ -431,35 +431,57 @@ def main() -> None:
         "bakasu": "build_bakasu",
     }
     is_custom_source = source["key"] == "custom"
-    target_wf = "build-custom.yml" if is_custom_source else "build-advanced.yml"
+    is_aospa_wf = (
+        env.get("WORKFLOW_FILE") == "build-aospa.yml"
+        or env.get("GITHUB_WORKFLOW") == "Build Kernel AOSPA"
+    ) and not is_custom_source and not args.menu_variants and len(mgr_keys) == 1
+    if is_custom_source:
+        target_wf = "build-custom.yml"
+    elif is_aospa_wf:
+        target_wf = "build-aospa.yml"
+    else:
+        target_wf = "build-advanced.yml"
     pinned_kernel_sha = source["commit"] if re.fullmatch(r"[0-9a-fA-F]{12,40}", source["commit"]) else ""
     std_repro_inputs: dict[str, str] = {
         "device": device["key"],
     }
     if is_custom_source:
         std_repro_inputs["custom_type"] = source["fetch_method"] or "manifest"
-        std_repro_inputs["custom_source"] = source["manifest_repository"] or source["repository"]
+        if source["fetch_method"] == "manifest":
+            cs_repo = source["manifest_repository"]
+            cs_ref = source["manifest_revision"]
+            std_repro_inputs["custom_source"] = f"{cs_repo}#{cs_ref}" if cs_repo and cs_ref and "#" not in cs_repo else cs_repo
+        else:
+            cs_repo = source["repository"]
+            cs_ref = source["requested_revision"]
+            std_repro_inputs["custom_source"] = (
+                f"{cs_repo}#{cs_ref}" if cs_repo and cs_ref and cs_ref != "HEAD" and "#" not in cs_repo else cs_repo
+            )
         std_repro_inputs["custom_path"] = source["kernel_path"] if source["fetch_method"] == "manifest" else ""
-    else:
+    elif not is_aospa_wf:
         std_repro_inputs["kernel_source"] = source["key"]
     if pinned_kernel_sha:
         std_repro_inputs["source_ref"] = pinned_kernel_sha
-    for mk, cb_name in mgr_checkbox_map.items():
-        std_repro_inputs[cb_name] = "true" if mk in mgr_keys else "false"
+    if is_aospa_wf:
+        std_repro_inputs["manager"] = mgr_keys[0]
+    else:
+        for mk, cb_name in mgr_checkbox_map.items():
+            std_repro_inputs[cb_name] = "true" if mk in mgr_keys else "false"
     if len(mgr_keys) == 1 and re.fullmatch(r"[0-9a-fA-F]{12,40}", manager["commit"]):
         std_repro_inputs["manager_ref"] = manager["commit"]
     susfs_choice_env = env.get("SUSFS_CHOICE", "")
     if features["susfs"]:
         std_repro_inputs["susfs"] = susfs_choice_env if susfs_choice_env and susfs_choice_env not in {"none", "false"} else "latest"
-        if re.fullmatch(r"[0-9a-fA-F]{12,40}", features["susfs_commit"]):
-            std_repro_inputs["susfs_ref"] = features["susfs_commit"]
     else:
         std_repro_inputs["susfs"] = "none"
     std_repro_inputs["nomount"] = features["nomount_revision"] if features["nomount"] and features["nomount_revision"] else "none"
     std_repro_inputs["droidspaces"] = "true" if features["droidspaces"] else "false"
     std_repro_inputs["toolchain"] = compiler["name"]
     std_repro_inputs["lto"] = build["lto"]
-    std_repro_inputs["build_scope"] = "image-menu" if args.menu_variants else build["scope"]
+    if not is_aospa_wf:
+        std_repro_inputs["build_scope"] = "image-menu" if args.menu_variants else build["scope"]
+        if env.get("USE_UNAME_STYLE") == "aospa":
+            std_repro_inputs["uname_style"] = "aospa"
     if env.get("KERNEL_NAME"):
         std_repro_inputs["kernel_name"] = env["KERNEL_NAME"]
     if build["extra_kconfig"]:
@@ -468,6 +490,8 @@ def main() -> None:
     repro_notes: list[str] = []
     if source["fetch_method"] == "manifest" and source["manifest_commit"]:
         repro_notes.append(f"Manifest commit at build time: `{source['manifest_commit']}`")
+    if features["susfs"] and re.fullmatch(r"[0-9a-fA-F]{12,40}", features["susfs_commit"]):
+        repro_notes.append(f"SUSFS commit at build time: `{features['susfs_commit']}`")
     if len(mgr_keys) > 1 and manager["commit"] and manager["commit"] != "unknown":
         repro_notes.append(f"Menu manager commits: `{manager['commit']}`")
     std_repro_payload, std_repro_md = format_reproduce_markdown(target_wf, std_repro_inputs, notes=repro_notes or None)

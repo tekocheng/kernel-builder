@@ -12,8 +12,10 @@ custom_* inputs of Build Kernel Advanced.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 import hashlib
 import json
+import os
 import re
 import shlex
 import sys
@@ -688,7 +690,61 @@ def emit_matrix(args: argparse.Namespace) -> None:
         delimiter = "MATRIX_JSON"
         with open(args.github_output, "a", encoding="utf-8") as handle:
             handle.write(f"matrix<<{delimiter}\n{payload}\n{delimiter}\n")
+            handle.write(f"toolchain={toolchain_name}\n")
+            handle.write(f"toolchain_id={toolchain['toolchain_id']}\n")
     print(payload)
+
+
+def normalize_managers_from_env(environ: Mapping[str, str] | None = None) -> list[str]:
+    """Resolve selected managers from workflow_dispatch checkboxes or workflow_call.managers.
+
+    Inside a reusable workflow (`workflow_call`), GitHub Actions keeps `github.event_name` set
+    to the caller's trigger (such as `workflow_dispatch`), while dispatch-only `inputs.build_*`
+    booleans evaluate to empty strings (`""`). Checking whether any `BUILD_*` checkbox carries
+    an explicit `"true"`/`"false"` boolean distinguishes direct dispatch from `workflow_call`.
+    """
+    env = os.environ if environ is None else environ
+    checkbox_map = (
+        ("BUILD_KERNELSU", "kernelsu"),
+        ("BUILD_KERNELSU_NEXT", "kernelsu-next"),
+        ("BUILD_SUKISU_NOVA", "sukisu-nova"),
+        ("BUILD_BAKASU", "bakasu"),
+    )
+    known = {key for key in MANAGERS if key != "none"}
+    has_checkbox_inputs = any(
+        env.get(var_name, "").strip().lower() in {"true", "false"}
+        for var_name, _ in checkbox_map
+    )
+    if has_checkbox_inputs:
+        selected = [
+            key
+            for var_name, key in checkbox_map
+            if env.get(var_name, "").strip().lower() == "true"
+        ]
+    else:
+        raw = env.get("CALL_MANAGERS", "")
+        selected = []
+        for token in raw.replace(" ", ",").split(","):
+            item = token.strip().lower()
+            if not item:
+                continue
+            resolved = MANAGER_ALIASES.get(item, item)
+            if resolved not in known:
+                die(f"Unknown manager '{token.strip()}' passed via workflow_call.managers")
+            if resolved not in selected:
+                selected.append(resolved)
+    if not selected:
+        die("Select at least one KernelSU manager checkbox.")
+    return selected
+
+
+def write_normalized_managers(args: argparse.Namespace) -> None:
+    selected = normalize_managers_from_env()
+    joined = ",".join(selected)
+    if args.github_env:
+        with Path(args.github_env).open("a", encoding="utf-8") as env_file:
+            env_file.write(f"MANAGER={joined}\n")
+    print(f"Selected managers: {', '.join(selected)}")
 
 
 def write_manager_env(args: argparse.Namespace) -> None:
@@ -756,6 +812,10 @@ def build_parser() -> argparse.ArgumentParser:
     manager_env.add_argument("--susfs-ksu-ref", default="")
     manager_env.add_argument("--out", required=True)
     manager_env.set_defaults(func=write_manager_env)
+
+    norm_mgr = sub.add_parser("normalize-managers")
+    norm_mgr.add_argument("--github-env", default="")
+    norm_mgr.set_defaults(func=write_normalized_managers)
     return parser
 
 

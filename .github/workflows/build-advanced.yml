@@ -123,93 +123,6 @@ on:
         type: boolean
         default: false
 
-  workflow_call:
-    inputs:
-      device:
-        required: false
-        type: string
-        default: "marble"
-      kernel_name:
-        required: false
-        type: string
-        default: ""
-      kernel_source:
-        required: false
-        type: string
-        default: "aospa-shadedark"
-      source_ref:
-        required: false
-        type: string
-        default: ""
-      custom_type:
-        required: false
-        type: string
-        default: "manifest"
-      custom_source:
-        required: false
-        type: string
-        default: ""
-      custom_path:
-        required: false
-        type: string
-        default: ""
-      managers:
-        required: false
-        type: string
-        default: "kernelsu"
-      manager_ref:
-        required: false
-        type: string
-        default: ""
-      susfs:
-        required: false
-        type: string
-        default: "latest"
-      nomount:
-        required: false
-        type: string
-        default: "none"
-      droidspaces:
-        required: false
-        type: boolean
-        default: false
-      extra_kconfig:
-        required: false
-        type: string
-        default: ""
-      toolchain:
-        required: false
-        type: string
-        default: "auto"
-      lto:
-        required: false
-        type: string
-        default: "thin"
-      build_scope:
-        required: false
-        type: string
-        default: "image-menu"
-      ccache:
-        required: false
-        type: boolean
-        default: true
-      uname_hash:
-        required: false
-        type: boolean
-        default: true
-      uname_run_id:
-        required: false
-        type: string
-        default: "auto"
-      uname_style:
-        required: false
-        type: string
-        default: "default"
-      draft_release:
-        required: false
-        type: boolean
-        default: false
-
 permissions:
   contents: read
 
@@ -235,45 +148,11 @@ jobs:
 
       - name: Normalize manager selections
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          CALL_MANAGERS: ${{ inputs.managers }}
           BUILD_KERNELSU: ${{ inputs.build_kernelsu }}
           BUILD_KERNELSU_NEXT: ${{ inputs.build_kernelsu_next }}
           BUILD_SUKISU_NOVA: ${{ inputs.build_sukisu_nova }}
           BUILD_BAKASU: ${{ inputs.build_bakasu }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          known = {k for k in json.loads(Path("config/managers.json").read_text(encoding="utf-8")) if k != "none"}
-          if os.environ.get("EVENT_NAME") == "workflow_call":
-              raw = os.environ.get("CALL_MANAGERS", "")
-              selected = []
-              for token in raw.replace(" ", ",").split(","):
-                  key = token.strip()
-                  if not key:
-                      continue
-                  if key not in known:
-                      raise SystemExit(f"::error::Unknown manager '{key}' passed via workflow_call.managers")
-                  if key not in selected:
-                      selected.append(key)
-          else:
-              managers = [
-                  ("BUILD_KERNELSU", "kernelsu"),
-                  ("BUILD_KERNELSU_NEXT", "kernelsu-next"),
-                  ("BUILD_SUKISU_NOVA", "sukisu-nova"),
-                  ("BUILD_BAKASU", "bakasu"),
-              ]
-              selected = [key for env, key in managers if os.environ.get(env, "").lower() == "true"]
-          if not selected:
-              raise SystemExit("::error::Select at least one KernelSU manager checkbox.")
-
-          with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as env_file:
-              env_file.write("MANAGER=" + ",".join(selected) + "\n")
-          print("Selected managers: " + ", ".join(selected))
-          PY
+        run: python3 scripts/plan.py normalize-managers --github-env "${GITHUB_ENV}"
 
       - name: Warn on full LTO in image-menu mode
         if: ${{ inputs.build_scope == 'image-menu' && inputs.lto == 'full' }}
@@ -286,9 +165,6 @@ jobs:
           DEVICE: ${{ inputs.device }}
           KERNEL_SOURCE: ${{ inputs.kernel_source }}
           SOURCE_REF: ${{ inputs.source_ref }}
-          CUSTOM_TYPE: ${{ inputs.custom_type }}
-          CUSTOM_SOURCE: ${{ inputs.custom_source }}
-          CUSTOM_PATH: ${{ inputs.custom_path }}
           MANAGER_REF: ${{ inputs.manager_ref }}
           TOOLCHAIN: ${{ inputs.toolchain }}
           BUILD_SCOPE: ${{ inputs.build_scope }}
@@ -305,13 +181,11 @@ jobs:
       max-parallel: 2
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
     env:
+      WORKFLOW_FILE: "build-advanced.yml"
       DEVICE: ${{ inputs.device }}
       KERNEL_NAME: ${{ inputs.kernel_name }}
       KERNEL_SOURCE: ${{ matrix.source }}
       SOURCE_REF: ${{ inputs.source_ref }}
-      CUSTOM_TYPE: ${{ inputs.custom_type }}
-      CUSTOM_SOURCE: ${{ inputs.custom_source }}
-      CUSTOM_PATH: ${{ inputs.custom_path }}
       MANAGER: ${{ matrix.manager }}
       MANAGER_REF: ${{ inputs.manager_ref }}
       SUSFS_CHOICE: ${{ inputs.susfs }}
@@ -440,13 +314,11 @@ jobs:
       max-parallel: 2
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
     env:
+      WORKFLOW_FILE: "build-advanced.yml"
       DEVICE: ${{ inputs.device }}
       KERNEL_NAME: ${{ inputs.kernel_name }}
       KERNEL_SOURCE: ${{ matrix.source }}
       SOURCE_REF: ${{ inputs.source_ref }}
-      CUSTOM_TYPE: ${{ inputs.custom_type }}
-      CUSTOM_SOURCE: ${{ inputs.custom_source }}
-      CUSTOM_PATH: ${{ inputs.custom_path }}
       MANAGER: ${{ matrix.manager }}
       MANAGER_REF: ${{ inputs.manager_ref }}
       SUSFS_CHOICE: ${{ inputs.susfs }}

@@ -377,6 +377,49 @@ class MatrixTests(unittest.TestCase):
             managers = [row["manager"] for row in json.loads(output.getvalue())["include"]]
             self.assertIn("none", managers, scope)
 
+    def test_emit_matrix_writes_toolchain_outputs_for_single_job_workflows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            gh_out = Path(tmp) / "github_output.txt"
+            with contextlib.redirect_stdout(io.StringIO()):
+                plan.emit_matrix(self.matrix_args(manager="kernelsu", github_output=str(gh_out)))
+            out_text = gh_out.read_text(encoding="utf-8")
+            self.assertIn("toolchain=android-r596125\n", out_text)
+            self.assertIn("toolchain_id=", out_text)
+
+    def test_normalize_managers_handles_checkboxes_and_fallback_list(self) -> None:
+        selected = plan.normalize_managers_from_env(
+            {
+                "BUILD_KERNELSU": "true",
+                "BUILD_KERNELSU_NEXT": "false",
+                "BUILD_SUKISU_NOVA": "true",
+                "BUILD_BAKASU": "false",
+            }
+        )
+        self.assertEqual(selected, ["kernelsu", "sukisu-nova"])
+
+        # Fallback list works even when EVENT_NAME is workflow_dispatch and BUILD_* are empty
+        selected_call = plan.normalize_managers_from_env(
+            {
+                "EVENT_NAME": "workflow_dispatch",
+                "BUILD_KERNELSU": "",
+                "BUILD_KERNELSU_NEXT": "",
+                "BUILD_SUKISU_NOVA": "",
+                "BUILD_BAKASU": "",
+                "CALL_MANAGERS": "kernelsu,,sukisu-nova,",
+            }
+        )
+        self.assertEqual(selected_call, ["kernelsu", "sukisu-nova"])
+
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            plan.normalize_managers_from_env(
+                {
+                    "BUILD_KERNELSU": "false",
+                    "BUILD_KERNELSU_NEXT": "false",
+                    "BUILD_SUKISU_NOVA": "false",
+                    "BUILD_BAKASU": "false",
+                }
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
