@@ -442,6 +442,56 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertEqual(result_empty.returncode, 0)
             self.assertNotIn("Extra Kconfig:", (tmp_empty / "args.txt").read_text())
 
+    def test_reports_kconfig_status_patches_build_stats_and_failure_excerpt(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            rel = tmp / "release"
+            rel.mkdir()
+            (rel / "extra-kconfig-status.txt").write_text("5/5 kept\n", encoding="utf-8")
+            (rel / "custom-patches.txt").write_text(
+                "common/001-a.patch\ncommon/002-b.patch\nmarble/003-c.patch\nmarble/004-d.patch\n",
+                encoding="utf-8",
+            )
+            (rel / "build-stats.json").write_text(
+                '{"summary": "6m 15s · ccache 81.2% hit"}\n',
+                encoding="utf-8",
+            )
+            result = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                EXTRA_KCONFIG="bbr",
+                MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(result.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("Extra Kconfig: bbr (5/5 kept)", args)
+            self.assertIn("Patches: 001-a.patch, 002-b.patch, 003-c.patch (+1 more)", args)
+            self.assertIn("Build: 6m 15s · ccache 81.2% hit", args)
+
+            tmp_fail = Path(d) / "fail"
+            rel_fail = tmp_fail / "release"
+            rel_fail.mkdir(parents=True)
+            (rel_fail / "build-error-summary.txt").write_text(
+                "fs/namespace.c:412:10: error: undeclared identifier\nmake: *** [Makefile:123: vmlinux] Error 1\n",
+                encoding="utf-8",
+            )
+            res_fail = self.run_script(
+                tmp_fail,
+                JOB_STATUS="failure",
+                SEND_ZIP="false",
+                RUN_URL="https://github.com/o/r/actions/runs/77",
+                MANAGERS_JSON=self.managers_file(tmp_fail),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(res_fail.returncode, 0)
+            fail_args = (tmp_fail / "args.txt").read_text()
+            self.assertIn("Error:", fail_args)
+            self.assertIn("fs/namespace.c:412:10: error: undeclared identifier", fail_args)
+
 
 if __name__ == "__main__":
     unittest.main()

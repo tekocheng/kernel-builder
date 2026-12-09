@@ -354,13 +354,14 @@ jobs:
           INPUT_CCACHE: ${{ inputs.ccache }}
         run: |
           set -euo pipefail
+          build_log="${RUNNER_TEMP:-/tmp}/pzqqt-build.log"
           if [[ "${VARIANT}" == "bouquet" ]]; then
             ccache_flag=()
             [[ "${INPUT_CCACHE}" == "true" ]] || ccache_flag+=(--noccache)
             (
               cd pzqqt-kernel
               bash ./build_bouquet.sh "${ccache_flag[@]}"
-            )
+            ) 2>&1 | tee -a "${build_log}"
             if [[ -n "${EXTRA_KCONFIG}" && -f pzqqt-kernel/out/.config ]]; then
               python3 scripts/apply_extra_kconfig.py \
                 --verify \
@@ -377,7 +378,7 @@ jobs:
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
             EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
             EXTRA_KCONFIG_RECORD="${GITHUB_WORKSPACE}/release/extra-kconfig-status.txt" \
-            bash scripts/build_melt.sh -- Image
+            bash scripts/build_melt.sh -- Image 2>&1 | tee -a "${build_log}"
           fi
 
       - name: Build kernel Image with KernelSU
@@ -386,6 +387,7 @@ jobs:
           INPUT_KSU_REF: ${{ inputs.ksu_ref }}
         run: |
           set -euo pipefail
+          build_log="${RUNNER_TEMP:-/tmp}/pzqqt-build.log"
           rm -rf "${HOME}/KernelSU"
           if ! git clone --depth=1 --branch "${INPUT_KSU_REF}" "https://github.com/${KSU_REPO}.git" "${HOME}/KernelSU"; then
             git clone "https://github.com/${KSU_REPO}.git" "${HOME}/KernelSU"
@@ -398,7 +400,7 @@ jobs:
             (
               cd pzqqt-kernel
               bash ./build_bouquet.sh --noclean --ksu "${ccache_flag[@]}" -- Image
-            )
+            ) 2>&1 | tee -a "${build_log}"
             cp -f "${HOME}/Bouquet_marble_out"/Image_ksu* "${DIST_DIR}/"
           else
             KDIR="${GITHUB_WORKSPACE}/pzqqt-kernel" \
@@ -408,7 +410,7 @@ jobs:
             USE_CCACHE="${INPUT_CCACHE}" \
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
             EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
-            bash scripts/build_melt.sh --noclean --ksu -- Image
+            bash scripts/build_melt.sh --noclean --ksu -- Image 2>&1 | tee -a "${build_log}"
           fi
 
       - name: Build kernel Image with KernelSU & SUSFS
@@ -419,6 +421,7 @@ jobs:
           INPUT_SUSFS_COMPAT: ${{ inputs.susfs_compat_fixup }}
         run: |
           set -euo pipefail
+          build_log="${RUNNER_TEMP:-/tmp}/pzqqt-build.log"
           if [[ -n "${SUSFS_KSU_REF:-}" ]]; then
             echo "Pinning official KernelSU for SUSFS (${SUSFS_CHANNEL}) to ${SUSFS_KSU_REF}"
             rm -rf "${HOME}/KernelSU"
@@ -450,7 +453,7 @@ jobs:
             (
               cd pzqqt-kernel
               bash ./build_bouquet.sh --susfs "${ccache_flag[@]}" -- Image
-            )
+            ) 2>&1 | tee -a "${build_log}"
             cp -f "${HOME}/Bouquet_marble_out"/Image_susfs* "${DIST_DIR}/"
           else
             KDIR="${GITHUB_WORKSPACE}/pzqqt-kernel" \
@@ -461,7 +464,7 @@ jobs:
             USE_CCACHE="${INPUT_CCACHE}" \
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
             EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
-            bash scripts/build_melt.sh --noclean --susfs -- Image
+            bash scripts/build_melt.sh --noclean --susfs -- Image 2>&1 | tee -a "${build_log}"
           fi
 
       - name: Record build & ccache stats
@@ -476,6 +479,14 @@ jobs:
             stats_args+=(--ccache-stats-file "${ccache_file}")
           fi
           python3 scripts/record_build_stats.py "${stats_args[@]}" || true
+          audit_args=(--output release/kernel-audit.json)
+          [[ -f pzqqt-kernel/out/.config ]] && audit_args+=(--config-file pzqqt-kernel/out/.config)
+          [[ -f "${DIST_DIR}/Image" ]] && audit_args+=(--image "${DIST_DIR}/Image")
+          for mdir in "${DIST_DIR}/vendor_boot_modules" "${DIST_DIR}/vendor_dlkm_modules" "${DIST_DIR}/alt_kernel_modules"; do
+            [[ -d "${mdir}" ]] && audit_args+=(--modules-dir "${mdir}")
+          done
+          [[ -d "${DIST_DIR}/devicetree" ]] && audit_args+=(--dtbs-dir "${DIST_DIR}/devicetree")
+          python3 scripts/audit_kernel.py "${audit_args[@]}" || true
 
       - name: Checkout AnyKernel3 (${{ steps.resolve.outputs.ak3_repo }}@${{ steps.resolve.outputs.ak3_ref }})
         uses: actions/checkout@v7
@@ -514,7 +525,7 @@ jobs:
             zip_name="Bouquet-Kernel-${BUILD_VER}.zip"
           elif [[ "${MELT_AK3_MODE:-osm0sis-menu}" == "marble-melt" ]]; then
             zip_name="Melt-marble-${BUILD_VER}-multi.zip"
-            release_seed="/tmp/melt-release-seed.zip"
+            release_seed="${RUNNER_TEMP:-/tmp}/melt-release-seed.zip"
             rm -f "${release_seed}"
             curl -fL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors               -o "${release_seed}" "${MELT_RELEASE_ZIP_URL}"
             python3 scripts/prepare_marble_melt.py               --release-zip "${release_seed}"               --ak3-dir pzqqt-ak3               --dist-dir "${DIST_DIR}"               --symvers "${DIST_DIR}/Image_vmlinux.symvers"
@@ -556,7 +567,7 @@ jobs:
             printf 'SHA1_STOCK="%s"\n' "${sha_stock}" > pzqqt-ak3/bs_patches/sha1.env
 
             make_melt_diff() {
-              local name="$1" target="$2" want="$3" out="pzqqt-ak3/bs_patches/$1.p" check="/tmp/melt-diff-check.bin"
+              local name="$1" target="$2" want="$3" out="pzqqt-ak3/bs_patches/$1.p" check="${RUNNER_TEMP:-/tmp}/melt-diff-check.bin"
               hdiffz -m-1 -SD -c-zstd-21-24 -d -f "${DIST_DIR}/Image" "${target}" "${out}" >/dev/null
               hpatchz -f "${DIST_DIR}/Image" "${out}" "${check}" >/dev/null
               [[ "$(sha1sum "${check}" | awk '{print $1}')" == "${want}" ]] || {
@@ -607,6 +618,18 @@ jobs:
               --zip-name "${zip_name}" \
               --pzqqt-summary \
               --step-summary "${GITHUB_STEP_SUMMARY}"
+
+      - name: Extract failure diagnostics
+        if: failure()
+        continue-on-error: true
+        run: |
+          mkdir -p release
+          python3 scripts/extract_build_error.py \
+            --log "${RUNNER_TEMP:-/tmp}/pzqqt-build.log" \
+            --search-dir release \
+            --telegram-out release/build-error-summary.txt \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --title "Failure diagnostics (Pzqqt ${{ inputs.variant }})"
 
       - name: Upload build outputs
         if: always()

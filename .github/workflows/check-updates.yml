@@ -13,6 +13,10 @@ on:
         description: "Open or update an automated Pull Request for config/patch.json when updates are found"
         type: boolean
         default: true
+      check_upstream:
+        description: "Also check upstream toolchain releases, kernel source HEADs, and Melt releases"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -111,3 +115,36 @@ jobs:
               --title "chore(susfs): update stable SUSFS and KernelSU pins" \
               --body-file "${pr_body}"
           fi
+
+  check-upstream:
+    name: Monitor upstream toolchains, sources & Melt releases
+    if: ${{ github.event_name == 'schedule' || inputs.check_upstream }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check upstream toolchains, kernel sources, and Melt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          NOTIFY_ALWAYS: ${{ inputs.notify_always || false }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ "${NOTIFY_ALWAYS}" == "true" ]]; then
+            extra_args+=(--notify-always)
+          fi
+          python3 scripts/check_upstream_updates.py \
+            --toolchains config/toolchains.json \
+            --sources config/sources.json \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --send-telegram \
+            --run-url "${RUN_URL}" \
+            "${extra_args[@]}"

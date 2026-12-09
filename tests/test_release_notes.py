@@ -122,6 +122,75 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn("scripts/generate_release_notes.py", text)
             self.assertIn("--notes-file release-notes.md", text)
 
+    def test_renders_extra_kconfig_status_custom_patches_audit_and_stats(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            art = tmp / "artifacts"
+            (art / "std").mkdir(parents=True)
+            (art / "pzqqt").mkdir(parents=True)
+
+            std_manifest = {
+                "device": {"key": "marble", "name1": "marble", "name2": "marblein"},
+                "source": {"display": "AOSPA", "rom": "PA", "repository": "o/r", "requested_revision": "17", "commit": "a" * 40},
+                "manager": {"key": "none", "display": "None"},
+                "features": {"susfs": False},
+                "toolchain": {"name": "android-r596125"},
+                "build": {
+                    "scope": "image-only",
+                    "lto": "thin",
+                    "kernel_release": "5.10.240",
+                    "extra_kconfig": "bbr",
+                    "extra_kconfig_status": "5/5 kept",
+                    "custom_patches": ["common/001-tweak.patch"],
+                    "audit": {"summary": "Image 38.00 MiB · LTO=thin · TCP=bbr"},
+                    "stats": {"summary": "5m 12s · ccache 88.5% hit"},
+                },
+                "artifacts": [{"name": "marble.zip", "size_bytes": 20 * 1024 * 1024, "sha256": "1" * 64}],
+            }
+            (art / "std" / "build-manifest.json").write_text(json.dumps(std_manifest), encoding="utf-8")
+
+            pzqqt_manifest = {
+                "variant_label": "Bouquet",
+                "rom": "AOSP",
+                "kernel_repository": "Pzqqt/android_kernel_xiaomi_marble",
+                "kernel_ref": "bouquet",
+                "short_sha": "deadbeef1234",
+                "kernel_release": "5.10.240-Bouquet",
+                "ksu_repo": "tiann/KernelSU",
+                "ksu_ref": "main",
+                "ksu_commit": "bbbbbbbbbbbb",
+                "susfs_included": False,
+                "ak3_repo": "Pzqqt/AnyKernel3",
+                "ak3_ref": "Bouquet",
+                "extra_kconfig": "wireguard",
+                "extra_kconfig_status": "1/1 kept",
+                "custom_patches": ["bouquet/001-fix.patch"],
+                "kernel_audit": {"summary": "Image 39.10 MiB · 14 .ko · LTO=thin"},
+                "build_stats": {"summary": "7m 05s · ccache 75.0% hit"},
+                "zip_name": "Bouquet.zip",
+                "zip_size_bytes": 30 * 1024 * 1024,
+                "zip_sha256": "2" * 64,
+            }
+            (art / "pzqqt" / "pzqqt-manifest.json").write_text(json.dumps(pzqqt_manifest), encoding="utf-8")
+
+            out = tmp / "notes.md"
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--artifacts-dir", str(art), "--output", str(out)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            md = out.read_text(encoding="utf-8")
+            self.assertIn("Extra Kconfig (`bbr`, 5/5 kept)", md)
+            self.assertIn("Patches (`common/001-tweak.patch`)", md)
+            self.assertIn("Image 38.00 MiB · LTO=thin · TCP=bbr", md)
+            self.assertIn("5m 12s · ccache 88.5% hit", md)
+            self.assertIn("`wireguard` (1/1 kept)", md)
+            self.assertIn("`bouquet/001-fix.patch`", md)
+            self.assertIn("Image 39.10 MiB · 14 .ko · LTO=thin", md)
+            self.assertIn("7m 05s · ccache 75.0% hit", md)
+
 
 if __name__ == "__main__":
     unittest.main()

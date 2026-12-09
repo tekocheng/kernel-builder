@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/check_upstream_updates.py."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_upstream_updates as cuu  # noqa: E402
+
+
+class CheckUpstreamUpdatesTests(unittest.TestCase):
+    def test_checks_aosp_github_and_kernel_org_toolchains(self) -> None:
+        toolchains = {
+            "android-r596125": {
+                "git": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",
+                "branch": "main-kernel",
+                "dir": "clang-r596125",
+            },
+            "android-r614150": {
+                "git": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",
+                "branch": "main-kernel",
+                "dir": "clang-r614150",
+            },
+            "llvm-23.1.7": {
+                "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-X64.tar.xz",
+            },
+            "llvm-slim-23.1.7": {
+                "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz",
+            },
+            "alchemist-llvm-23": {
+                "url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261105/Alchemist-LLVM-23-20261105.tar.xz",
+            },
+        }
+
+        def fake_getter(url: str, **_kwargs: object) -> str:
+            if "googlesource.com" in url:
+                return ")]}'\n" + json.dumps(
+                    {
+                        "entries": [
+                            {"name": "clang-r596125"},
+                            {"name": "clang-r614150"},
+                            {"name": "README.md"},
+                        ]
+                    }
+                )
+            if "llvm/llvm-project/releases/latest" in url:
+                return json.dumps({"tag_name": "llvmorg-23.1.8", "published_at": "2026-12-01T00:00:00Z"})
+            if "Alchemist-LLVM/releases/latest" in url:
+                return json.dumps({"tag_name": "lto-20261105", "published_at": "2026-11-05T00:00:00Z"})
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        rows = {r["key"]: r for r in cuu.check_toolchains(toolchains, getter=fake_getter)}
+        self.assertTrue(rows["android-r596125"]["has_update"])
+        self.assertEqual(rows["android-r596125"]["latest"], "clang-r614150")
+        self.assertFalse(rows["android-r614150"]["has_update"])
+        self.assertTrue(rows["llvm-23.1.7"]["has_update"])
+        self.assertEqual(rows["llvm-23.1.7"]["latest"], "llvmorg-23.1.8")
+        self.assertTrue(rows["llvm-slim-23.1.7"]["has_update"])
+        self.assertEqual(rows["llvm-slim-23.1.7"]["latest"], "llvm-23.1.8")
+        self.assertFalse(rows["alchemist-llvm-23"]["has_update"])
+
+    def test_checks_sources_pzqqt_and_renders_markdown_and_telegram(self) -> None:
+        sources = {
+            "aospa-shadedark": {
+                "display": "AOSPA",
+                "manifest_repo": "aospa-shadedark/kernel_manifest",
+                "manifest_ref": "calcite-xiaomi-sm8450",
+            },
+            "custom": {"display": "Custom"},
+            "lineage": {
+                "display": "LineageOS",
+                "repo": "LineageOS/android_kernel_xiaomi_sm8450",
+                "ref": "lineage-24.0",
+            },
+        }
+
+        def fake_getter(url: str, **_kwargs: object) -> str:
+            if "releases/latest" in url:
+                return json.dumps({"tag_name": "v2026.12.08", "published_at": "2026-12-08T10:00:00Z"})
+            if "commits/" in url:
+                return json.dumps(
+                    {
+                        "sha": "abcdef1234567890",
+                        "commit": {
+                            "committer": {"date": "2026-12-08T08:00:00Z"},
+                            "message": "marble: update defconfig\n\nbody",
+                        },
+                    }
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        src_rows = cuu.check_sources(sources, getter=fake_getter)
+        self.assertEqual([r["key"] for r in src_rows], ["aospa-shadedark", "lineage"])
+        self.assertEqual(src_rows[0]["sha"], "abcdef123456")
+        self.assertEqual(src_rows[0]["subject"], "marble: update defconfig")
+
+        pzqqt_info = cuu.check_pzqqt(getter=fake_getter)
+        self.assertEqual(pzqqt_info["latest_release"]["tag"], "v2026.12.08")
+        self.assertEqual(len(pzqqt_info["branches"]), 2)
+
+        tc_rows = [{"key": "llvm-23.1.7", "current": "llvmorg-23.1.7", "latest": "llvmorg-23.1.8", "has_update": True, "error": ""}]
+        md = cuu.render_markdown_summary(tc_rows, src_rows, pzqqt_info)
+        self.assertIn("Upstream Toolchain & Source Monitor", md)
+        self.assertIn("⬆️ Update available", md)
+        self.assertIn("v2026.12.08", md)
+
+        tg = cuu.render_telegram_message(tc_rows, pzqqt_info, run_url="https://example.invalid/run/1")
+        self.assertIn("llvm-23.1.7: llvmorg-23.1.7 -> llvmorg-23.1.8", tg)
+        self.assertIn("Latest Melt release: v2026.12.08", tg)
+        self.assertIn("https://example.invalid/run/1", tg)
+
+    def test_handles_network_errors_gracefully_per_row(self) -> None:
+        def failing_getter(_url: str, **_kwargs: object) -> str:
+            raise RuntimeError("API rate limit")
+
+        rows = cuu.check_toolchains(
+            {"llvm-23.1.7": {"url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/a.tar.xz"}},
+            getter=failing_getter,
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertIn("API rate limit", rows[0]["error"])
+        self.assertFalse(rows[0]["has_update"])
+
+
+if __name__ == "__main__":
+    unittest.main()

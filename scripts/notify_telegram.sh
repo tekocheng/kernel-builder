@@ -59,6 +59,10 @@ text="${icon} ${word}: ${DEVICE:-?} / ${SOURCE:-?} / ${MANAGER:-?}"
 # A successful build needs no run link; a failed or cancelled one keeps it for the logs.
 if [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
   [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
+  if [[ "${JOB_STATUS:-unknown}" != "cancelled" && -s "${release}/build-error-summary.txt" ]]; then
+    err_excerpt="$(head -n 5 "${release}/build-error-summary.txt" 2>/dev/null | cut -c1-140 || true)"
+    [[ -n "${err_excerpt}" ]] && text+=$'\n'"Error:"$'\n'"${err_excerpt}"
+  fi
 fi
 
 # On success, add the app download page of each selected manager.
@@ -146,7 +150,43 @@ PY
   fi
   extra_kconfig_line="$(printf '%s' "${EXTRA_KCONFIG:-}" | tr '\r\n' '  ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
   if [[ -n "${extra_kconfig_line}" ]]; then
-    text+=$'\n'"Extra Kconfig: ${extra_kconfig_line}"
+    extra_kconfig_status="$(head -n1 "${release}/extra-kconfig-status.txt" 2>/dev/null | tr -d '\r' || true)"
+    if [[ -n "${extra_kconfig_status}" ]]; then
+      text+=$'\n'"Extra Kconfig: ${extra_kconfig_line} (${extra_kconfig_status})"
+    else
+      text+=$'\n'"Extra Kconfig: ${extra_kconfig_line}"
+    fi
+  fi
+  if [[ -s "${release}/custom-patches.txt" ]]; then
+    patches_summary="$(python3 - "${release}/custom-patches.txt" 2>/dev/null <<'PY' || true
+import sys
+from pathlib import Path
+
+items = [Path(line.strip()).name for line in Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+if items:
+    shown = ", ".join(items[:3])
+    if len(items) > 3:
+        shown += f" (+{len(items) - 3} more)"
+    print(shown)
+PY
+)"
+    [[ -n "${patches_summary}" ]] && text+=$'\n'"Patches: ${patches_summary}"
+  fi
+  if [[ -s "${release}/build-stats.json" ]]; then
+    build_stats_summary="$(python3 - "${release}/build-stats.json" 2>/dev/null <<'PY' || true
+import json
+import sys
+
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+summary = str(data.get("summary") or "").strip()
+if summary:
+    print(summary)
+PY
+)"
+    [[ -n "${build_stats_summary}" ]] && text+=$'\n'"Build: ${build_stats_summary}"
   fi
 
   # An image-menu ZIP asks for the manager when it is flashed, so say how it works.

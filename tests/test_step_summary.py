@@ -169,6 +169,10 @@ class StepSummaryTests(unittest.TestCase):
             (release / zip_name).write_bytes(b"PK\x05\x06" + b"\x00" * 2048)
             (release / "kernel-release.txt").write_text("5.10.240-Melt\n", encoding="utf-8")
             (release / "manager-commit.txt").write_text("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n", encoding="utf-8")
+            (release / "kernel-audit.json").write_text(
+                json.dumps({"summary": "Image 37.50 MiB · 12 .ko · LTO=thin · KSU=y"}) + "\n",
+                encoding="utf-8",
+            )
             summary = Path(tmp) / "summary.md"
 
             env = os.environ.copy()
@@ -208,6 +212,8 @@ class StepSummaryTests(unittest.TestCase):
             md = summary.read_text(encoding="utf-8")
             self.assertIn("`Melt` (HyperOS)", md)
             self.assertIn("`Pzqqt/AnyKernel3@Marble-Melt` (full modules + DTB)", md)
+            self.assertIn("Kernel Audit", md)
+            self.assertIn("Image 37.50 MiB · 12 .ko · LTO=thin · KSU=y", md)
 
 
 if __name__ == "__main__":

@@ -119,7 +119,14 @@ def _render_standard_section(manifest: dict, managers_cfg: dict) -> list[str]:
     if features.get("droidspaces"):
         extras.append(f"Droidspaces (`{features.get('droidspaces_version') or 'enabled'}`)")
     if build.get("extra_kconfig"):
-        extras.append(f"Extra Kconfig (`{build['extra_kconfig']}`)")
+        ek_text = f"Extra Kconfig (`{build['extra_kconfig']}`"
+        if build.get("extra_kconfig_status"):
+            ek_text += f", {build['extra_kconfig_status']}"
+        ek_text += ")"
+        extras.append(ek_text)
+    if build.get("custom_patches"):
+        patches_str = ", ".join(f"`{p}`" for p in build["custom_patches"])
+        extras.append(f"Patches ({patches_str})")
     extras_cell = " · ".join(extras) if extras else "none"
 
     menu_variants = str(build.get("menu_variants", "")).strip()
@@ -135,6 +142,12 @@ def _render_standard_section(manifest: dict, managers_cfg: dict) -> list[str]:
         ("Extra Patches", extras_cell),
         ("ZIP & SHA-256", f"`{zip_size}` · `{zip_sha}`"),
     ]
+    audit = build.get("audit") if isinstance(build.get("audit"), dict) else {}
+    if audit.get("summary"):
+        rows.insert(-1, ("Kernel Audit", str(audit["summary"])))
+    stats = build.get("stats") if isinstance(build.get("stats"), dict) else {}
+    if stats.get("summary"):
+        rows.insert(-1, ("Build Stats", str(stats["summary"])))
 
     lines = [f"### `{zip_name}`", ""]
     if menu_variants:
@@ -197,7 +210,18 @@ def _render_pzqqt_section(manifest: dict, managers_cfg: dict) -> list[str]:
         ("AnyKernel3", ak3_cell),
     ]
     if manifest.get("extra_kconfig"):
-        rows.append(("Extra Kconfig", f"`{manifest['extra_kconfig']}`"))
+        ek_val = f"`{manifest['extra_kconfig']}`"
+        if manifest.get("extra_kconfig_status"):
+            ek_val += f" ({manifest['extra_kconfig_status']})"
+        rows.append(("Extra Kconfig", ek_val))
+    if manifest.get("custom_patches"):
+        rows.append(("Custom Patches", ", ".join(f"`{p}`" for p in manifest["custom_patches"])))
+    k_audit = manifest.get("kernel_audit") if isinstance(manifest.get("kernel_audit"), dict) else {}
+    if k_audit.get("summary"):
+        rows.append(("Kernel Audit", str(k_audit["summary"])))
+    b_stats = manifest.get("build_stats") if isinstance(manifest.get("build_stats"), dict) else {}
+    if b_stats.get("summary"):
+        rows.append(("Build Stats", str(b_stats["summary"])))
     rows.append(("ZIP & SHA-256", f"`{zip_size}` · `{zip_sha}`"))
 
     lines = [f"### `{zip_name}`", "", "| Field | Value |", "| --- | --- |"]

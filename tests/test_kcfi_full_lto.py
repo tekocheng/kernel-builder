@@ -49,6 +49,7 @@ def run_fixup(kernel_dir: Path, out_dir: Path, lto: str) -> subprocess.Completed
     script = f"""
 set -euo pipefail
 log() {{ echo "$*"; }}
+ROOT="{ROOT}"
 LTO="{lto}"
 KERNEL_DIR="{kernel_dir}"
 eval "$(awk '/^apply_kcfi_full_lto_fixup\\(\\)/,/^\\}}/' "{BUILD_SH}")"
@@ -131,6 +132,31 @@ class KcfiFullLtoFixupTests(unittest.TestCase):
                     (kdir / "arch" / "arm64" / "mm" / "mmu.c").read_text(encoding="utf-8"),
                     SAMPLE_MMU_C,
                 )
+
+    def test_standalone_python_cli_applies_fixup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            kdir, out = self._make_tree(Path(tmp))
+            proc = subprocess.run(
+                [
+                    "python3",
+                    str(ROOT / "scripts" / "apply_kcfi_full_lto.py"),
+                    "--kernel-dir",
+                    str(kdir),
+                    "--config-file",
+                    str(out / ".config"),
+                    "--lto",
+                    "full",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("moved cpu_replace_ttbr1() out-of-line", proc.stdout)
+            self.assertIn(
+                "void cpu_replace_ttbr1(pgd_t *pgdp, pgd_t *idmap);",
+                (kdir / "arch" / "arm64" / "include" / "asm" / "mmu_context.h").read_text(encoding="utf-8"),
+            )
 
 
 if __name__ == "__main__":

@@ -392,6 +392,17 @@ jobs:
           BUILD_STAGE: build-kernel
         run: bash scripts/build.sh
 
+      - name: Extract failure diagnostics
+        if: failure()
+        continue-on-error: true
+        run: |
+          mkdir -p release
+          python3 scripts/extract_build_error.py \
+            --search-dir . \
+            --telegram-out release/build-error-summary.txt \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --title "Failure diagnostics (${{ matrix.source }} / ${{ matrix.manager }})"
+
       - name: Upload build outputs
         if: always()
         uses: actions/upload-artifact@v7
@@ -575,6 +586,17 @@ jobs:
           SKIP_APT: "1"
           BUILD_STAGE: menu-package
         run: bash scripts/build.sh
+
+      - name: Extract failure diagnostics
+        if: failure()
+        continue-on-error: true
+        run: |
+          mkdir -p release
+          python3 scripts/extract_build_error.py \
+            --search-dir . \
+            --telegram-out release/build-error-summary.txt \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --title "Failure diagnostics (${{ matrix.source }} / ${{ matrix.manager }} menu)"
 
       - name: Upload build outputs
         if: always()

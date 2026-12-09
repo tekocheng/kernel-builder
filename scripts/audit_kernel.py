@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Audit built kernel Image, modules/DTBs, and final .config highlights into JSON."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import tarfile
+from pathlib import Path
+from typing import Any
+
+CONFIG_SET_RE = re.compile(r"^CONFIG_([A-Z][A-Z0-9_]*)=(.*)$")
+CONFIG_UNSET_RE = re.compile(r"^#\s+CONFIG_([A-Z][A-Z0-9_]*)\s+is not set\s*$")
+
+
+def parse_config(config_file: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not config_file.is_file():
+        return values
+    for raw in config_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        m_set = CONFIG_SET_RE.match(line)
+        if m_set:
+            values[m_set.group(1)] = m_set.group(2)
+            continue
+        m_unset = CONFIG_UNSET_RE.match(line)
+        if m_unset:
+            values[m_unset.group(1)] = "n"
+    return values
+
+
+def _count_tar_suffix(tar_path: Path, suffix: str) -> int:
+    if not tar_path.is_file():
+        return 0
+    try:
+        with tarfile.open(tar_path, "r:*") as archive:
+            return sum(1 for member in archive.getmembers() if member.isfile() and member.name.endswith(suffix))
+    except (OSError, tarfile.TarError):
+        return 0
+
+
+def _count_dir_suffix(directory: Path, suffixes: tuple[str, ...]) -> int:
+    if not directory.is_dir():
+        return 0
+    return sum(1 for path in directory.rglob("*") if path.is_file() and path.name.endswith(suffixes))
+
+
+def _unquote(val: str) -> str:
+    val = val.strip()
+    if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+        return val[1:-1]
+    return val
+
+
+def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
+    if not cfg:
+        return {}
+
+    if cfg.get("LTO_CLANG_FULL") == "y":
+        lto = "full"
+    elif cfg.get("LTO_CLANG_THIN") == "y":
+        lto = "thin"
+    elif cfg.get("LTO_NONE") == "y":
+        lto = "none"
+    else:
+        lto = "unknown"
+
+    cfi = "y" if (cfg.get("CFI_CLANG") == "y" or cfg.get("CFI") == "y") else "n"
+    scs = "y" if cfg.get("SHADOW_CALL_STACK") == "y" else "n"
+    ksu = cfg.get("KSU", "n")
+    susfs = cfg.get("KSU_SUSFS", "n")
+    nomount = cfg.get("NOMOUNT", "n")
+    tcp_cong = _unquote(cfg.get("DEFAULT_TCP_CONG", ""))
+
+    feature_checks = (
+        ("bbr", cfg.get("TCP_CONG_BBR") == "y"),
+        ("wireguard", cfg.get("WIREGUARD") in {"y", "m"}),
+        ("ntfs3", cfg.get("NTFS3_FS") in {"y", "m"}),
+        ("exfat", cfg.get("EXFAT_FS") in {"y", "m"}),
+        ("erofs", cfg.get("EROFS_FS") in {"y", "m"}),
+        ("bpf_jit", cfg.get("BPF_JIT_ALWAYS_ON") == "y"),
+        ("zram", cfg.get("ZRAM") in {"y", "m"}),
+        ("overlayfs", cfg.get("OVERLAY_FS") in {"y", "m"}),
+    )
+    enabled_features = [name for name, active in feature_checks if active]
+
+    return {
+        "lto": lto,
+        "cfi": cfi,
+        "scs": scs,
+        "ksu": ksu,
+        "susfs": susfs,
+        "nomount": nomount,
+        "tcp_cong": tcp_cong,
+        "features": enabled_features,
+    }
+
+
+def build_kernel_audit(
+    *,
+    config_file: Path | None = None,
+    image_path: Path | None = None,
+    modules_tar: Path | None = None,
+    modules_dirs: list[Path] | None = None,
+    dtbs_tar: Path | None = None,
+    dtbs_dirs: list[Path] | None = None,
+) -> dict[str, Any]:
+    image_name = ""
+    image_size_bytes = 0
+    if image_path is not None and image_path.is_file():
+        image_name = image_path.name
+        image_size_bytes = image_path.stat().st_size
+
+    modules_count = 0
+    if modules_tar is not None:
+        modules_count += _count_tar_suffix(modules_tar, ".ko")
+    for mdir in modules_dirs or []:
+        modules_count += _count_dir_suffix(mdir, (".ko",))
+
+    dtbs_count = 0
+    if dtbs_tar is not None:
+        dtbs_count += _count_tar_suffix(dtbs_tar, ".dtb")
+    for ddir in dtbs_dirs or []:
+        dtbs_count += _count_dir_suffix(ddir, (".dtb", ".dtbo"))
+
+    cfg = parse_config(config_file) if config_file is not None else {}
+    highlights = summarize_config_highlights(cfg)
+
+    parts: list[str] = []
+    if image_size_bytes > 0:
+        parts.append(f"{image_name or 'Image'} {image_size_bytes / (1024 * 1024):.2f} MiB")
+    if modules_count > 0:
+        parts.append(f"{modules_count} .ko")
+    if dtbs_count > 0:
+        parts.append(f"{dtbs_count} dtb")
+    if highlights:
+        if highlights.get("lto") and highlights["lto"] != "unknown":
+            parts.append(f"LTO={highlights['lto']}")
+        if highlights.get("cfi") == "y":
+            parts.append("CFI=y")
+        if highlights.get("ksu") in {"y", "m"}:
+            parts.append(f"KSU={highlights['ksu']}")
+        if highlights.get("susfs") == "y":
+            parts.append("SUSFS=y")
+        if highlights.get("nomount") == "y":
+            parts.append("NoMount=y")
+        if highlights.get("tcp_cong"):
+            parts.append(f"TCP={highlights['tcp_cong']}")
+
+    return {
+        "schema_version": 1,
+        "image_name": image_name,
+        "image_size_bytes": image_size_bytes,
+        "modules_count": modules_count,
+        "dtbs_count": dtbs_count,
+        "config": highlights,
+        "summary": " · ".join(parts),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config-file", type=Path, default=None, help="Path to final kernel .config")
+    parser.add_argument("--image", type=Path, default=None, help="Path to built kernel Image")
+    parser.add_argument("--modules-tar", type=Path, default=None, help="Optional modules.tar.gz path")
+    parser.add_argument("--modules-dir", type=Path, action="append", default=[], help="Optional directory containing .ko files")
+    parser.add_argument("--dtbs-tar", type=Path, default=None, help="Optional dtbs.tar.gz path")
+    parser.add_argument("--dtbs-dir", type=Path, action="append", default=[], help="Optional directory containing .dtb/.dtbo files")
+    parser.add_argument("--output", required=True, type=Path, help="Output JSON file path")
+    args = parser.parse_args(argv)
+
+    audit = build_kernel_audit(
+        config_file=args.config_file,
+        image_path=args.image,
+        modules_tar=args.modules_tar,
+        modules_dirs=args.modules_dir,
+        dtbs_tar=args.dtbs_tar,
+        dtbs_dirs=args.dtbs_dir,
+    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if audit["summary"]:
+        print(f"Kernel audit: {audit['summary']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

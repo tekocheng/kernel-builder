@@ -1,0 +1,106 @@
+{
+  "bbr": {
+    "description": "TCP BBR congestion control with FQ packet scheduler",
+    "options": {
+      "TCP_CONG_ADVANCED": "y",
+      "TCP_CONG_BBR": "y",
+      "DEFAULT_BBR": "y",
+      "DEFAULT_TCP_CONG": "\"bbr\"",
+      "NET_SCH_FQ": "y"
+    }
+  },
+  "westwood": {
+    "description": "TCP Westwood+ congestion control",
+    "options": {
+      "TCP_CONG_ADVANCED": "y",
+      "TCP_CONG_WESTWOOD": "y",
+      "DEFAULT_WESTWOOD": "y",
+      "DEFAULT_TCP_CONG": "\"westwood\""
+    }
+  },
+  "ntfs3": {
+    "description": "In-kernel NTFS3 read/write filesystem with LZX/XPRESS and POSIX ACL",
+    "options": {
+      "NTFS3_FS": "y",
+      "NTFS3_LZX_XPRESS": "y",
+      "NTFS3_FS_POSIX_ACL": "y"
+    }
+  },
+  "exfat": {
+    "description": "In-kernel exFAT filesystem support",
+    "options": {
+      "EXFAT_FS": "y"
+    }
+  },
+  "erofs": {
+    "description": "EROFS compressed read-only filesystem",
+    "options": {
+      "EROFS_FS": "y",
+      "EROFS_FS_ZIP": "y"
+    }
+  },
+  "lz4": {
+    "description": "LZ4 crypto and ZRAM default compressor",
+    "options": {
+      "CRYPTO_LZ4": "y",
+      "ZRAM_DEF_COMP_LZ4": "y"
+    }
+  },
+  "zstd": {
+    "description": "ZSTD crypto and ZRAM default compressor",
+    "options": {
+      "CRYPTO_ZSTD": "y",
+      "ZRAM_DEF_COMP_ZSTD": "y"
+    }
+  },
+  "wireguard": {
+    "description": "In-kernel WireGuard VPN",
+    "options": {
+      "WIREGUARD": "y"
+    }
+  },
+  "bpf_jit": {
+    "description": "Always-on eBPF JIT compiler",
+    "options": {
+      "BPF_JIT": "y",
+      "BPF_JIT_ALWAYS_ON": "y"
+    }
+  },
+  "f2fs_compress": {
+    "description": "F2FS filesystem compression with LZ4 and ZSTD",
+    "options": {
+      "F2FS_FS_COMPRESSION": "y",
+      "F2FS_FS_LZ4": "y",
+      "F2FS_FS_ZSTD": "y"
+    }
+  },
+  "ttl_hl": {
+    "description": "Netfilter IPv4 TTL and IPv6 Hop Limit target support",
+    "options": {
+      "NETFILTER_XT_TARGET_HL": "y",
+      "IP_NF_TARGET_TTL": "y",
+      "IP6_NF_TARGET_HL": "y"
+    }
+  },
+  "zram_writeback": {
+    "description": "ZRAM writeback and memory tracking",
+    "options": {
+      "ZRAM_WRITEBACK": "y",
+      "ZRAM_MEMORY_TRACKING": "y"
+    }
+  },
+  "tmpfs_xattr": {
+    "description": "tmpfs extended attributes and POSIX ACL",
+    "options": {
+      "TMPFS_XATTR": "y",
+      "TMPFS_POSIX_ACL": "y"
+    }
+  },
+  "overlayfs": {
+    "description": "OverlayFS with redirect_dir support",
+    "options": {
+      "OVERLAY_FS": "y",
+      "OVERLAY_FS_REDIRECT_DIR": "y"
+    }
+  }
+}

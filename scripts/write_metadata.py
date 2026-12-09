@@ -180,6 +180,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
     extra_kconfig_status = read_text(release, "extra-kconfig-status.txt", "")
     custom_patches = [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line]
     build_stats = read_json_file(release, "build-stats.json")
+    kernel_audit = read_json_file(release, "kernel-audit.json")
 
     if env.get("EXTRA_KCONFIG"):
         ek_val = f"`{env['EXTRA_KCONFIG']}`"
@@ -188,6 +189,8 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         rows.insert(-1, ("Extra Kconfig", ek_val))
     if custom_patches:
         rows.insert(-1, ("Custom Patches", ", ".join(f"`{p}`" for p in custom_patches)))
+    if kernel_audit.get("summary"):
+        rows.insert(-1, ("Kernel Audit", str(kernel_audit["summary"])))
     if build_stats.get("summary"):
         rows.insert(-1, ("Build Stats", str(build_stats["summary"])))
     pzqqt_manifest = {
@@ -215,6 +218,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
         "extra_kconfig_status": extra_kconfig_status,
         "custom_patches": custom_patches,
+        "kernel_audit": kernel_audit,
         "build_stats": build_stats,
         "zip_name": zip_name,
         "zip_size_bytes": zip_path.stat().st_size,
@@ -319,6 +323,7 @@ def main() -> None:
     extra_kconfig_status = read_text(release, "extra-kconfig-status.txt", "")
     custom_patches = [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line]
     build_stats = read_json_file(release, "build-stats.json")
+    kernel_audit = read_json_file(release, "kernel-audit.json")
     build = {
         "lto": env.get("LTO", ""),
         "scope": env.get("BUILD_SCOPE", ""),
@@ -333,6 +338,7 @@ def main() -> None:
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
         "extra_kconfig_status": extra_kconfig_status,
         "custom_patches": custom_patches,
+        "audit": kernel_audit,
         "stats": build_stats,
         "anykernel_commit": read_text(release, "anykernel-commit.txt", ""),
         "skipped_techpack": [line for line in read_text(release, "skipped-techpack.txt", "").splitlines() if line],
@@ -466,6 +472,8 @@ def main() -> None:
             ("Toolchain", tc_cell),
             ("Output ZIP", f"`{zip_size}` · SHA-256 `{zip_sum}`"),
         ]
+        if build["audit"].get("summary"):
+            rows.insert(-1, ("Kernel Audit", str(build["audit"]["summary"])))
         if build["stats"].get("summary"):
             rows.insert(-1, ("Build Stats", str(build["stats"]["summary"])))
         markdown = render_table_summary(

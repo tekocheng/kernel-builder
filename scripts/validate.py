@@ -90,6 +90,28 @@ def validate() -> list[str]:
     toolchains = read_json(ROOT / "config" / "toolchains.json")
     patch = read_json(ROOT / "config" / "patch.json")
     runner = read_json(ROOT / "config" / "runner.json")
+    kconfig_presets = read_json(ROOT / "config" / "kconfig-presets.json")
+
+    require(bool(kconfig_presets), "config/kconfig-presets.json must define at least one preset")
+    kconfig_directive_re = re.compile(
+        r'^CONFIG_([A-Z][A-Z0-9_]{0,127})=(y|n|m|[0-9]+|0x[0-9a-fA-F]+|"[^"\\$`\r\n]*")$'
+    )
+    for preset_name, preset_entry in kconfig_presets.items():
+        require(
+            bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", preset_name)),
+            f"config/kconfig-presets.json has invalid preset name '{preset_name}'",
+        )
+        require(
+            isinstance(preset_entry, dict) and isinstance(preset_entry.get("options"), dict) and bool(preset_entry["options"]),
+            f"config/kconfig-presets.json preset '{preset_name}' needs a non-empty 'options' object",
+        )
+        for sym, val in preset_entry["options"].items():
+            require(isinstance(sym, str) and isinstance(val, str), f"config/kconfig-presets.json preset '{preset_name}' option must map string to string")
+            clean_sym = sym[7:] if sym.startswith("CONFIG_") else sym
+            require(
+                bool(kconfig_directive_re.fullmatch(f"CONFIG_{clean_sym}={val}")),
+                f"config/kconfig-presets.json preset '{preset_name}' has invalid directive CONFIG_{clean_sym}={val}",
+            )
 
     disk_gib = runner.get("disk_threshold_gib")
     require(isinstance(disk_gib, int) and not isinstance(disk_gib, bool) and disk_gib > 0, "config/runner.json disk_threshold_gib must be a positive integer")
@@ -293,6 +315,12 @@ def validate() -> list[str]:
             f"build-pzqqt.yml choice 'susfs' mismatch. Expected {expected_choices['susfs']}, found {pzqqt_susfs}",
         )
         require("llvm-slim-23.1.7" in toolchains, "config/toolchains.json must define llvm-slim-23.1.7 for build-pzqqt.yml")
+
+    for aux_wf_name in ("check-updates.yml", "cleanup.yml"):
+        aux_wf_path = ROOT / ".github" / "workflows" / aux_wf_name
+        if aux_wf_path.is_file():
+            aux_inputs = section_inputs(aux_wf_path.read_text(encoding="utf-8"), "workflow_dispatch", aux_wf_name)
+            require(len(aux_inputs) <= 25, f"{aux_wf_name} declares {len(aux_inputs)} workflow_dispatch inputs; GitHub allows at most 25")
     custom_forward = re.search(r"(?ms)^    with:\n(.*?)(?=^ {0,4}\S|\Z)", custom_workflow)
     require(custom_forward is not None, "build-custom.yml must pass its inputs to build-advanced.yml with a 'with:' block")
     require(re.search(r"(?m)^    secrets: inherit\s*$", custom_workflow) is not None, "build-custom.yml must pass secrets to build-advanced.yml with 'secrets: inherit'")
@@ -351,7 +379,28 @@ def validate() -> list[str]:
     for tool in ("hpatchz", "keycheck"):
         require((ROOT / "ak3" / "tools-extra" / tool).is_file(), f"Missing ak3/tools-extra/{tool}")
 
-    for script in ("scripts/plan.py", "scripts/build.sh", "scripts/build_melt.sh", "scripts/prepare_marble_melt.py", "scripts/check_susfs_updates.py", "scripts/apply_susfs_compat.py", "scripts/apply_droidspaces.py", "scripts/apply_extra_kconfig.py", "scripts/apply_custom_patches.py", "scripts/record_build_stats.py", "scripts/validate.py", "scripts/safe_extract.py", "scripts/write_metadata.py", "scripts/generate_release_notes.py", "scripts/redact_plan.py", "scripts/render_ak3.py"):
+    for script in (
+        "scripts/plan.py",
+        "scripts/build.sh",
+        "scripts/build_melt.sh",
+        "scripts/prepare_marble_melt.py",
+        "scripts/check_susfs_updates.py",
+        "scripts/check_upstream_updates.py",
+        "scripts/apply_susfs_compat.py",
+        "scripts/apply_droidspaces.py",
+        "scripts/apply_extra_kconfig.py",
+        "scripts/apply_custom_patches.py",
+        "scripts/apply_kcfi_full_lto.py",
+        "scripts/audit_kernel.py",
+        "scripts/extract_build_error.py",
+        "scripts/record_build_stats.py",
+        "scripts/validate.py",
+        "scripts/safe_extract.py",
+        "scripts/write_metadata.py",
+        "scripts/generate_release_notes.py",
+        "scripts/redact_plan.py",
+        "scripts/render_ak3.py",
+    ):
         require((ROOT / script).is_file(), f"Missing required script: {script}")
     build_script = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
     require("trap redact_plan_artifact EXIT" in build_script, "build.sh must redact plan.env on every exit")

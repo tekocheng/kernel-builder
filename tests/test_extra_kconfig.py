@@ -176,6 +176,34 @@ class ExtraKconfigTests(unittest.TestCase):
             self.assertIn("::warning::extra_kconfig override CONFIG_NTFS3_FS=y", proc.stderr)
             self.assertIn("1/4 kept", rec.read_text(encoding="utf-8"))
 
+    def test_config_driven_presets_and_new_curated_presets(self) -> None:
+        parsed = dict(ek.parse_extra_kconfig("bpf_jit, f2fs_compress, ttl_hl, zram_writeback, tmpfs_xattr, overlayfs"))
+        self.assertEqual(parsed["BPF_JIT_ALWAYS_ON"], "y")
+        self.assertEqual(parsed["F2FS_FS_ZSTD"], "y")
+        self.assertEqual(parsed["IP_NF_TARGET_TTL"], "y")
+        self.assertEqual(parsed["ZRAM_WRITEBACK"], "y")
+        self.assertEqual(parsed["TMPFS_XATTR"], "y")
+        self.assertEqual(parsed["OVERLAY_FS_REDIRECT_DIR"], "y")
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            custom_presets = Path(tmp_str) / "custom-presets.json"
+            custom_presets.write_text(
+                '{"my_preset": {"description": "test", "options": {"FOO_BAR": "y"}}}\n',
+                encoding="utf-8",
+            )
+            custom_parsed = dict(ek.parse_extra_kconfig("my_preset", presets_file=custom_presets))
+            self.assertEqual(custom_parsed["FOO_BAR"], "y")
+
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "apply_extra_kconfig.py"), "--list-presets"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            listed = set(proc.stdout.splitlines())
+            self.assertTrue({"bbr", "wireguard", "bpf_jit", "ttl_hl", "f2fs_compress"}.issubset(listed))
+
 
 if __name__ == "__main__":
     unittest.main()
