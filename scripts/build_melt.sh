@@ -10,6 +10,7 @@ CLANG_PATH="${CLANG_PATH:-$HOME/build_toolchain/llvm-23.1.7-x86_64/bin}"
 KERNELSU_REPO="${KERNELSU_REPO:-$HOME/KernelSU}"
 SUSFS_REPO="${SUSFS_REPO:-$HOME/susfs4ksu}"
 USE_CCACHE="${USE_CCACHE:-true}"
+USE_UNAME_HASH="${USE_UNAME_HASH:-true}"
 CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION:-}"
 EXTRA_KCONFIG="${EXTRA_KCONFIG:-}"
 EXTRA_KCONFIG_RECORD="${EXTRA_KCONFIG_RECORD:-}"
@@ -60,20 +61,25 @@ clang_real="$(realpath "$CLANG_PATH")"
 export PATH="${clang_real}:${PATH}"
 export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-ubuntu}"
 export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-github}"
-short_sha="$(git rev-parse --short HEAD)"
-export LOCALVERSION="-${short_sha}"
+if [ "${USE_UNAME_HASH}" = "true" ]; then
+  short_sha="$(git rev-parse --short HEAD)"
+  export LOCALVERSION="-${short_sha}"
 
-if $with_ksu; then
-  while true; do
-    suffix="$(tr -dc 'a-zA-Z' < /dev/urandom | head -c 3 || true)"
-    if [ "${#suffix}" -eq 3 ] && ! echo "$suffix" | grep -qi 'ksu'; then
-      export LOCALVERSION="${LOCALVERSION}-${suffix}"
-      break
-    fi
-  done
+  if $with_ksu; then
+    while true; do
+      suffix="$(tr -dc 'a-zA-Z' < /dev/urandom | head -c 3 || true)"
+      if [ "${#suffix}" -eq 3 ] && ! echo "$suffix" | grep -qi 'ksu'; then
+        export LOCALVERSION="${LOCALVERSION}-${suffix}"
+        break
+      fi
+    done
+  fi
+else
+  # Empty (still set) LOCALVERSION disables both -<short_sha>/KSU suffix and Kbuild's dirty '+'.
+  export LOCALVERSION=""
 fi
 
-make_flags=(ARCH=arm64 LLVM=1 LLVM_IAS=1 O=out)
+make_flags=(ARCH=arm64 LLVM=1 LLVM_IAS=1 O=out LOCALVERSION="${LOCALVERSION}")
 if ! $no_ccache && command -v ccache >/dev/null 2>&1; then
   export CCACHE_BASEDIR="${CCACHE_BASEDIR:-$KDIR}"
   export CCACHE_COMPILERCHECK="${CCACHE_COMPILERCHECK:-content}"

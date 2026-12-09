@@ -34,6 +34,10 @@ on:
         description: "Optional custom uname localversion (e.g. -MyKernel; leave blank for default -Bouquet or -Melt)"
         type: string
         default: ""
+      uname_hash:
+        description: "Append git short commit hash (and KSU suffix) to uname (uncheck for clean uname like 5.10.xxx-Melt)"
+        type: boolean
+        default: true
       extra_kconfig:
         description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntfs3, lz4, CONFIG_FOO=y)"
         type: string
@@ -113,6 +117,7 @@ jobs:
       DIST_DIR: /home/runner/dist
       KBUILD_BUILD_USER: ${{ vars.KBUILD_BUILD_USER || 'tekocheng' }}
       KBUILD_BUILD_HOST: ${{ vars.KBUILD_BUILD_HOST || 'build-host' }}
+      USE_UNAME_HASH: ${{ inputs.uname_hash }}
       BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
 
     steps:

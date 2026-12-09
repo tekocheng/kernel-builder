@@ -294,6 +294,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         "susfs": (susfs_channel or "latest") if susfs_included else "none",
         "susfs_ref": susfs_raw_commit if (susfs_included and re.fullmatch(r"[0-9a-fA-F]{12,40}", susfs_raw_commit)) else "",
         "kernel_name": env.get("CUSTOM_LOCALVERSION", "").lstrip("-"),
+        "uname_hash": "false" if env.get("USE_UNAME_HASH", "true").strip().lower() == "false" else "",
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
         "melt_release_zip_url": env.get("MELT_RELEASE_ZIP_URL", ""),
         "build_boot_img": "true" if boot_img_path is not None or env.get("BUILD_BOOT_IMG") == "true" else "",

@@ -180,6 +180,51 @@ class PzqqtWorkflowTests(unittest.TestCase):
             self.assertIn("custom_localversion=-MyMelt", out_text)
             self.assertIn("toolchain=llvm-slim-23.1.7", out_text)
 
+    def test_uname_hash_toggle_disables_trailing_hash_for_melt_and_bouquet(self) -> None:
+        wf_text = WORKFLOW.read_text(encoding="utf-8")
+        melt_text = MELT_SCRIPT.read_text(encoding="utf-8")
+        ci_text = PZQQT_CI.read_text(encoding="utf-8")
+        self.assertIn("      uname_hash:\n", wf_text)
+        self.assertIn("USE_UNAME_HASH: ${{ inputs.uname_hash }}", wf_text)
+        self.assertIn('USE_UNAME_HASH="${USE_UNAME_HASH:-true}"', melt_text)
+        self.assertIn('LOCALVERSION="${LOCALVERSION}"', melt_text)
+        self.assertIn('export LOCALVERSION=""', ci_text)
+
+        # Runtime check of build_melt.sh LOCALVERSION computation with USE_UNAME_HASH=false vs true
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            repo = tmp / "kernel"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            (repo / "README").write_text("x\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "README"], check=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
+                check=True,
+            )
+            short_sha = subprocess.run(
+                ["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            snippet = melt_text[melt_text.index('if [ "${USE_UNAME_HASH}" = "true" ]; then'):melt_text.index("make_flags=")]
+
+            def eval_localversion(use_hash: str, with_ksu: str) -> str:
+                script = (
+                    f'cd "{repo}"\n'
+                    f'USE_UNAME_HASH="{use_hash}"\n'
+                    f'with_ksu={with_ksu}\n'
+                    f"{snippet}\n"
+                    'printf "%s|%s\\n" "${LOCALVERSION+set}" "${LOCALVERSION}"\n'
+                )
+                return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout.strip()
+
+            self.assertEqual(eval_localversion("false", "false"), "set|")
+            self.assertEqual(eval_localversion("false", "true"), "set|")
+            self.assertEqual(eval_localversion("true", "false"), f"set|-{short_sha}")
+            self.assertRegex(eval_localversion("true", "true"), rf"^set\|-{re.escape(short_sha)}-[A-Za-z]{{3}}$")
+
 
 if __name__ == "__main__":
     unittest.main()

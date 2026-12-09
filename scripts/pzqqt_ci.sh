@@ -28,6 +28,9 @@ configure_bouquet_defconfig() {
       --config-file pzqqt-kernel/arch/arm64/configs/marble_defconfig \
       --spec "${EXTRA_KCONFIG}"
   fi
+  if [[ "${USE_UNAME_HASH:-true}" != "true" && -f pzqqt-kernel/build_bouquet.sh ]]; then
+    sed -i -E 's/export LOCALVERSION=.*/export LOCALVERSION=""/' pzqqt-kernel/build_bouquet.sh
+  fi
 }
 
 stage_resolve() {
@@ -298,6 +301,7 @@ stage_build_stock() {
     CLANG_PATH="${GITHUB_WORKSPACE}/toolchains/${TOOLCHAIN}/bin" \
     TOOLCHAIN_MAX_JOBS="${TOOLCHAIN_MAX_JOBS}" \
     USE_CCACHE="${INPUT_CCACHE}" \
+    USE_UNAME_HASH="${USE_UNAME_HASH:-true}" \
     CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
     EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
     EXTRA_KCONFIG_RECORD="${GITHUB_WORKSPACE}/release/extra-kconfig-status.txt" \
@@ -330,6 +334,7 @@ stage_build_ksu() {
     TOOLCHAIN_MAX_JOBS="${TOOLCHAIN_MAX_JOBS}" \
     KERNELSU_REPO="${HOME}/KernelSU" \
     USE_CCACHE="${INPUT_CCACHE}" \
+    USE_UNAME_HASH="${USE_UNAME_HASH:-true}" \
     CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
     EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
     bash scripts/build_melt.sh --noclean --ksu -- Image 2>&1 | tee -a "${build_log}"
@@ -384,6 +389,7 @@ stage_build_susfs() {
     KERNELSU_REPO="${HOME}/KernelSU" \
     SUSFS_REPO="${HOME}/susfs4ksu" \
     USE_CCACHE="${INPUT_CCACHE}" \
+    USE_UNAME_HASH="${USE_UNAME_HASH:-true}" \
     CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
     EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
     bash scripts/build_melt.sh --noclean --susfs -- Image 2>&1 | tee -a "${build_log}"
