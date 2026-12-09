@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -392,16 +393,45 @@ class TestTelegramTopicMapAndButtons(unittest.TestCase):
 
 class TestHubAndWorkflowWiring(unittest.TestCase):
     def test_web_kernel_hub_exists_and_is_xss_safe(self) -> None:
-        hub = ROOT / "docs" / "index.html"
-        self.assertTrue(hub.is_file())
-        self.assertTrue((ROOT / "docs" / ".nojekyll").is_file())
-        text = hub.read_text(encoding="utf-8")
-        self.assertNotIn("innerHTML", text)
-        self.assertIn("gh attestation verify", text)
-        self.assertIn("ota.json", text)
-        self.assertIn("latest-strip", text)
-        self.assertIn("tab-catalog", text)
-        self.assertIn("openQrModal", text)
+        docs_dir = ROOT / "docs"
+        hub = docs_dir / "index.html"
+        css = docs_dir / "style.css"
+        qr_js = docs_dir / "qr.js"
+        app_js = docs_dir / "app.js"
+        for path in (hub, css, qr_js, app_js, docs_dir / ".nojekyll"):
+            self.assertTrue(path.is_file(), str(path))
+
+        html_text = hub.read_text(encoding="utf-8")
+        qr_text = qr_js.read_text(encoding="utf-8")
+        app_text = app_js.read_text(encoding="utf-8")
+        for text in (html_text, qr_text, app_text):
+            self.assertNotIn("innerHTML", text)
+
+        self.assertIn('href="style.css"', html_text)
+        self.assertIn('src="qr.js"', html_text)
+        self.assertIn('src="app.js"', html_text)
+        self.assertIn("latest-strip", html_text)
+        self.assertIn("tab-catalog", html_text)
+        self.assertIn("gh attestation verify", app_text)
+        self.assertIn("ota.json", app_text)
+        self.assertIn("openQrModal", app_text)
+
+        node = shutil.which("node")
+        if node:
+            js_check = (
+                "const qr = require('./docs/qr.js');"
+                "const app = require('./docs/app.js');"
+                "const mat = qr.encode('https://github.com/tekocheng/kernel-builder/releases/download/v1/ota.json');"
+                "if (!mat || mat.length < 21 || mat.length !== mat[0].length) process.exit(2);"
+                "const sha = app.parseShaMap('### `k.zip`\\n`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`\\n`boot-k.img` `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`');"
+                "if (sha['k.zip'] !== 'a'.repeat(64) || sha['boot-k.img'] !== 'b'.repeat(64)) process.exit(3);"
+                "if (app.parseUname('| Kernel `uname` | `6.6.144-test` |') !== '6.6.144-test') process.exit(4);"
+                "if (!app.matchSource('marble-evolutionx-ksunext', 'Evolution X')) process.exit(5);"
+                "if (!app.matchManager('marble-evolutionx-kernelsu-next', 'KernelSU-Next')) process.exit(6);"
+                "if (app.matchManager('marble-evolutionx-kernelsu-next', 'KernelSU')) process.exit(7);"
+            )
+            proc = subprocess.run([node, "-e", js_check], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_all_release_workflows_wire_publish_release_slsa_and_diff(self) -> None:
         for name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
@@ -512,12 +542,12 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
         )
         self.assertIn("'extra_kconfig=bbr, ntfs3'", summary)
 
-        # 2. docs/index.html uses /HEAD/config, Escape closes QR modal, and boot.img SHA-256 is parsed
-        hub = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("/HEAD/config", hub)
-        self.assertNotIn("/main/config", hub)
-        self.assertIn('e.key === "Escape"', hub)
-        self.assertIn("bootRegex", hub)
+        # 2. docs/app.js uses /HEAD/config, Escape closes QR modal, and boot.img SHA-256 is parsed
+        app_js = (ROOT / "docs" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("/HEAD/config", app_js)
+        self.assertNotIn("/main/config", app_js)
+        self.assertIn('e.key === "Escape"', app_js)
+        self.assertIn("bootRegex", app_js)
 
         # 3. dry-run.yml wires extract_build_error.py on failure and release lookups use per_page=100
         dry = (ROOT / ".github" / "workflows" / "dry-run.yml").read_text(encoding="utf-8")
