@@ -82,6 +82,7 @@ if ! $no_ccache && command -v ccache >/dev/null 2>&1; then
   export CCACHE_COMPRESS="${CCACHE_COMPRESS:-true}"
   ccache -M "${CCACHE_MAXSIZE:-4G}" >/dev/null 2>&1 || true
   ccache -o compression=true >/dev/null 2>&1 || true
+  ccache -o compression_level=6 >/dev/null 2>&1 || true
   make_flags+=(CC="ccache clang")
 fi
 make_kcflags="-D__ANDROID_COMMON_KERNEL__ -O3"

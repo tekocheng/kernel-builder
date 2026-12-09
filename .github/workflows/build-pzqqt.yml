@@ -342,8 +342,6 @@ jobs:
           key: toolchain-v1-${{ runner.os }}-${{ steps.resolve.outputs.toolchain }}-${{ steps.resolve.outputs.toolchain_id }}
 
       - name: Prepare toolchain and HDiffPatch
-        env:
-          INPUT_CCACHE: ${{ inputs.ccache }}
         run: |
           set -euo pipefail
           mkdir -p "${HOME}/.local/bin" "${HOME}/build_toolchain" "${DIST_DIR}" release toolchains
@@ -387,11 +385,6 @@ jobs:
             --sha256 "${HDIFF_SHA256}"
           rm -f "${hdiff_zip}"
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
-          if [[ "${INPUT_CCACHE}" == "true" ]]; then
-            ccache --max-size=2G
-            ccache -o compression=true || true
-            ccache --zero-stats
-          fi
 
       - name: Checkout Pzqqt kernel source
         uses: actions/checkout@v7
@@ -437,6 +430,15 @@ jobs:
           key: ccache-v2-${{ runner.os }}-marble-${{ inputs.variant }}-${{ steps.resolve.outputs.toolchain }}-${{ github.run_id }}
           restore-keys: |
             ccache-v2-${{ runner.os }}-marble-${{ inputs.variant }}-${{ steps.resolve.outputs.toolchain }}-
+
+      - name: Configure ccache after restore
+        if: ${{ inputs.ccache }}
+        run: |
+          set -euo pipefail
+          ccache --max-size="${CCACHE_MAXSIZE:-4G}"
+          ccache -o compression=true || true
+          ccache -o compression_level=6 || true
+          ccache --zero-stats
 
       - name: Build stock Image and modules
         env:
@@ -489,6 +491,17 @@ jobs:
           fi
           git -C "${HOME}/KernelSU" rev-parse HEAD > release/manager-commit.txt
           if [[ "${VARIANT}" == "bouquet" ]]; then
+            if [[ -n "${CUSTOM_LOCALVERSION}" ]]; then
+              pzqqt-kernel/scripts/config \
+                --file pzqqt-kernel/arch/arm64/configs/marble_defconfig \
+                --set-str LOCALVERSION "${CUSTOM_LOCALVERSION}"
+            fi
+            if [[ -n "${EXTRA_KCONFIG}" ]]; then
+              python3 scripts/apply_extra_kconfig.py \
+                --kernel-dir pzqqt-kernel \
+                --config-file pzqqt-kernel/arch/arm64/configs/marble_defconfig \
+                --spec "${EXTRA_KCONFIG}"
+            fi
             ccache_flag=()
             [[ "${INPUT_CCACHE}" == "true" ]] || ccache_flag+=(--noccache)
             (
@@ -522,6 +535,9 @@ jobs:
             --kernel-dir pzqqt-kernel \
             --patches-dir patches \
             --source "${VARIANT}"
+          susfs_meta_dir="${RUNNER_TEMP:-/tmp}/pzqqt-susfs-meta"
+          rm -rf "${susfs_meta_dir}"
+          mkdir -p "${susfs_meta_dir}"
           if [[ -n "${SUSFS_KSU_REF:-}" ]]; then
             echo "Pinning official KernelSU for SUSFS (${SUSFS_CHANNEL}) to ${SUSFS_KSU_REF}"
             rm -rf "${HOME}/KernelSU"
@@ -529,7 +545,7 @@ jobs:
               git clone "https://github.com/${KSU_REPO}.git" "${HOME}/KernelSU"
               git -C "${HOME}/KernelSU" checkout "${SUSFS_KSU_REF}"
             fi
-            git -C "${HOME}/KernelSU" rev-parse HEAD > release/manager-susfs-commit.txt
+            git -C "${HOME}/KernelSU" rev-parse HEAD > "${susfs_meta_dir}/manager-susfs-commit.txt"
           fi
           rm -rf "${HOME}/susfs4ksu"
           if [[ -n "${SUSFS_REF:-}" ]]; then
@@ -538,9 +554,9 @@ jobs:
           else
             git clone --depth=1 -b "${SUSFS_BRANCH}" "${SUSFS_REPO}" "${HOME}/susfs4ksu"
           fi
-          git -C "${HOME}/susfs4ksu" rev-parse HEAD > release/susfs-commit.txt
+          git -C "${HOME}/susfs4ksu" rev-parse HEAD > "${susfs_meta_dir}/susfs-commit.txt"
           if [[ -f "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" ]]; then
-            grep -m1 'SUSFS_VERSION' "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" > release/susfs-version.txt || true
+            grep -m1 'SUSFS_VERSION' "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" > "${susfs_meta_dir}/susfs-version.txt" || true
           fi
           if [[ "${INPUT_SUSFS_COMPAT}" == "true" ]]; then
             python3 scripts/apply_susfs_compat.py \
@@ -548,6 +564,17 @@ jobs:
               --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_${SUSFS_BRANCH}.patch"
           fi
           if [[ "${VARIANT}" == "bouquet" ]]; then
+            if [[ -n "${CUSTOM_LOCALVERSION}" ]]; then
+              pzqqt-kernel/scripts/config \
+                --file pzqqt-kernel/arch/arm64/configs/marble_defconfig \
+                --set-str LOCALVERSION "${CUSTOM_LOCALVERSION}"
+            fi
+            if [[ -n "${EXTRA_KCONFIG}" ]]; then
+              python3 scripts/apply_extra_kconfig.py \
+                --kernel-dir pzqqt-kernel \
+                --config-file pzqqt-kernel/arch/arm64/configs/marble_defconfig \
+                --spec "${EXTRA_KCONFIG}"
+            fi
             ccache_flag=()
             [[ "${INPUT_CCACHE}" == "true" ]] || ccache_flag+=(--noccache)
             (
@@ -567,6 +594,11 @@ jobs:
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
             EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
             bash scripts/build_melt.sh --noclean --susfs -- Image 2>&1 | tee -a "${build_log}"
+          fi
+          # Only publish SUSFS metadata into release/ once Image_susfs succeeded so
+          # susfs_continue_on_error=true never reports SUSFS in Telegram when it failed.
+          if [[ -s "${DIST_DIR}/Image_susfs" ]]; then
+            cp -f "${susfs_meta_dir}/"*.txt release/ 2>/dev/null || true
           fi
 
       - name: Record build & ccache stats
@@ -738,6 +770,10 @@ jobs:
               --kernel "${boot_src}" \
               --output "release/boot-${zip_name%.zip}-${boot_suffix}.img" \
               --write-sha256
+          fi
+
+          if [[ ! -s "${DIST_DIR}/Image_susfs" ]]; then
+            rm -f release/susfs-commit.txt release/susfs-version.txt release/manager-susfs-commit.txt
           fi
 
           SUSFS_INCLUDED="$([[ -f "${DIST_DIR}/Image_susfs" ]] && echo true || echo false)" \

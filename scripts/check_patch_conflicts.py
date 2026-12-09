@@ -7,12 +7,18 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+import plan as plan_mod  # noqa: E402
 PZQQT_TARGETS = {
     "bouquet": ("Pzqqt/android_kernel_xiaomi_marble", "bouquet_ci"),
     "melt": ("Pzqqt/android_kernel_xiaomi_marble", "melt-rebase-4LazyGoogle"),
@@ -33,6 +39,13 @@ def discover_patch_targets(patches_dir: Path, sources_cfg: dict) -> dict[str, li
             continue
         if entry.get("fetch") == "git" and entry.get("repo") and entry.get("ref"):
             candidate_sources.append(key)
+        elif (
+            entry.get("fetch") == "manifest"
+            and entry.get("manifest_repo")
+            and entry.get("manifest_ref")
+            and entry.get("kernel_path")
+        ):
+            candidate_sources.append(key)
     for key in PZQQT_TARGETS:
         if key not in candidate_sources:
             candidate_sources.append(key)
@@ -47,16 +60,52 @@ def discover_patch_targets(patches_dir: Path, sources_cfg: dict) -> dict[str, li
     return result
 
 
-def source_repo_and_ref(source_key: str, sources_cfg: dict) -> tuple[str, str]:
+def _to_git_url(repo: str) -> str:
+    if not repo.startswith(("https://", "http://", "git@", "ssh://", "file://", "/")):
+        return f"https://github.com/{repo}.git"
+    return repo
+
+
+def source_repo_and_ref(
+    source_key: str,
+    sources_cfg: dict,
+    *,
+    work_dir: Path | None = None,
+) -> tuple[str, str]:
     if source_key in PZQQT_TARGETS:
         repo, ref = PZQQT_TARGETS[source_key]
-    else:
-        entry = sources_cfg[source_key]
-        repo = str(entry["repo"])
-        ref = str(entry["ref"])
-    if not repo.startswith(("https://", "http://", "git@", "ssh://", "file://", "/")):
-        repo = f"https://github.com/{repo}.git"
-    return repo, ref
+        return _to_git_url(repo), ref
+
+    entry = sources_cfg[source_key]
+    if entry.get("fetch") == "manifest":
+        manifest_url = _to_git_url(str(entry["manifest_repo"]))
+        manifest_ref = str(entry["manifest_ref"])
+        manifest_file = str(entry.get("manifest_file") or "default.xml")
+        kernel_path = str(entry["kernel_path"])
+        if work_dir is None:
+            raise RuntimeError("work_dir is required to resolve manifest sources")
+        mdir = work_dir / f"manifest-{source_key}"
+        clone = subprocess.run(
+            ["git", "clone", "--depth=1", "--single-branch", "--branch", manifest_ref, manifest_url, str(mdir)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if clone.returncode != 0:
+            raise RuntimeError((clone.stderr or clone.stdout or "manifest clone failed").strip())
+        rows = plan_mod.manifest_project_rows(
+            mdir / manifest_file,
+            list(entry.get("manifest_skip") or []),
+            kernel_path,
+            "",
+            manifest_root=mdir,
+        )
+        for url, rev, path in rows:
+            if path == kernel_path:
+                return url, rev
+        raise RuntimeError(f"Kernel path '{kernel_path}' not found in {manifest_file}")
+
+    return _to_git_url(str(entry["repo"])), str(entry["ref"])
 
 
 def check_patches_on_repo(
@@ -150,7 +199,19 @@ def run_check(
     with tempfile.TemporaryDirectory(prefix="patch-preflight-") as tmp:
         tmp_path = Path(tmp)
         for source_key, patch_list in sorted(targets.items()):
-            repo_url, ref = source_repo_and_ref(source_key, sources_cfg)
+            try:
+                repo_url, ref = source_repo_and_ref(source_key, sources_cfg, work_dir=tmp_path)
+            except Exception as exc:  # noqa: BLE001
+                has_conflicts = True
+                reports.append(
+                    {
+                        "source": source_key,
+                        "ref": "manifest",
+                        "head": "resolve-error",
+                        "results": [{"patch": "*", "status": "error", "detail": str(exc).splitlines()[0]}],
+                    }
+                )
+                continue
             clone_dir = tmp_path / source_key
             clone = subprocess.run(
                 ["git", "clone", "--depth=1", "--single-branch", "--branch", ref, repo_url, str(clone_dir)],

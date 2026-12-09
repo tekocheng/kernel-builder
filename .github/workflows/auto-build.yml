@@ -86,6 +86,8 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || vars.AUTOBUILD_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     outputs:
       needs_build: ${{ steps.upstream.outputs.needs_build }}
       fingerprint: ${{ steps.upstream.outputs.fingerprint }}
@@ -203,7 +205,7 @@ jobs:
       MANIFEST_FETCH_JOBS: "4"
       USE_UNAME_HASH: "true"
       USE_UNAME_RUN_ID: "auto"
-      USE_UNAME_STYLE: "default"
+      USE_UNAME_STYLE: ${{ needs.check.outputs.source == 'aospa-shadedark' && 'aospa' || 'default' }}
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
       BUILD_BOOT_IMG: ${{ needs.check.outputs.build_boot_img }}

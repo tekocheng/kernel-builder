@@ -263,6 +263,47 @@ class CommunityFeaturesTests(unittest.TestCase):
             self.assertTrue(path.is_file(), f"Missing {rel}")
             self.assertGreater(path.stat().st_size, 50)
 
+    def test_regression_fixes_across_workflows_and_scripts(self) -> None:
+        # 1. auto-build.yml check job has contents: write to read draft release fingerprints
+        #    and uses aospa uname style for aospa-shadedark
+        ab_text = (ROOT / ".github" / "workflows" / "auto-build.yml").read_text(encoding="utf-8")
+        check_section = ab_text.split("  build:\n", 1)[0]
+        self.assertIn("contents: write", check_section)
+        self.assertIn("needs.check.outputs.source == 'aospa-shadedark' && 'aospa' || 'default'", ab_text)
+
+        # 2 & 3. build-pzqqt.yml configures ccache AFTER Restore ccache with 4G, not 2G before restore,
+        #        and stages SUSFS metadata outside release/ until Image_susfs succeeds.
+        pz_text = (ROOT / ".github" / "workflows" / "build-pzqqt.yml").read_text(encoding="utf-8")
+        self.assertNotIn("ccache --max-size=2G", pz_text)
+        self.assertLess(pz_text.index("name: Restore ccache"), pz_text.index("name: Configure ccache after restore"))
+        self.assertIn("pzqqt-susfs-meta", pz_text)
+        self.assertIn('rm -f release/susfs-commit.txt release/susfs-version.txt release/manager-susfs-commit.txt', pz_text)
+
+        # 4. cleanup.yml prunes legacy ccache-v1-* entries completely
+        cl_text = (ROOT / ".github" / "workflows" / "cleanup.yml").read_text(encoding="utf-8")
+        self.assertIn(r'r"^ccache-(?:bouquet-)?v1-"', cl_text)
+
+        # 5 & 7. build.sh zeroes ccache once per job, keeps ld-thinlto-wrapper out of release/,
+        #        and uses render_ak3.py in package_zip.
+        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn(".ccache-zeroed", build_sh)
+        self.assertIn('local wrapper="${SRC}/ld-thinlto-wrapper"', build_sh)
+        self.assertNotIn('local wrapper="${RELEASE}/ld-thinlto-wrapper"', build_sh)
+        self.assertNotIn("<<'PYAK'", build_sh)
+
+        # 6. check_patch_conflicts.py discovers patches for manifest sources (e.g. aospa-shadedark)
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp) / "patches"
+            (pdir / "aospa-shadedark").mkdir(parents=True)
+            (pdir / "aospa-shadedark" / "01-test.patch").write_text("diff\n", encoding="utf-8")
+            sources_cfg = json.loads((ROOT / "config" / "sources.json").read_text(encoding="utf-8"))
+            targets = check_patch_conflicts.discover_patch_targets(pdir, sources_cfg)
+            self.assertIn("aospa-shadedark", targets)
+
+        # 8. build_melt.sh sets compression_level=6
+        melt_sh = (ROOT / "scripts" / "build_melt.sh").read_text(encoding="utf-8")
+        self.assertIn("compression_level=6", melt_sh)
+
 
 if __name__ == "__main__":
     unittest.main()

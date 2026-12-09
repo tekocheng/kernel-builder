@@ -85,25 +85,34 @@ jobs:
           ))
           caches = [item for page in pages for item in page.get("actions_caches", [])]
 
-          # Leave toolchain-v1-* and bouquet-llvm-* untouched; prune older ccache entries across all workflows
+          # Leave toolchain-v1-* and bouquet-llvm-* untouched.
+          # Remove all legacy ccache-v1-* / ccache-bouquet-v1-* caches completely,
+          # and keep only the newest entry per prefix for current ccache-v2+ caches.
+          obsolete = []
           grouped = {}
           for item in caches:
               key = item.get("key", "")
+              if re.match(r"^ccache-(?:bouquet-)?v1-", key):
+                  obsolete.append(item)
+                  continue
               m = re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d+(?:-\d+)?$", key)
               if not m:
                   continue
               grouped.setdefault(m.group(1), []).append(item)
 
+          to_delete = list(obsolete)
           for prefix, items in grouped.items():
               items.sort(key=lambda x: x.get("last_accessed_at", ""), reverse=True)
-              for stale in items[1:]:
-                  cid = stale["id"]
-                  if dry_run:
-                      print(f"[dry-run] stale cache {stale['key']} ({cid})")
-                  else:
-                      print(f"Removing stale cache {stale['key']} ({cid})")
-                      subprocess.run(
-                          ["gh", "api", "-X", "DELETE", f"/repos/{repo}/actions/caches/{cid}"],
-                          check=False,
-                      )
+              to_delete.extend(items[1:])
+
+          for stale in to_delete:
+              cid = stale["id"]
+              if dry_run:
+                  print(f"[dry-run] stale cache {stale['key']} ({cid})")
+              else:
+                  print(f"Removing stale cache {stale['key']} ({cid})")
+                  subprocess.run(
+                      ["gh", "api", "-X", "DELETE", f"/repos/{repo}/actions/caches/{cid}"],
+                      check=False,
+                  )
           PY

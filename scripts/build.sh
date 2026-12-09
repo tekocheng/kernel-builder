@@ -99,7 +99,7 @@ if [[ "${BUILD_STAGE}" == "all" || "${BUILD_STAGE}" == "prepare" || ! -f "${RELE
   # Never let files from a previous local build leak into this run's artifact.
   rm -rf "${RELEASE}"
   mkdir -p "${RELEASE}"
-  rm -f "${STAGE_ENV_FILE}"
+  rm -f "${STAGE_ENV_FILE}" "${SRC}/.ccache-zeroed"
 
   python3 "${ROOT}/scripts/plan.py" write-plan \
     --device "${DEVICE}" \
@@ -794,7 +794,10 @@ make_kernel() {
     ccache -M "${CCACHE_MAXSIZE:-4G}" >/dev/null
     ccache -o compression=true || true
     ccache -o compression_level=6 || true
-    ccache -z || true
+    if [[ ! -f "${SRC}/.ccache-zeroed" ]]; then
+      ccache -z || true
+      : > "${SRC}/.ccache-zeroed"
+    fi
     cc="ccache clang"
   fi
 
@@ -941,7 +944,7 @@ make_kernel() {
     else
       (( default_lto_jobs > 4 )) && default_lto_jobs=4
     fi
-    local wrapper="${RELEASE}/ld-thinlto-wrapper" jobs_lto="${THINLTO_JOBS:-${default_lto_jobs}}"
+    local wrapper="${SRC}/ld-thinlto-wrapper" jobs_lto="${THINLTO_JOBS:-${default_lto_jobs}}"
     local cache="${HOME}/.cache/thinlto"
     mkdir -p "${cache}"
     cat > "${wrapper}" <<EOF
@@ -1126,25 +1129,8 @@ package_zip() {
   string="${string} ${MANAGER_DISPLAY} ${susfs_tag} ${nm_tag}"
   [[ "${ENABLE_DROIDSPACES}" == "true" ]] && string="${string} droidspaces"
   [[ -n "${version}" ]] && string="${string} ${version}"
-  export AK_KERNEL_STRING="${string}" AK_DEVICE_NAME_1="${DEVICE_NAME_1}" AK_DEVICE_NAME_2="${DEVICE_NAME_2}"
-  python3 - "${ROOT}/ak3/anykernel.sh" "${ak}/anykernel.sh" <<'PYAK'
-import os, pathlib, re, sys
-source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-def shell_single_quoted_value(value: str) -> str:
-    # The AnyKernel properties block is a shell single-quoted string.
-    return value.replace("'", "'\\''")
-values = {
-    "__KERNEL_STRING__": shell_single_quoted_value(os.environ["AK_KERNEL_STRING"]),
-    "__DEVICE_NAME_1__": shell_single_quoted_value(os.environ["AK_DEVICE_NAME_1"]),
-    "__DEVICE_NAME_2__": shell_single_quoted_value(os.environ["AK_DEVICE_NAME_2"]),
-}
-pattern = re.compile("|".join(re.escape(key) for key in values))
-source = pattern.sub(lambda match: values[match.group(0)], source)
-remaining = ("__KERNEL_STRING__", "__DEVICE_NAME_1__", "__DEVICE_NAME_2__")
-if any(token in source for token in remaining):
-    raise SystemExit("Unexpanded AnyKernel template placeholder remains")
-pathlib.Path(sys.argv[2]).write_text(source, encoding="utf-8")
-PYAK
+  AK_KERNEL_STRING="${string}" AK_DEVICE_NAME_1="${DEVICE_NAME_1}" AK_DEVICE_NAME_2="${DEVICE_NAME_2}" \
+    python3 "${ROOT}/scripts/render_ak3.py" "${ROOT}/ak3/anykernel.sh" "${ak}/anykernel.sh"
   if [[ -z "${DEVICE_NAME_2}" ]]; then
     sed -i '/^device.name2=/d' "${ak}/anykernel.sh"
   fi
