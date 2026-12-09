@@ -280,7 +280,7 @@ def validate() -> list[str]:
     require("build-advanced.yml" not in re.sub(r"(?m)^\s*#.*$", "", workflow), "build-aospa.yml must run standalone and not call build-advanced.yml")
     require(re.search(r"(?m)^      KERNEL_SOURCE:\s*aospa-shadedark\s*$", workflow) is not None, "build-aospa.yml must build with KERNEL_SOURCE: aospa-shadedark")
     require(re.search(r"(?m)^      BUILD_SCOPE:\s*image-only\s*$", workflow) is not None, "build-aospa.yml must build with BUILD_SCOPE: image-only")
-    require(re.search(r"""(?m)^      USE_UNAME_HASH:\s*['"]?true['"]?\s*$""", workflow) is not None, "build-aospa.yml must enable USE_UNAME_HASH: true")
+    require(re.search(r"""(?m)^      USE_UNAME_HASH:\s*\$\{\{\s*inputs\.uname_hash\s*\}\}\s*$""", workflow) is not None, "build-aospa.yml must wire USE_UNAME_HASH from inputs.uname_hash")
     require(re.search(r"""(?m)^      USE_UNAME_RUN_ID:\s*['"]?auto['"]?\s*$""", workflow) is not None, "build-aospa.yml must set USE_UNAME_RUN_ID: auto")
     require(re.search(r"""(?m)^      USE_UNAME_STYLE:\s*['"]?aospa['"]?\s*$""", workflow) is not None, "build-aospa.yml must lock USE_UNAME_STYLE: aospa")
 

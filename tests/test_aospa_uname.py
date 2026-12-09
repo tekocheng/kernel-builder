@@ -58,6 +58,19 @@ class AospaUnameTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("USE_UNAME_STYLE must be default or aospa", result.stderr)
 
+    def test_build_aospa_workflow_declares_uname_hash_below_kernel_name_and_locks_aospa_style(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "build-aospa.yml").read_text(encoding="utf-8")
+        kn_pos = wf.index("      kernel_name:\n")
+        uh_pos = wf.index("      uname_hash:\n")
+        boot_pos = wf.index("      build_boot_img:\n")
+        self.assertLess(kn_pos, uh_pos)
+        self.assertLess(uh_pos, boot_pos)
+        block = wf[uh_pos:boot_pos]
+        self.assertIn("type: boolean", block)
+        self.assertIn("default: true", block)
+        self.assertIn("USE_UNAME_HASH: ${{ inputs.uname_hash }}", wf)
+        self.assertIn('USE_UNAME_STYLE: "aospa"', wf)
+
 
 if __name__ == "__main__":
     unittest.main()

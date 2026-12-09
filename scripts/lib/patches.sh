@@ -240,7 +240,9 @@ configure_uname_suffix() {
   fi
 
   if [[ -n "${aospa_suffix}" ]]; then
-    scm="${aospa_suffix}"
+    if [[ "${UNAME_HASH}" == "true" ]]; then
+      scm="${aospa_suffix}"
+    fi
   elif [[ "${UNAME_HASH}" == "true" || "${UNAME_RUN_ID}" != "off" ]]; then
     if [[ "${UNAME_HASH}" == "true" ]]; then
       local sha

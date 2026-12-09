@@ -49,6 +49,10 @@ class WorkflowConsistencyTests(unittest.TestCase):
         self.change_simple('      USE_UNAME_STYLE: "aospa"\n', '      USE_UNAME_STYLE: "default"\n')
         self.assert_rejected("USE_UNAME_STYLE: aospa")
 
+    def test_the_aospa_menu_must_wire_uname_hash(self):
+        self.change_simple("      USE_UNAME_HASH: ${{ inputs.uname_hash }}\n", '      USE_UNAME_HASH: "true"\n')
+        self.assert_rejected("USE_UNAME_HASH from inputs.uname_hash")
+
     def test_the_aospa_workflow_must_stay_independent_from_build_advanced(self):
         self.change_simple(
             "      - name: Validate & resolve toolchain\n",

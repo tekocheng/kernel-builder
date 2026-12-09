@@ -559,6 +559,11 @@ def build_reproduce_spec(
             repro_inputs["uname_run_id"] = run_id_val
     if env.get("KERNEL_NAME"):
         repro_inputs["kernel_name"] = env["KERNEL_NAME"]
+    uname_hash_raw = env.get("UNAME_HASH")
+    if uname_hash_raw is None or not uname_hash_raw.strip():
+        uname_hash_raw = env.get("USE_UNAME_HASH", "true")
+    if uname_hash_raw.strip().lower() == "false":
+        repro_inputs["uname_hash"] = "false"
     if build["extra_kconfig"]:
         repro_inputs["extra_kconfig"] = build["extra_kconfig"]
     if env.get("BUILD_BOOT_IMG") == "true":

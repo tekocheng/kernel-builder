@@ -77,6 +77,10 @@ on:
         description: "Custom kernel name in uname (leave blank for source default)"
         type: string
         default: ""
+      uname_hash:
+        description: "Append AOSPA commit hashes (-<kernel>-m<modules>-d<dtbs>) to uname (uncheck for clean 5.10.xxx-<branch>)"
+        type: boolean
+        default: true
       build_boot_img:
         description: "Also package an opt-in GKI v4 fastboot boot.img (header-only, no ramdisk; AK3 ZIP is still recommended for daily flashing)"
         type: boolean
@@ -116,7 +120,7 @@ jobs:
       USE_CCACHE: "true"
       CCACHE_MAXSIZE: "4G"
       MANIFEST_FETCH_JOBS: "4"
-      USE_UNAME_HASH: "true"
+      USE_UNAME_HASH: ${{ inputs.uname_hash }}
       USE_UNAME_RUN_ID: "auto"
       USE_UNAME_STYLE: "aospa"
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}

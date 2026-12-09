@@ -97,7 +97,7 @@ on:
         type: string
         default: ""
       uname_hash:
-        description: "Append -g<commit> hash to kernel uname"
+        description: "Append commit hash to kernel uname (-g<commit>, or AOSPA -<k>-m<m>-d<d> when uname_style=aospa)"
         type: boolean
         default: true
       uname_run_id:

@@ -295,6 +295,78 @@ printf '%s\\n%s\\n%s\\n' "${{UNAME_SCM_SUFFIX}}" "${{UNAME_LOCALVERSION_SET}}" "
         )
         self.assertEqual(rel_date, f"-g{sha_date}-20261209")
 
+    def test_aospa_style_uname_hash_toggle_on_linux_5_10_and_6_6(self) -> None:
+        # Mirror AOSPA Linux 5.10 scripts/setlocalversion full release assembly:
+        # reads CONFIG_LOCALVERSION, checks .scmversion (even if empty), and falls back to "+" / "-dirty".
+        setlocalversion_5_10_full = """#!/bin/sh
+config_localversion=$(sed -n 's/^CONFIG_LOCALVERSION=\\(.*\\)$/\\1/p' include/config/auto.conf)
+scm_ver() {
+  if test -e "$1/.scmversion"; then
+    cat "$1/.scmversion"
+    return
+  fi
+  if test "$2" = "--short"; then
+    echo "+"
+    return
+  fi
+  echo "-gdirty-dirty"
+}
+res="${config_localversion}${LOCALVERSION}"
+if grep -q "^CONFIG_LOCALVERSION_AUTO=y$" include/config/auto.conf; then
+  res="${res}$(scm_ver "$1")"
+elif test "${LOCALVERSION+set}" != "set"; then
+  s=$(scm_ver "$1" --short)
+  res="${res}${s:++}"
+fi
+echo "5.10.272${res}"
+"""
+        aospa_suffix = "-4512be1ce8-ma71cee43-d3c821dc3"
+
+        # Default ON: keeps full official AOSPA 3-repo hash suffix
+        _, scm_on, rel_on, has_scm_on, lv_on = self._run_configure(
+            setlocalversion_5_10_full,
+            uname_hash="true",
+            uname_run_id="auto",
+            github_run_id="999999",
+            aospa_suffix=aospa_suffix,
+            kernel_name="calcite",
+            initial_localversion="-calcite",
+        )
+        self.assertFalse(lv_on)
+        self.assertTrue(has_scm_on)
+        self.assertEqual(scm_on, aospa_suffix)
+        self.assertEqual(rel_on, "5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3")
+
+        # Toggled OFF: clean branch-only uname without AOSPA hash, -ab<run_id>, -dirty, or +
+        _, scm_off, rel_off, has_scm_off, lv_off = self._run_configure(
+            setlocalversion_5_10_full,
+            uname_hash="false",
+            uname_run_id="auto",
+            github_run_id="999999",
+            aospa_suffix=aospa_suffix,
+            kernel_name="calcite",
+            initial_localversion="-calcite",
+        )
+        self.assertFalse(lv_off)
+        self.assertTrue(has_scm_off)
+        self.assertEqual(scm_off, "")
+        self.assertEqual(rel_off, "5.10.272-calcite")
+
+        # Linux 6.3+ (no .scmversion) with AOSPA style and uname_hash=false also produces clean branch uname
+        _, scm_66_off, rel_66_off, has_scm_66_off, lv_66_off = self._run_configure(
+            SETLOCALVERSION_6_6,
+            uname_hash="false",
+            uname_run_id="auto",
+            github_run_id="999999",
+            aospa_suffix=aospa_suffix,
+            kernel_name="calcite",
+            initial_localversion="-calcite",
+        )
+        self.assertTrue(lv_66_off)
+        self.assertFalse(has_scm_66_off)
+        self.assertEqual(scm_66_off, "")
+        self.assertEqual(rel_66_off, "6.6.144-calcite")
+
 
 if __name__ == "__main__":
     unittest.main()

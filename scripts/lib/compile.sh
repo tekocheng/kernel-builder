@@ -79,8 +79,9 @@ make_kernel() {
       ;;
   esac
 
-  # AOSPA uname style: the name comes from the source branch unless kernel_name is set, and the suffix replaces
-  # the -g<hash> and -ab<run id> parts. It needs the three manifest checkouts, so other sources fall back.
+  # AOSPA uname style: the name comes from the source branch unless kernel_name is set, and the 3-repo hash
+  # suffix replaces -g<hash> and -ab<run id> (or is omitted cleanly when UNAME_HASH=false for 5.10.xxx-<branch>).
+  # It needs the three manifest checkouts, so other sources fall back.
   local aospa_suffix=""
   if [[ "${USE_UNAME_STYLE}" == "aospa" ]]; then
     aospa_suffix="$(aospa_uname_suffix)"

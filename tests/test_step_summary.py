@@ -148,6 +148,7 @@ class StepSummaryTests(unittest.TestCase):
                     "BUILD_SCOPE": "image-only",
                     "USE_CCACHE": "true",
                     "USE_UNAME_STYLE": "aospa",
+                    "UNAME_HASH": "false",
                 }
             )
             proc = subprocess.run(
@@ -162,6 +163,7 @@ class StepSummaryTests(unittest.TestCase):
             self.assertEqual(repro["workflow"], "build-aospa.yml")
             self.assertEqual(repro["inputs"]["manager"], "kernelsu")
             self.assertEqual(repro["inputs"]["source_ref"], "1234567890abcdef1234567890abcdef12345678")
+            self.assertEqual(repro["inputs"]["uname_hash"], "false")
             self.assertNotIn("kernel_source", repro["inputs"])
             self.assertNotIn("susfs_ref", repro["inputs"])
 
