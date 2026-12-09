@@ -168,16 +168,19 @@ class PlanResolutionTests(unittest.TestCase):
             self.assertIn("ENABLE_SUSFS=true", text)
 
     def test_android_toolchain_is_the_official_google_git_checkout(self) -> None:
-        for key, expected_branch, expected_dir in (
+        for key, expected_branch, pinned_dir in (
             ("android-r510928", "android15-release", "clang-r510928"),
             ("android-r596125", "main-kernel", "clang-r596125"),
-            ("android-r614150", "main-kernel", "clang-r614150"),
+            ("android-r614150", "main-kernel", None),
         ):
             name, entry = plan.resolve_toolchain(key, {})
             self.assertEqual(name, key)
             self.assertEqual(entry["git"], "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86")
             self.assertEqual(entry["branch"], expected_branch)
-            self.assertEqual(entry["dir"], expected_dir)
+            if pinned_dir is not None:
+                self.assertEqual(entry["dir"], pinned_dir)
+            else:
+                self.assertRegex(entry["dir"], r"^clang-r\d+$")
             self.assertNotIn("url", entry)
 
 

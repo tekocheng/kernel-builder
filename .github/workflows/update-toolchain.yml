@@ -1,0 +1,101 @@
+name: Update Toolchain (Auto-PR)
+
+# One-click workflow to bump a toolchain entry in config/toolchains.json:
+# resolves the upstream release, verifies the archive SHA-256 (or AOSP clang dir),
+# runs validate.py + unit tests, and opens a ready-to-merge Pull Request.
+
+on:
+  workflow_dispatch:
+    inputs:
+      toolchain:
+        description: "Toolchain key in config/toolchains.json to update"
+        type: choice
+        default: alchemist-llvm-23
+        options:
+          - android-r510928
+          - android-r596125
+          - android-r614150
+          - llvm-23.1.7
+          - llvm-slim-23.1.7
+          - alchemist-llvm-23
+      target_version:
+        description: "Optional version/tag/clang-rXXXXXX (leave blank for latest upstream)"
+        type: string
+        default: ""
+      create_pr:
+        description: "Open a Pull Request (false = dry-run preview in Step Summary only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-toolchain-${{ inputs.toolchain }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump ${{ inputs.toolchain }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve upstream release & verify SHA-256
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_TOOLCHAIN: ${{ inputs.toolchain }}
+          IN_TARGET_VERSION: ${{ inputs.target_version }}
+          IN_CREATE_PR: ${{ inputs.create_pr }}
+        run: |
+          set -euo pipefail
+          extra=()
+          [[ -n "${IN_TARGET_VERSION}" ]] && extra+=(--version "${IN_TARGET_VERSION}")
+          [[ "${IN_CREATE_PR}" != "true" ]] && extra+=(--dry-run)
+          python3 scripts/bump_toolchain.py \
+            --toolchain "${IN_TOOLCHAIN}" \
+            --github-output "${GITHUB_OUTPUT}" \
+            --pr-body pr-body.md \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            "${extra[@]}"
+
+      - name: Validate updated config & run unit tests
+        if: ${{ steps.bump.outputs.changed == 'true' && inputs.create_pr }}
+        run: |
+          python3 scripts/validate.py
+          python3 -m unittest discover -s tests -v
+
+      - name: Push branch & open Pull Request
+        if: ${{ steps.bump.outputs.changed == 'true' && inputs.create_pr }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_TOOLCHAIN: ${{ inputs.toolchain }}
+          OLD_VER: ${{ steps.bump.outputs.old_version }}
+          NEW_VER: ${{ steps.bump.outputs.new_version }}
+        run: |
+          set -euo pipefail
+          safe_ver="$(printf '%s' "${NEW_VER}" | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//; s/-$//')"
+          branch="chore/bump-${IN_TOOLCHAIN}-${safe_ver}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${branch}"
+          git add config/toolchains.json
+          git commit -m "chore(toolchain): bump ${IN_TOOLCHAIN} (${OLD_VER} -> ${NEW_VER})"
+          git push -f origin "${branch}"
+          existing="$(gh pr list --head "${branch}" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${existing}" ]]; then
+            gh pr edit "${existing}" \
+              --title "chore(toolchain): bump ${IN_TOOLCHAIN} (${OLD_VER} -> ${NEW_VER})" \
+              --body-file pr-body.md
+            echo "Updated existing PR #${existing}"
+          else
+            gh pr create \
+              --base "${GITHUB_REF_NAME}" \
+              --head "${branch}" \
+              --title "chore(toolchain): bump ${IN_TOOLCHAIN} (${OLD_VER} -> ${NEW_VER})" \
+              --body-file pr-body.md
+          fi

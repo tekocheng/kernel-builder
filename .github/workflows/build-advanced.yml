@@ -301,6 +301,10 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          TELEGRAM_TOPIC_MAP: ${{ vars.TELEGRAM_TOPIC_MAP }}
+          TELEGRAM_INLINE_BUTTONS: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
+          KERNEL_HUB_URL: ${{ vars.KERNEL_HUB_URL }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
           SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
           JOB_STATUS: ${{ job.status }}
           DEVICE: ${{ inputs.device }}
@@ -497,6 +501,10 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          TELEGRAM_TOPIC_MAP: ${{ vars.TELEGRAM_TOPIC_MAP }}
+          TELEGRAM_INLINE_BUTTONS: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
+          KERNEL_HUB_URL: ${{ vars.KERNEL_HUB_URL }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
           SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
           JOB_STATUS: ${{ job.status }}
           DEVICE: ${{ inputs.device }}
@@ -514,6 +522,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -528,6 +538,14 @@ jobs:
           path: artifacts
           merge-multiple: false
 
+      - name: Attest build provenance (SLSA)
+        continue-on-error: true
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            artifacts/**/*.zip
+            artifacts/**/*.img
+
       - name: Publish draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -541,6 +559,12 @@ jobs:
             --repository "${GITHUB_REPOSITORY}" \
             --tag "${tag}" \
             --server-url "${GITHUB_SERVER_URL}"
+          python3 scripts/diff_release_audit.py \
+            --artifacts-dir artifacts \
+            --repository "${GITHUB_REPOSITORY}" \
+            --current-tag "${tag}" \
+            --markdown-out release-diff.md \
+            --step-summary "${GITHUB_STEP_SUMMARY}" || true
           mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.zip.sha256' -o -name '*.img' -o -name '*.img.sha256' \))
           if [[ -d ota-out ]]; then
             while IFS= read -r ota_file; do
@@ -560,7 +584,9 @@ jobs:
             --output release-notes.md \
             --run-number "${GITHUB_RUN_NUMBER}" \
             --run-url "${RUN_URL}" \
-            --ota-url "${ota_url}"
+            --ota-url "${ota_url}" \
+            --diff-file release-diff.md \
+            --repository "${GITHUB_REPOSITORY}"
           gh release create "${tag}" "${files[@]}" \
             --draft \
             --target "${GITHUB_SHA}" \

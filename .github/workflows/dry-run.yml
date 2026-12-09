@@ -1,0 +1,222 @@
+name: Fast Dry-Run (Patch & Config Check)
+
+# Fast (~2-3 minute) dry-run workflow that clones the kernel tree, applies selected root manager,
+# SUSFS, NoMount, Droidspaces, custom patches/, and EXTRA_KCONFIG, runs make olddefconfig +
+# Kconfig verification + audit, and stops BEFORE compiling the kernel Image.
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: "Target device"
+        type: choice
+        default: marble
+        options:
+          - marble
+      kernel_source:
+        description: "Kernel source preset to test"
+        type: choice
+        default: evolutionx
+        options:
+          - aospa-shadedark
+          - evolutionx
+          - infinityx
+          - lineage
+          - lunaris
+          - shinkai
+      source_ref:
+        description: "Optional branch, tag, or commit override (leave blank for preset default)"
+        type: string
+        default: ""
+      manager:
+        description: "Root manager to test"
+        type: choice
+        default: kernelsu-next
+        options:
+          - none
+          - kernelsu
+          - kernelsu-next
+          - sukisu-nova
+          - bakasu
+      manager_ref:
+        description: "Optional manager branch, tag, or commit override"
+        type: string
+        default: ""
+      susfs:
+        description: "SUSFS channel to test"
+        type: choice
+        default: latest
+        options:
+          - none
+          - latest
+          - stable
+      nomount:
+        description: "NoMount channel to test"
+        type: choice
+        default: none
+        options:
+          - none
+          - dev
+          - stable
+      droidspaces:
+        description: "Test Droidspaces container patches & Kconfig"
+        type: boolean
+        default: false
+      extra_kconfig:
+        description: "Optional Kconfig presets or directives to verify (e.g. bbr, docker_lxc, CONFIG_FOO=y)"
+        type: string
+        default: ""
+      toolchain:
+        description: "Toolchain (auto = use source default)"
+        type: choice
+        default: auto
+        options:
+          - auto
+          - android-r510928
+          - android-r596125
+          - android-r614150
+          - llvm-23.1.7
+          - llvm-slim-23.1.7
+          - alchemist-llvm-23
+      lto:
+        description: "LTO mode to verify in final .config"
+        type: choice
+        default: thin
+        options:
+          - thin
+          - none
+          - full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dry-run:
+    name: Dry-Run (${{ inputs.kernel_source }} / ${{ inputs.manager }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WORKFLOW_FILE: "dry-run.yml"
+      DEVICE: ${{ inputs.device }}
+      KERNEL_SOURCE: ${{ inputs.kernel_source }}
+      SOURCE_REF: ${{ inputs.source_ref }}
+      MANAGER: ${{ inputs.manager }}
+      MANAGER_REF: ${{ inputs.manager_ref }}
+      SUSFS_CHOICE: ${{ inputs.susfs }}
+      NOMOUNT_CHOICE: ${{ inputs.nomount }}
+      ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}
+      EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      LTO: ${{ inputs.lto }}
+      BUILD_SCOPE: image-only
+      USE_CCACHE: "false"
+      MANIFEST_FETCH_JOBS: "4"
+      USE_UNAME_HASH: "true"
+      USE_UNAME_RUN_ID: "auto"
+      USE_UNAME_STYLE: ${{ inputs.kernel_source == 'aospa-shadedark' && 'aospa' || 'default' }}
+      KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
+      KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate & resolve toolchain
+        id: plan
+        env:
+          MATRIX_ONLY: "1"
+        run: |
+          python3 scripts/validate.py
+          bash -n scripts/build.sh
+          bash scripts/build.sh
+
+      - name: Restore toolchain
+        uses: actions/cache@v6
+        with:
+          path: toolchains/${{ steps.plan.outputs.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ steps.plan.outputs.toolchain }}-${{ steps.plan.outputs.toolchain_id }}
+
+      - name: Prepare & Fetch
+        env:
+          BUILD_STAGE: prepare
+        run: bash scripts/build.sh
+
+      - name: Patch NoMount
+        if: ${{ inputs.nomount != 'none' }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-nomount
+        run: bash scripts/build.sh
+
+      - name: Patch Droidspaces
+        if: ${{ inputs.droidspaces }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-droidspaces
+        run: bash scripts/build.sh
+
+      - name: Patch SUSFS
+        if: ${{ inputs.susfs != 'none' && inputs.manager != 'none' }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-susfs
+          STAGE_MANAGER: ${{ inputs.manager }}
+          STAGE_SUSFS: "true"
+          STAGE_MANAGER_BUILTIN_SUSFS: ${{ inputs.manager != 'kernelsu' && inputs.manager != 'ksu' }}
+        run: bash scripts/build.sh
+
+      - name: Verify Patches & Defconfig (No Compile)
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: config-check
+        run: bash scripts/build.sh
+
+      - name: Write dry-run summary
+        if: success()
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          rel = Path("release")
+          audit = {}
+          if (rel / "kernel-audit.json").is_file():
+              audit = json.loads((rel / "kernel-audit.json").read_text(encoding="utf-8"))
+          ek = (rel / "extra-kconfig-status.txt").read_text(encoding="utf-8").strip() if (rel / "extra-kconfig-status.txt").is_file() else ""
+          patches = [
+              line.strip()
+              for line in ((rel / "custom-patches.txt").read_text(encoding="utf-8").splitlines() if (rel / "custom-patches.txt").is_file() else [])
+              if line.strip()
+          ]
+          lines = [
+              "## Fast Dry-Run Passed",
+              "",
+              "| Field | Result |",
+              "| --- | --- |",
+              f"| **Source** | `{os.environ['KERNEL_SOURCE']}` (`{os.environ['DEVICE']}`) |",
+              f"| **Manager / SUSFS** | `{os.environ['MANAGER']}` / `{os.environ['SUSFS_CHOICE']}` |",
+              f"| **NoMount / Droidspaces** | `{os.environ['NOMOUNT_CHOICE']}` / `{os.environ['ENABLE_DROIDSPACES']}` |",
+              f"| **Audit** | {audit.get('summary') or 'OK'} |",
+          ]
+          if ek:
+              lines.append(f"| **Extra Kconfig** | {ek} |")
+          if patches:
+              lines.append(f"| **Custom Patches** | {', '.join(f'`{p}`' for p in patches)} |")
+          lines.extend(["", "All patches and `make olddefconfig` checks succeeded without running full compilation.", ""])
+          with summary.open("a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines))
+          PY
+
+      - name: Upload dry-run report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dry-run-${{ inputs.device }}-${{ inputs.kernel_source }}-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: warn
+          retention-days: 7

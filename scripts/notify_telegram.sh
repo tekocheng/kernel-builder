@@ -10,8 +10,29 @@ fi
 
 # TELEGRAM_CHAT_ID may hold several chats separated by commas (for example
 # "123456789,@mychannel,-1001234567890:42"). An optional ":<topic_id>" suffix routes that
-# target to a specific forum supergroup topic, overriding TELEGRAM_TOPIC_ID for that chat.
+# target to a specific forum supergroup topic, overriding TELEGRAM_TOPIC_ID / TELEGRAM_TOPIC_MAP.
+# TELEGRAM_TOPIC_MAP maps source keys to topic ids, e.g. "aospa-shadedark=12,evolutionx=34,melt=56".
 # Ids are never printed, because the job log can be public.
+resolve_topic_from_map() {
+  local map_raw="${TELEGRAM_TOPIC_MAP:-}" src_raw="${SOURCE:-}"
+  map_raw="${map_raw//$'\r'/}"
+  [[ -n "${map_raw}" && -n "${src_raw}" ]] || return 0
+  local src_lc="${src_raw,,}" pair key val
+  IFS=', ' read -r -a pairs <<< "${map_raw}"
+  for pair in "${pairs[@]}"; do
+    [[ "${pair}" == *=* ]] || continue
+    key="${pair%%=*}"
+    val="${pair#*=}"
+    if [[ "${key,,}" == "${src_lc}" && "${val}" =~ ^[0-9]+$ ]]; then
+      printf '%s\n' "${val}"
+      return 0
+    fi
+  done
+}
+
+mapped_topic="$(resolve_topic_from_map)"
+default_topic="${mapped_topic:-${TELEGRAM_TOPIC_ID:-${TELEGRAM_THREAD_ID:-}}}"
+
 if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" == *,* ]]; then
   IFS=', ' read -r -a chat_ids <<< "${TELEGRAM_CHAT_ID}"
   n=0
@@ -20,17 +41,17 @@ if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" == *,* ]]; then
     n=$((n + 1))
     echo "Telegram chat ${n}"
     chat_target="${raw_id}"
-    chat_topic="${TELEGRAM_TOPIC_ID:-}"
+    chat_topic="${default_topic}"
     if [[ "${raw_id}" =~ ^([^:]+):([0-9]+)$ ]]; then
       chat_target="${BASH_REMATCH[1]}"
       chat_topic="${BASH_REMATCH[2]}"
     fi
-    NOTIFY_ONE_CHAT=1 TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}"       bash "${BASH_SOURCE[0]}" || true
+    NOTIFY_ONE_CHAT=1 TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
   done
   exit 0
 fi
 
-topic_id="${TELEGRAM_TOPIC_ID:-}"
+topic_id="${default_topic}"
 if [[ "${TELEGRAM_CHAT_ID}" =~ ^([^:]+):([0-9]+)$ ]]; then
   TELEGRAM_CHAT_ID="${BASH_REMATCH[1]}"
   topic_id="${BASH_REMATCH[2]}"
@@ -195,6 +216,35 @@ PY
   fi
 fi
 
+reply_markup_json=""
+if [[ "${TELEGRAM_INLINE_BUTTONS:-true}" != "false" ]]; then
+  reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" 2>/dev/null <<'PY' || true
+import json
+import sys
+
+status, repo_url, run_url, ota_url, hub_url = [s.strip() for s in sys.argv[1:6]]
+
+def is_https(u: str) -> bool:
+    return u.startswith("https://") and len(u) > 10 and " " not in u
+
+row: list[dict[str, str]] = []
+if status == "success":
+    if is_https(repo_url):
+        row.append({"text": "📦 Releases", "url": repo_url.rstrip("/") + "/releases"})
+    if is_https(ota_url):
+        row.append({"text": "🔄 OTA", "url": ota_url})
+    if is_https(hub_url):
+        row.append({"text": "🌐 Hub", "url": hub_url})
+else:
+    if is_https(run_url):
+        row.append({"text": "📋 Run Logs", "url": run_url})
+
+if row:
+    print(json.dumps({"inline_keyboard": [row]}, separators=(",", ":")))
+PY
+)"
+fi
+
 # The token goes through curl's config on stdin so it never appears in the process list.
 api() {
   printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"
@@ -204,6 +254,9 @@ send_message() {
   local extra_args=()
   if [[ -n "${topic_id}" ]]; then
     extra_args+=(--data-urlencode "message_thread_id=${topic_id}")
+  fi
+  if [[ -n "${reply_markup_json}" ]]; then
+    extra_args+=(--data-urlencode "reply_markup=${reply_markup_json}")
   fi
   curl -fsS --max-time 20 --config - \
     --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
@@ -221,6 +274,9 @@ send_document() {
   fi
   if [[ -n "${topic_id}" ]]; then
     extra_args+=(--form-string "message_thread_id=${topic_id}")
+  fi
+  if [[ -n "${reply_markup_json}" ]]; then
+    extra_args+=(--form-string "reply_markup=${reply_markup_json}")
   fi
   # --form-string keeps a caption that starts with @ or < from being read as a file or a value.
   # HTTP/1.1 and no Expect header avoid stalled large uploads. A stalled transfer is dropped after

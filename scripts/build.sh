@@ -948,6 +948,14 @@ make_kernel() {
   fi
   apply_kcfi_full_lto_fixup "${out}"
 
+  if [[ "${CONFIG_ONLY:-0}" == "1" ]]; then
+    python3 "${ROOT}/scripts/audit_kernel.py" \
+      --config-file "${out}/.config" \
+      --output "${RELEASE}/kernel-audit.json"
+    log "Dry-run config-check passed (${DEFCONFIG_MODE}; kernel compilation skipped)"
+    return 0
+  fi
+
   if [[ "${LTO}" == "thin" ]]; then
     local default_lto_jobs mem_gib=0
     default_lto_jobs="$(nproc --all)"
@@ -1599,6 +1607,16 @@ case "${BUILD_STAGE}" in
     make_kernel
     record_manager_version
     package_zip
+    ;;
+  config-check)
+    if [[ "${ENABLE_SUSFS}" != "true" || "${MANAGER}" == "none" ]]; then
+      if [[ ! -s "${RELEASE}/manager-commit.txt" ]]; then
+        apply_manager
+        record_manager_commit
+      fi
+    fi
+    apply_custom_patches
+    CONFIG_ONLY="1" make_kernel
     ;;
   menu-stock)
     menu_stock_stage

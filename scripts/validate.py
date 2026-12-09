@@ -330,7 +330,7 @@ def validate() -> list[str]:
         )
         require("llvm-slim-23.1.7" in toolchains, "config/toolchains.json must define llvm-slim-23.1.7 for build-pzqqt.yml")
 
-    for aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml"):
+    for aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml"):
         aux_wf_path = ROOT / ".github" / "workflows" / aux_wf_name
         if aux_wf_path.is_file():
             aux_text = aux_wf_path.read_text(encoding="utf-8")
@@ -344,13 +344,29 @@ def validate() -> list[str]:
                         actual == ab_choices[input_name],
                         f"auto-build.yml choice '{input_name}' mismatch. Expected {ab_choices[input_name]}, found {actual}",
                     )
+            elif aux_wf_name == "dry-run.yml":
+                dr_choices = {**expected_choices, "manager": sorted(managers.keys())}
+                for input_name in ("device", "kernel_source", "manager", "susfs", "nomount", "toolchain", "lto"):
+                    actual = sorted(workflow_choice_options(aux_text, input_name))
+                    require(
+                        actual == dr_choices[input_name],
+                        f"dry-run.yml choice '{input_name}' mismatch. Expected {dr_choices[input_name]}, found {actual}",
+                    )
+            elif aux_wf_name == "update-toolchain.yml":
+                actual_tc = sorted(workflow_choice_options(aux_text, "toolchain"))
+                expected_tc = sorted(toolchains.keys())
+                require(
+                    actual_tc == expected_tc,
+                    f"update-toolchain.yml choice 'toolchain' mismatch. Expected {expected_tc}, found {actual_tc}",
+                )
+            if aux_wf_name in ("auto-build.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml"):
                 jobs_match = re.search(r"(?ms)^jobs:\n(.*)$", aux_text)
-                require(jobs_match is not None, "auto-build.yml must define a jobs: section")
+                require(jobs_match is not None, f"{aux_wf_name} must define a jobs: section")
                 used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", jobs_match.group(1)))
                 missing = sorted(used - set(aux_inputs))
-                require(not missing, f"auto-build.yml references inputs it does not declare: {missing}")
+                require(not missing, f"{aux_wf_name} references inputs it does not declare: {missing}")
                 dead = sorted(set(aux_inputs) - used)
-                require(not dead, f"auto-build.yml declares inputs that are never used in jobs: {dead}")
+                require(not dead, f"{aux_wf_name} declares inputs that are never used in jobs: {dead}")
     # Every standalone build workflow must wire all declared dispatch inputs in jobs: and reference no undeclared input.
     for wf_label, wf_text, wf_inputs in (
         ("build-aospa.yml", workflow, simple_inputs),
@@ -407,6 +423,9 @@ def validate() -> list[str]:
         "scripts/check_upstream_updates.py",
         "scripts/check_patch_conflicts.py",
         "scripts/check_autobuild.py",
+        "scripts/diff_release_audit.py",
+        "scripts/dispatch_reproduce.py",
+        "scripts/bump_toolchain.py",
         "scripts/make_boot_img.py",
         "scripts/generate_ota_json.py",
         "scripts/apply_susfs_compat.py",

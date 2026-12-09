@@ -12,8 +12,8 @@ All-in-one, **zero-edit forkable** GitHub Actions kernel builder for **Poco F5 /
 - **8 Ready-to-Build ROM Trees**: Paranoid Android (`AOSPA`), Evolution X (**Linux 6.6**), LineageOS, InfinityX, Shinkai, Lunaris, `Bouquet` (AOSP), and `Melt` (HyperOS) — plus **Build Kernel Custom** for any Git repo or repo manifest.
 - **4 Root Managers + Multi-Manager Volume-Key Menu**: `KernelSU` (official), `KernelSU-Next`, `SukiSU-Nova`, and `BakaSU` — build single ZIPs or pack Stock + multiple managers + SUSFS into one compact **HDiffPatch** interactive menu ZIP.
 - **Built-In Patch Ecosystem**: **SUSFS** (`stable` with auto-pinned official KernelSU, or `latest`), **NoMount**, **Droidspaces** (kABI-safe container patches), **19 Kconfig presets** (`bbr`, `ntfs3`, `gamepads`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), and local `patches/` with automated pre-flight conflict checks.
-- **End-User Distribution Ready**: Automatic **In-App OTA `ota.json`** (Franco Kernel Manager / SmartPack / Horizon Kernel Flasher), **opt-in GKI v4 fastboot `boot.img`**, auto kernel changelog, SHA-256 checksums, Telegram delivery, and optional **Smart Auto-Build** (skips unchanged upstream commits).
-- **Fast & Hardened CI**: 4 GB toolchain-split `ccache` + ThinLTO cache, parallel `rmz` runner disk cleaner, 20 GB swap & OOM runner protection, automatic Full LTO + KCFI 6.6 fixup, and 100+ automated unit/schema/lint checks.
+- **End-User Distribution Ready**: Automatic **In-App OTA `ota.json`** (Franco Kernel Manager / SmartPack / Horizon Kernel Flasher), **Web Kernel Hub** (`docs/index.html` for 1-click GitHub Pages), **SLSA Build Provenance Attestations** (`actions/attest@v4`), **opt-in GKI v4 fastboot `boot.img`**, **Release Diff & Regression Guard**, auto kernel changelog, SHA-256 checksums, Telegram delivery (with inline buttons & per-source topic routing), and optional **Smart Auto-Build**.
+- **Fast & Hardened CI**: 4 GB toolchain-split `ccache` + ThinLTO cache, **Fast Dry-Run (~2 min)** patch/defconfig tester, **One-Click Reproduce** (`reproduce.yml`), **Auto-PR Toolchain Bump** (`update-toolchain.yml`), parallel `rmz` runner disk cleaner, 20 GB swap & OOM runner protection, automatic Full LTO + KCFI 6.6 fixup, and 300+ automated unit/schema/lint checks.
 
 ---
 
@@ -27,8 +27,9 @@ You can fork this repository and build your own branded kernels **without editin
    - `KBUILD_BUILD_HOST` — your build host name (e.g. `build-host`).
 3. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (supports comma-separated targets and `chat_id:topic_id` for forum supergroups).
 4. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_PUBLISH`).
-5. *(Optional — Full HyperOS Melt Flasher)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a Release tagged `melt-seed` in your fork (auto-discovered by `build-pzqqt.yml`).
-6. Open **Actions**, choose a workflow below, and click **Run workflow**.
+5. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal at `https://<your-user>.github.io/<your-repo>/` (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
+6. *(Optional — Full HyperOS Melt Flasher)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a Release tagged `melt-seed` in your fork (auto-discovered by `build-pzqqt.yml`).
+7. Open **Actions**, choose a workflow below, and click **Run workflow**.
 
 ---
 
@@ -41,6 +42,9 @@ You can fork this repository and build your own branded kernels **without editin
 | Any external Git kernel or repo manifest | **Build Kernel Custom** | `build-custom.yml` | Point at `owner/repo#branch` with the full patch, Kconfig, menu, and OTA pipeline. |
 | Pzqqt `Bouquet` (AOSP) or `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified Pzqqt builder with Stock + KernelSU + SUSFS menu, `melt-seed` auto-discovery, and selectable toolchains. |
 | Hands-free daily updates only when upstream changes | **Smart Auto-Build** | `auto-build.yml` | Zero-clone `git ls-remote` fingerprint check; skips in ~15 s when unchanged, builds + publishes `ota.json` when updated. |
+| Fast patch & defconfig check (~2–3 min, no compile) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Applies manager, SUSFS, NoMount, Droidspaces, `patches/`, and `extra_kconfig`, runs `make olddefconfig` + audit, stops before compiling. |
+| Rebuild an older release or run with 1 click | **Reproduce Build** | `reproduce.yml` | Give a Release tag or Run ID (plus optional overrides) to automatically dispatch the exact matching workflow via `reproduce.json`. |
+| Bump a toolchain with verified SHA-256 PR | **Update Toolchain (Auto-PR)** | `update-toolchain.yml` | Resolves latest upstream release, hashes archive SHA-256, runs `validate.py` + unit tests, and opens a ready-to-merge PR. |
 | Upstream & patch health monitoring *(daily)* | **Check SUSFS Stable Updates** | `check-updates.yml` | Tracks `susfs4ksu` pins (with Auto-PR), upstream toolchains/sources, and runs pre-flight `git apply --check` on `patches/`. |
 | CI guardrails *(auto on push/PR)* | **Validate Builder** | `validate.yml` | Runs `scripts/validate.py`, unit tests, `bash -n`, `shellcheck`, and SHA-256-verified `actionlint`. |
 | Storage & cache hygiene *(daily)* | **Cleanup** | `cleanup.yml` | Trims old workflow runs and stale `ccache` entries while preserving newest source caches and `toolchain-v1-*`. |
@@ -135,7 +139,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 - **Checksum-Verified Downloads**: All URL toolchains and `HDiffPatch v4.12.2` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`, configured in `config/runner.json`) are SHA-256 verified before extraction.
 - **Flexible `uname_run_id` Presets**: `auto` (source default: clean on GKI 6.6, `-ab<run_id>` on 5.10), `ab`, `dirty`, `run`, `date`, `off`, or custom text.
 - **One-Time Clean Boot Backup on Device**: `ak3/anykernel.sh` and `ak3/anykernel-patch.sh` back up `/sdcard/marble-kernel-backup/boot-marble<slot>-<timestamp>.img` once per active slot and skip duplicate backups automatically.
-- **Structured Provenance, Auto-Changelog & Failure Diagnostics**: Every build writes `build-manifest.json`, `build-info.txt`, `reproduce.json` (`gh workflow run` recipe), `kernel-audit.json`, `build-stats.json`, `kernel-changelog.txt` (recent commits in Step Summary and Release Notes), `.sha256`, and compact failure excerpts (`scripts/extract_build_error.py`).
+- **Structured Provenance, SLSA Attestations & Release Diff**: Every build writes `build-manifest.json`, `build-info.txt`, `reproduce.json` (used by `reproduce.yml`), `kernel-audit.json`, `build-stats.json`, `kernel-changelog.txt`, and `.sha256`. Release jobs sign ZIP/`boot.img` outputs with **SLSA Build Provenance** (`actions/attest@v4`, verifiable via `gh attestation verify`) and compare `Image` size, `.ko`/DTB counts, and key `.config` flags against the previous release (`scripts/diff_release_audit.py`).
 
 ---
 
@@ -146,7 +150,11 @@ Add these repository secrets in GitHub to receive build summaries (and the flash
 - `TELEGRAM_CHAT_ID` *(comma-separated list supported; append `:<topic_id>` such as `-1001234567890:42` for a forum supergroup topic)*
 - `TELEGRAM_TOPIC_ID` *(optional secret or repository variable for a default forum `message_thread_id`)*
 
-Set repository variable `TELEGRAM_SEND_ZIP=false` if you prefer text-only notifications.
+Optional repository variables:
+- `TELEGRAM_TOPIC_MAP` — route different sources to dedicated forum topics (e.g. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
+- `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable the inline `[📦 Releases]` / `[🌐 Hub]` (and `[📋 Run Logs]` on failure) buttons (default `true`).
+- `KERNEL_HUB_URL` — your GitHub Pages Kernel Hub URL to include a `[🌐 Hub]` inline button.
+- `TELEGRAM_SEND_ZIP=false` — send text-only notifications without uploading the ZIP.
 
 ---
 

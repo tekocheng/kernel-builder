@@ -1,0 +1,414 @@
+"""Unit tests for Web Kernel Hub, SLSA attestation wiring, Telegram buttons/topic map,
+dry-run stage, release audit diff, one-click reproduce, and toolchain auto-bump."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from scripts import audit_kernel, bump_toolchain, diff_release_audit, dispatch_reproduce, generate_release_notes
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class TestReleaseDiffAndAudit(unittest.TestCase):
+    def test_audit_records_tracked_config(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / ".config"
+            cfg.write_text(
+                "\n".join(
+                    [
+                        "CONFIG_LTO_CLANG=y",
+                        "CONFIG_LTO_CLANG_THIN=y",
+                        "CONFIG_CFI_CLANG=y",
+                        "CONFIG_KSU=y",
+                        "CONFIG_KSU_SUSFS=y",
+                        '# CONFIG_NOMOUNT is not set',
+                        'CONFIG_DEFAULT_TCP_CONG="bbr"',
+                        "CONFIG_MI_THERMAL_MULTI_CHARGE=y",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            audit = audit_kernel.build_kernel_audit(config_file=cfg)
+            tracked = audit["config"]["tracked"]
+            self.assertEqual(tracked["LTO_CLANG_THIN"], "y")
+            self.assertEqual(tracked["DEFAULT_TCP_CONG"], "bbr")
+            self.assertEqual(tracked["MI_THERMAL_MULTI_CHARGE"], "y")
+            self.assertNotIn("NOMOUNT", tracked)
+
+    def test_marker_roundtrip_and_diff_regression_warnings(self) -> None:
+        prev_snap = {
+            "v": 1,
+            "device": "marble",
+            "source": "evolutionx",
+            "entries": [
+                {
+                    "key": "evolutionx/kernelsu-next",
+                    "zip_name": "marble-evox-1.zip",
+                    "image_size_bytes": 40 * 1024 * 1024,
+                    "modules_count": 42,
+                    "dtbs_count": 3,
+                    "lto": "full",
+                    "cfi": "y",
+                    "tracked": {"LTO_CLANG_FULL": "y", "CFI_CLANG": "y", "TCP_CONG_BBR": "y"},
+                }
+            ],
+        }
+        cur_snap = {
+            "v": 1,
+            "device": "marble",
+            "source": "evolutionx",
+            "entries": [
+                {
+                    "key": "evolutionx/kernelsu-next",
+                    "zip_name": "marble-evox-2.zip",
+                    "image_size_bytes": 43 * 1024 * 1024,
+                    "modules_count": 40,
+                    "dtbs_count": 3,
+                    "lto": "thin",
+                    "cfi": "n",
+                    "tracked": {"LTO_CLANG_THIN": "y", "MI_THERMAL_MULTI_CHARGE": "y"},
+                }
+            ],
+        }
+        marker = diff_release_audit.encode_marker("release-audit", prev_snap)
+        parsed = diff_release_audit.parse_audit_marker(f"hello\n{marker}\n")
+        self.assertEqual(parsed, prev_snap)
+
+        diff = diff_release_audit.diff_snapshots(cur_snap, prev_snap, "marble-r10")
+        self.assertEqual(len(diff["rows"]), 1)
+        warnings_text = "\n".join(diff["warnings"])
+        self.assertIn("+3.00 MiB", warnings_text)
+        self.assertIn("Modules dropped (42 -> 40)", warnings_text)
+        self.assertIn("CFI disabled (y -> n)", warnings_text)
+        self.assertIn("LTO downgraded (full -> thin)", warnings_text)
+
+        md = diff_release_audit.render_diff_markdown(diff)
+        self.assertIn("Diff vs Previous Release (`marble-r10`)", md)
+        self.assertIn("> [!WARNING]", md)
+        self.assertIn("+CONFIG_MI_THERMAL_MULTI_CHARGE=y", md)
+        self.assertIn("-CONFIG_TCP_CONG_BBR (was y)", md)
+
+    def test_find_previous_release_skips_current_tag(self) -> None:
+        prev_marker = diff_release_audit.encode_marker(
+            "release-audit",
+            {"v": 1, "device": "marble", "source": "aospa-shadedark", "entries": [{"key": "aospa"}]},
+        )
+        fake_releases = [
+            {"tag_name": "marble-aospa-r50", "body": prev_marker},
+            {"tag_name": "marble-aospa-r49", "body": f"notes\n{prev_marker}"},
+        ]
+        found = diff_release_audit.find_previous_release_audit(
+            "owner/repo",
+            device="marble",
+            source="aospa-shadedark",
+            current_tag="marble-aospa-r50",
+            getter=lambda _u, **_kw: json.dumps(fake_releases),
+        )
+        self.assertIsNotNone(found)
+        assert found is not None
+        self.assertEqual(found[0], "marble-aospa-r49")
+
+    def test_generate_release_notes_embeds_markers_diff_and_slsa(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            art = Path(td) / "art"
+            art.mkdir()
+            (art / "build-manifest.json").write_text(
+                json.dumps(
+                    {
+                        "device": {"key": "marble", "name1": "marble", "name2": "marblein"},
+                        "source": {"key": "evolutionx", "display": "Evolution X", "rom": "EvoX", "commit": "abcdef123456"},
+                        "manager": {"key": "kernelsu-next", "display": "KernelSU-Next", "commit": "1234567890ab"},
+                        "features": {"susfs": False},
+                        "toolchain": {"name": "android-r510928"},
+                        "build": {
+                            "scope": "image-only",
+                            "lto": "thin",
+                            "kernel_release": "6.6.144",
+                            "audit": {"image_size_bytes": 42_000_000, "modules_count": 0, "dtbs_count": 0, "config": {"lto": "thin", "cfi": "y", "tracked": {"KSU": "y"}}},
+                        },
+                        "artifacts": [{"name": "marble-evox.zip", "size_bytes": 18_000_000, "sha256": "a" * 64}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (art / "reproduce.json").write_text(
+                json.dumps({"workflow": "build-advanced.yml", "inputs": {"device": "marble", "kernel_source": "evolutionx"}}),
+                encoding="utf-8",
+            )
+            notes = generate_release_notes.generate_release_notes(
+                art,
+                diff_markdown="### Diff vs Previous Release (`marble-r9`)\n\nAll good.",
+                repository="tekocheng/kernel-builder",
+            )
+            self.assertIn("gh attestation verify <filename>.zip -R tekocheng/kernel-builder", notes)
+            self.assertIn("Diff vs Previous Release (`marble-r9`)", notes)
+            self.assertIsNotNone(diff_release_audit.parse_audit_marker(notes))
+            repro = diff_release_audit.parse_reproduce_marker(notes)
+            self.assertIsNotNone(repro)
+            assert repro is not None
+            self.assertEqual(repro["items"][0]["workflow"], "build-advanced.yml")
+
+
+class TestDispatchReproduce(unittest.TestCase):
+    def test_load_from_release_tag_marker_and_run_fallback(self) -> None:
+        marker = diff_release_audit.encode_marker(
+            "release-reproduce",
+            {"v": 1, "items": [{"workflow": "build-aospa.yml", "inputs": {"device": "marble", "manager": "kernelsu"}}]},
+        )
+        fake = [
+            {"tag_name": "marble-aospa-r10", "body": f"notes\n{marker}"},
+            {"tag_name": "marble-aospa-r9", "body": "Built from workflow run [#9](https://github.com/o/r/actions/runs/987654321)."},
+        ]
+        items, fallback = dispatch_reproduce.load_from_release_tag(
+            "o/r", "marble-aospa-r10", getter=lambda _u, **_kw: json.dumps(fake).encode()
+        )
+        self.assertEqual(fallback, "")
+        self.assertEqual(items[0]["workflow"], "build-aospa.yml")
+
+        items2, fallback2 = dispatch_reproduce.load_from_release_tag(
+            "o/r", "marble-aospa-r9", getter=lambda _u, **_kw: json.dumps(fake).encode()
+        )
+        self.assertEqual(items2, [])
+        self.assertEqual(fallback2, "987654321")
+
+        # Fallback to /releases/tags/<tag> when tag is older than the first 50 releases.
+        def fake_older(url: str, **_kw: object) -> bytes:
+            if "/releases/tags/old-tag" in url:
+                return json.dumps({"tag_name": "old-tag", "body": f"notes\n{marker}"}).encode()
+            return json.dumps(fake).encode()
+
+        items3, fallback3 = dispatch_reproduce.load_from_release_tag("o/r", "old-tag", getter=fake_older)
+        self.assertEqual(fallback3, "")
+        self.assertEqual(items3[0]["workflow"], "build-aospa.yml")
+
+    def test_load_from_run_id_reads_artifact_zip(self) -> None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "reproduce.json",
+                json.dumps({"workflow": "build-aospa.yml", "inputs": {"device": "marble", "manager": "bakasu"}}),
+            )
+        zip_bytes = buf.getvalue()
+
+        def fake_get(url: str, **_kw: object) -> bytes:
+            if "/artifacts" in url:
+                return json.dumps(
+                    {"artifacts": [{"expired": False, "archive_download_url": "https://example.invalid/art.zip"}]}
+                ).encode()
+            return zip_bytes
+
+        items = dispatch_reproduce.load_from_run_id("o/r", "12345", getter=fake_get)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["inputs"]["manager"], "bakasu")
+
+    def test_filter_and_apply_overrides_across_workflows(self) -> None:
+        resolved, warnings = dispatch_reproduce.filter_and_apply_overrides(
+            "build-advanced.yml",
+            {
+                "device": "marble",
+                "kernel_source": "evolutionx",
+                "build_kernelsu": "true",
+                "manager_ref": "abcdef1234567890",
+                "bogus_key": "x",
+            },
+            override_manager="kernelsu-next,bakasu",
+            override_susfs="stable",
+            override_extra_kconfig="bbr",
+        )
+        self.assertEqual(resolved["build_kernelsu"], "false")
+        self.assertEqual(resolved["build_kernelsu_next"], "true")
+        self.assertEqual(resolved["build_bakasu"], "true")
+        self.assertEqual(resolved["build_sukisu_nova"], "false")
+        self.assertNotIn("manager_ref", resolved)
+        self.assertEqual(resolved["susfs"], "stable")
+        self.assertEqual(resolved["extra_kconfig"], "bbr")
+        self.assertNotIn("bogus_key", resolved)
+        self.assertTrue(any("bogus_key" in w for w in warnings))
+
+        resolved_aospa, _ = dispatch_reproduce.filter_and_apply_overrides(
+            "build-aospa.yml",
+            {"device": "marble", "manager": "kernelsu", "manager_ref": "abcdef1234567890"},
+            override_manager="sukisu",
+        )
+        self.assertEqual(resolved_aospa["manager"], "sukisu-nova")
+        self.assertNotIn("manager_ref", resolved_aospa)
+
+        resolved_pzqqt, pzqqt_warnings = dispatch_reproduce.filter_and_apply_overrides(
+            "build-pzqqt.yml",
+            {"variant": "melt", "susfs": "stable", "susfs_ref": "1234567890abcdef"},
+            override_manager="bakasu",
+            override_susfs="latest",
+        )
+        self.assertEqual(resolved_pzqqt["susfs"], "latest")
+        self.assertNotIn("susfs_ref", resolved_pzqqt)
+        self.assertTrue(any("override_manager" in w for w in pzqqt_warnings))
+
+        with self.assertRaises(SystemExit) as ctx:
+            dispatch_reproduce.filter_and_apply_overrides(
+                "build-aospa.yml",
+                {"device": "marble", "manager": "kernelsu"},
+                override_manager="none",
+            )
+        self.assertIn("Invalid value 'none'", str(ctx.exception))
+
+
+class TestBumpToolchain(unittest.TestCase):
+    SAMPLE_TOOLCHAINS = {
+        "android-r614150": {
+            "git": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",
+            "branch": "main-kernel",
+            "dir": "clang-r614150",
+            "notes": "Official Google AOSP clang-r614150.",
+        },
+        "alchemist-llvm-23": {
+            "url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261105/Alchemist-LLVM-23-20261105.tar.xz",
+            "sha256": "0" * 64,
+            "max_jobs": 2,
+            "notes": "Alchemist LLVM 23, release lto-20261105.",
+        },
+        "llvm-slim-23.1.7": {
+            "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz",
+            "sha256": "1" * 64,
+            "max_jobs": 2,
+            "notes": "Slim LLVM 23.1.7 from kernel.org.",
+        },
+    }
+
+    def test_bump_aosp_clang(self) -> None:
+        toolchains = json.loads(json.dumps(self.SAMPLE_TOOLCHAINS))
+        gitiles_json = ")]}'\n" + json.dumps({"entries": [{"name": "clang-r614150"}, {"name": "clang-r639965"}]})
+        res = bump_toolchain.compute_toolchain_bump(
+            toolchains,
+            "android-r614150",
+            getter=lambda _u, **_kw: gitiles_json,
+        )
+        self.assertTrue(res["changed"])
+        self.assertEqual(res["old_version"], "clang-r614150")
+        self.assertEqual(res["new_version"], "clang-r639965")
+        self.assertEqual(res["updated_entry"]["dir"], "clang-r639965")
+        self.assertIn("clang-r639965", res["updated_entry"]["notes"])
+
+    def test_bump_github_release_toolchain(self) -> None:
+        toolchains = json.loads(json.dumps(self.SAMPLE_TOOLCHAINS))
+        fake_rel = {
+            "tag_name": "lto-20261128",
+            "assets": [
+                {"name": "Alchemist-LLVM-23-20261128.tar.xz.sha256", "browser_download_url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261128/Alchemist-LLVM-23-20261128.tar.xz.sha256"},
+                {"name": "Alchemist-LLVM-23-20261128.tar.xz", "browser_download_url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261128/Alchemist-LLVM-23-20261128.tar.xz"},
+            ],
+        }
+        res = bump_toolchain.compute_toolchain_bump(
+            toolchains,
+            "alchemist-llvm-23",
+            getter=lambda _u, **_kw: json.dumps(fake_rel),
+            hasher=lambda _u: ("f" * 64, 150 * 1024 * 1024),
+        )
+        self.assertTrue(res["changed"])
+        self.assertEqual(res["new_version"], "lto-20261128")
+        self.assertEqual(res["updated_entry"]["sha256"], "f" * 64)
+        self.assertTrue(res["updated_entry"]["url"].endswith("Alchemist-LLVM-23-20261128.tar.xz"))
+
+    def test_bump_kernel_org_slim_llvm(self) -> None:
+        toolchains = json.loads(json.dumps(self.SAMPLE_TOOLCHAINS))
+        fake_rel = {"tag_name": "llvmorg-23.1.8", "published_at": "2026-12-01T00:00:00Z", "html_url": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8"}
+        res = bump_toolchain.compute_toolchain_bump(
+            toolchains,
+            "llvm-slim-23.1.7",
+            getter=lambda _u, **_kw: json.dumps(fake_rel),
+            hasher=lambda _u: ("e" * 64, 80 * 1024 * 1024),
+        )
+        self.assertTrue(res["changed"])
+        self.assertEqual(res["new_version"], "23.1.8")
+        self.assertIn("llvm-23.1.8-x86_64.tar.xz", res["updated_entry"]["url"])
+
+
+class TestTelegramTopicMapAndButtons(unittest.TestCase):
+    def _run_notify(self, extra_env: dict[str, str]) -> str:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            log_file = tmp / "curl.log"
+            fake_curl = bin_dir / "curl"
+            fake_curl.write_text(
+                f"#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" > {log_file}\n",
+                encoding="utf-8",
+            )
+            fake_curl.chmod(fake_curl.stat().st_mode | stat.S_IEXEC)
+            rel_dir = tmp / "release"
+            rel_dir.mkdir()
+            (rel_dir / "kernel-release.txt").write_text("6.6.144-test\n", encoding="utf-8")
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+                "TELEGRAM_BOT_TOKEN": "123:abc",
+                "TELEGRAM_CHAT_ID": "-1001234567890",
+                "JOB_STATUS": "success",
+                "DEVICE": "marble",
+                "SOURCE": "evolutionx",
+                "MANAGER": "kernelsu-next",
+                "RELEASE_DIR": str(rel_dir),
+                "SEND_ZIP": "false",
+                "REPO_URL": "https://github.com/tekocheng/kernel-builder",
+                "RUN_URL": "https://github.com/tekocheng/kernel-builder/actions/runs/42",
+                "KERNEL_HUB_URL": "https://tekocheng.github.io/kernel-builder/",
+                **extra_env,
+            }
+            res = subprocess.run(
+                ["bash", str(ROOT / "scripts" / "notify_telegram.sh")],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
+
+    def test_topic_map_and_inline_buttons(self) -> None:
+        logged = self._run_notify({"TELEGRAM_TOPIC_MAP": "aospa-shadedark=11,evolutionx=77\r,melt=99"})
+        self.assertIn("message_thread_id=77", logged)
+        self.assertIn("reply_markup=", logged)
+        self.assertIn("Releases", logged)
+        self.assertIn("Hub", logged)
+        self.assertNotIn("example.invalid", logged)
+        # Minimalist caption guarantee: no Audit: or Changes: lines added.
+        self.assertNotIn("Audit:", logged)
+        self.assertNotIn("Changes:", logged)
+
+    def test_inline_buttons_can_be_disabled(self) -> None:
+        logged = self._run_notify({"TELEGRAM_INLINE_BUTTONS": "false"})
+        self.assertNotIn("reply_markup=", logged)
+
+
+class TestHubAndWorkflowWiring(unittest.TestCase):
+    def test_web_kernel_hub_exists_and_is_xss_safe(self) -> None:
+        hub = ROOT / "docs" / "index.html"
+        self.assertTrue(hub.is_file())
+        self.assertTrue((ROOT / "docs" / ".nojekyll").is_file())
+        text = hub.read_text(encoding="utf-8")
+        self.assertNotIn("innerHTML", text)
+        self.assertIn("gh attestation verify", text)
+        self.assertIn("ota.json", text)
+
+    def test_all_release_workflows_wire_slsa_and_diff(self) -> None:
+        for name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
+            text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("id-token: write", text, name)
+            self.assertIn("attestations: write", text, name)
+            self.assertIn("actions/attest@v4", text, name)
+            self.assertIn("scripts/diff_release_audit.py", text, name)
+            self.assertIn("TELEGRAM_TOPIC_MAP", text, name)
+
+
+if __name__ == "__main__":
+    unittest.main()

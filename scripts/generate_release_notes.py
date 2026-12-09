@@ -11,6 +11,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MANAGERS_JSON = ROOT / "config" / "managers.json"
 
+try:
+    from scripts.diff_release_audit import (
+        collect_audit_snapshot,
+        collect_reproduce_snapshot,
+        encode_marker,
+    )
+except ImportError:  # pragma: no cover - direct script invocation
+    import sys
+
+    sys.path.insert(0, str(ROOT))
+    from scripts.diff_release_audit import (
+        collect_audit_snapshot,
+        collect_reproduce_snapshot,
+        encode_marker,
+    )
+
 
 def _fmt_mib(size_bytes: int) -> str:
     return f"{size_bytes / (1024 * 1024):.2f} MiB"
@@ -295,6 +311,8 @@ def generate_release_notes(
     run_url: str = "",
     ota_url: str = "",
     fingerprint: str = "",
+    diff_markdown: str = "",
+    repository: str = "",
 ) -> str:
     managers_cfg = json.loads(managers_json.read_text(encoding="utf-8")) if managers_json.is_file() else {}
     std_manifests = sorted(artifacts_dir.rglob("build-manifest.json"))
@@ -329,6 +347,10 @@ def generate_release_notes(
             lines.append(f"- `{zp.name}` (`{_fmt_mib(zp.stat().st_size)}`) — SHA-256: `{sha}`")
         lines.append("")
 
+    if diff_markdown.strip():
+        lines.append(diff_markdown.strip())
+        lines.append("")
+
     if ota_url:
         lines.extend(
             [
@@ -339,15 +361,24 @@ def generate_release_notes(
             ]
         )
 
-    lines.extend(
-        [
-            "---",
-            "Verify downloads with `sha256sum -c <filename>.zip.sha256` before flashing.",
-            "",
-        ]
-    )
+    verify_line = "Verify downloads with `sha256sum -c <filename>.zip.sha256` before flashing."
+    if repository and "/" in repository:
+        verify_line = (
+            f"Verify downloads with `sha256sum -c <filename>.zip.sha256` or SLSA provenance via "
+            f"`gh attestation verify <filename>.zip -R {repository}` before flashing."
+        )
+    lines.extend(["---", verify_line, ""])
     if fingerprint:
         lines.append(f"<!-- autobuild-fingerprint:{fingerprint} -->")
+        lines.append("")
+
+    audit_snap = collect_audit_snapshot(artifacts_dir)
+    if audit_snap.get("entries"):
+        lines.append(encode_marker("release-audit", audit_snap))
+        lines.append("")
+    repro_snap = collect_reproduce_snapshot(artifacts_dir)
+    if repro_snap.get("items"):
+        lines.append(encode_marker("release-reproduce", repro_snap))
         lines.append("")
     return "\n".join(lines)
 
@@ -361,7 +392,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-url", default="", help="GitHub Actions run URL")
     parser.add_argument("--ota-url", default="", help="Optional URL to the release ota.json asset")
     parser.add_argument("--fingerprint", default="", help="Optional auto-build upstream fingerprint marker")
+    parser.add_argument("--diff-file", type=Path, default=None, help="Optional Markdown file with diff vs previous release")
+    parser.add_argument("--repository", default="", help="Optional GitHub repository (owner/repo) for SLSA verify command")
     args = parser.parse_args(argv)
+
+    diff_md = ""
+    if args.diff_file is not None and args.diff_file.is_file():
+        diff_md = args.diff_file.read_text(encoding="utf-8")
 
     notes = generate_release_notes(
         args.artifacts_dir,
@@ -370,6 +407,8 @@ def main(argv: list[str] | None = None) -> int:
         run_url=args.run_url,
         ota_url=args.ota_url,
         fingerprint=args.fingerprint,
+        diff_markdown=diff_md,
+        repository=args.repository,
     )
     args.output.write_text(notes, encoding="utf-8")
     return 0

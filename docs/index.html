@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kernel Hub — Automated Android Kernel Releases</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #1a2435;
+      --border: #263349;
+      --text: #e6edf7;
+      --muted: #8fa1ba;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --green: #34d399;
+      --amber: #fbbf24;
+      --radius: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --bg: #f4f7fb;
+        --surface: #ffffff;
+        --surface-2: #eef3f9;
+        --border: #d7e0ec;
+        --text: #0f172a;
+        --muted: #52637a;
+        --accent: #0284c7;
+        --accent-soft: rgba(2, 132, 199, 0.11);
+        --green: #059669;
+        --amber: #d97706;
+      }
+    }
+    [data-theme="light"] {
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --surface-2: #eef3f9;
+      --border: #d7e0ec;
+      --text: #0f172a;
+      --muted: #52637a;
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.11);
+      --green: #059669;
+      --amber: #d97706;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 20px 16px 64px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      letter-spacing: -0.02em;
+    }
+    .brand p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .header-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.85rem;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .btn:hover { border-color: var(--accent); background: var(--surface-2); }
+    .btn-primary {
+      background: var(--accent);
+      color: #03131d;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn-primary:hover { filter: brightness(1.08); background: var(--accent); }
+    .controls {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .search-box {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+    }
+    .search-box:focus { border-color: var(--accent); }
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .filter-label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    .pill {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .pill.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+    .grid {
+      display: grid;
+      gap: 14px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+    }
+    .card-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 1.08rem;
+      word-break: break-word;
+    }
+    .card-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-top: 4px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .badge-latest { border-color: var(--green); color: var(--green); }
+    .badge-pre { border-color: var(--amber); color: var(--amber); }
+    .uname-line {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      background: var(--surface-2);
+      padding: 8px 10px;
+      border-radius: 8px;
+      overflow-x: auto;
+      white-space: nowrap;
+      border: 1px solid var(--border);
+    }
+    .asset-list {
+      display: grid;
+      gap: 8px;
+    }
+    .asset-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .asset-info {
+      min-width: 0;
+      flex: 1 1 240px;
+    }
+    .asset-name {
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      font-weight: 600;
+      word-break: break-all;
+    }
+    .asset-size {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .asset-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    details {
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+    summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 0.84rem;
+      user-select: none;
+    }
+    .notes-pre {
+      margin: 10px 0 0;
+      padding: 10px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 300px;
+      overflow: auto;
+    }
+    .empty {
+      text-align: center;
+      padding: 40px 20px;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      color: var(--muted);
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--accent);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 100;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1 id="hub-title">Kernel Hub</h1>
+        <p id="hub-subtitle">Automated Android kernel releases with SHA-256, FKM OTA JSON &amp; SLSA provenance</p>
+      </div>
+      <div class="header-actions">
+        <a id="repo-link" class="btn" href="https://github.com/tekocheng/kernel-builder" target="_blank" rel="noopener">GitHub Repo</a>
+        <a id="releases-link" class="btn" href="https://github.com/tekocheng/kernel-builder/releases" target="_blank" rel="noopener">All Releases</a>
+        <button id="theme-toggle" class="btn" type="button">Theme</button>
+      </div>
+    </header>
+
+    <section class="controls" aria-label="Filter releases">
+      <input id="search-input" class="search-box" type="search" placeholder="Search by ROM, tag, filename, uname, or manager..." />
+      <div id="source-filters" class="filter-row"></div>
+      <div id="manager-filters" class="filter-row"></div>
+    </section>
+
+    <div class="status-bar">
+      <span id="status-text">Loading releases...</span>
+      <span id="repo-pill"></span>
+    </div>
+
+    <main id="releases-grid" class="grid"></main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      const SOURCES = ["All", "AOSPA", "Evolution X", "LineageOS", "InfinityX", "Shinkai", "Lunaris", "Bouquet", "Melt", "Custom"];
+      const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "Menu"];
+      const IGNORED_TAGS = new Set(["melt-seed"]);
+
+      function detectRepo() {
+        const params = new URLSearchParams(window.location.search);
+        const q = (params.get("repo") || "").trim();
+        if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(q)) return q;
+        const host = window.location.hostname || "";
+        if (host.endsWith(".github.io")) {
+          const owner = host.slice(0, -".github.io".length);
+          const seg = (window.location.pathname || "").split("/").filter(Boolean)[0];
+          if (owner && seg) return `${owner}/${seg}`;
+        }
+        return "tekocheng/kernel-builder";
+      }
+
+      const repo = detectRepo();
+      const repoUrl = `https://github.com/${repo}`;
+      document.getElementById("repo-link").href = repoUrl;
+      document.getElementById("releases-link").href = `${repoUrl}/releases`;
+      document.getElementById("repo-pill").textContent = repo;
+      document.getElementById("hub-title").textContent = `${repo.split("/")[1]} Hub`;
+
+      const themeBtn = document.getElementById("theme-toggle");
+      themeBtn.addEventListener("click", () => {
+        const cur = document.documentElement.getAttribute("data-theme");
+        const next = cur === "light" ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", next);
+      });
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+      }
+
+      async function copyText(text, label) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(`Copied ${label}`);
+        } catch {
+          showToast(`Copy failed — ${label}`);
+        }
+      }
+
+      function fmtMiB(bytes) {
+        if (!bytes || bytes <= 0) return "0 MiB";
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+      }
+
+      function parseUname(body) {
+        if (!body) return "";
+        const m = body.match(/Kernel\s+`uname`\s*\|\s*`([^`]+)`/i);
+        return m ? m[1] : "";
+      }
+
+      function parseShaMap(body) {
+        const map = {};
+        if (!body) return map;
+        const sections = body.split(/^###\s+`/m);
+        for (const sec of sections) {
+          const nameMatch = sec.match(/^([^`]+)`/);
+          const shaMatch = sec.match(/\b([0-9a-f]{64})\b/i);
+          if (nameMatch && shaMatch) {
+            map[nameMatch[1]] = shaMatch[1].toLowerCase();
+          }
+        }
+        return map;
+      }
+
+      function stripMarkers(body) {
+        return (body || "").replace(/<!--[\s\S]*?-->/g, "").trim();
+      }
+
+      function classifyText(rel) {
+        const assets = (rel.assets || []).map((a) => a.name).join(" ");
+        return `${rel.tag_name || ""} ${rel.name || ""} ${assets} ${rel.body || ""}`.toLowerCase();
+      }
+
+      function matchSource(haystack, source) {
+        if (source === "All") return true;
+        const map = {
+          "AOSPA": ["aospa", "calcite"],
+          "Evolution X": ["evolutionx", "evolution x", "evox"],
+          "LineageOS": ["lineage"],
+          "InfinityX": ["infinityx"],
+          "Shinkai": ["shinkai"],
+          "Lunaris": ["lunaris"],
+          "Bouquet": ["bouquet"],
+          "Melt": ["melt"],
+          "Custom": ["custom"],
+        };
+        return (map[source] || [source.toLowerCase()]).some((tok) => haystack.includes(tok));
+      }
+
+      function matchManager(haystack, mgr) {
+        if (mgr === "All") return true;
+        if (mgr === "KernelSU-Next") return haystack.includes("kernelsu-next") || haystack.includes("ksunext");
+        if (mgr === "KernelSU") return /\bkernelsu\b/.test(haystack) && !haystack.includes("kernelsu-next");
+        if (mgr === "SukiSU") return haystack.includes("sukisu");
+        if (mgr === "BakaSU") return haystack.includes("bakasu");
+        if (mgr === "Menu") return haystack.includes("menu") || haystack.includes("image-menu");
+        return true;
+      }
+
+      let allReleases = [];
+      let activeSource = "All";
+      let activeManager = "All";
+
+      function buildPills(containerId, label, items, getActive, onSelect) {
+        const root = document.getElementById(containerId);
+        root.textContent = "";
+        const lbl = document.createElement("span");
+        lbl.className = "filter-label";
+        lbl.textContent = label;
+        root.appendChild(lbl);
+        for (const item of items) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pill" + (getActive() === item ? " active" : "");
+          btn.textContent = item;
+          btn.addEventListener("click", () => {
+            onSelect(item);
+            renderFilters();
+            renderReleases();
+          });
+          root.appendChild(btn);
+        }
+      }
+
+      function renderFilters() {
+        buildPills("source-filters", "Source", SOURCES, () => activeSource, (v) => { activeSource = v; });
+        buildPills("manager-filters", "Manager", MANAGERS, () => activeManager, (v) => { activeManager = v; });
+      }
+
+      function createButton(label, onClick, primary = false) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = primary ? "btn btn-primary" : "btn";
+        btn.textContent = label;
+        btn.addEventListener("click", onClick);
+        return btn;
+      }
+
+      function createLink(label, href, primary = false) {
+        const a = document.createElement("a");
+        a.className = primary ? "btn btn-primary" : "btn";
+        a.textContent = label;
+        a.href = href;
+        a.target = "_blank";
+        a.rel = "noopener";
+        return a;
+      }
+
+      function renderReleases() {
+        const grid = document.getElementById("releases-grid");
+        const status = document.getElementById("status-text");
+        const query = (document.getElementById("search-input").value || "").trim().toLowerCase();
+
+        const filtered = allReleases.filter((rel) => {
+          const hay = classifyText(rel);
+          if (!matchSource(hay, activeSource)) return false;
+          if (!matchManager(hay, activeManager)) return false;
+          if (query && !hay.includes(query)) return false;
+          return true;
+        });
+
+        status.textContent = `Showing ${filtered.length} of ${allReleases.length} release(s)`;
+        grid.textContent = "";
+
+        if (!filtered.length) {
+          const empty = document.createElement("div");
+          empty.className = "empty";
+          empty.textContent = allReleases.length
+            ? "No releases match the current filters."
+            : "No public kernel releases published yet. Publish a release on GitHub to see it here automatically.";
+          grid.appendChild(empty);
+          return;
+        }
+
+        filtered.forEach((rel, idx) => {
+          const card = document.createElement("article");
+          card.className = "card";
+
+          const top = document.createElement("div");
+          top.className = "card-top";
+          const titleWrap = document.createElement("div");
+
+          const h2 = document.createElement("h2");
+          h2.className = "card-title";
+          h2.textContent = rel.name || rel.tag_name;
+          titleWrap.appendChild(h2);
+
+          const meta = document.createElement("div");
+          meta.className = "card-meta";
+          const tagBadge = document.createElement("span");
+          tagBadge.className = "badge";
+          tagBadge.textContent = rel.tag_name;
+          meta.appendChild(tagBadge);
+
+          if (idx === 0 && activeSource === "All" && activeManager === "All" && !query) {
+            const latest = document.createElement("span");
+            latest.className = "badge badge-latest";
+            latest.textContent = "Latest";
+            meta.appendChild(latest);
+          }
+          if (rel.prerelease) {
+            const pre = document.createElement("span");
+            pre.className = "badge badge-pre";
+            pre.textContent = "Pre-release";
+            meta.appendChild(pre);
+          }
+          const dateSpan = document.createElement("span");
+          const pub = rel.published_at || rel.created_at || "";
+          dateSpan.textContent = pub ? pub.slice(0, 10) : "";
+          meta.appendChild(dateSpan);
+
+          titleWrap.appendChild(meta);
+          top.appendChild(titleWrap);
+
+          const topActions = document.createElement("div");
+          topActions.className = "asset-actions";
+          const otaAsset = (rel.assets || []).find((a) => a.name === "ota.json");
+          if (otaAsset) {
+            topActions.appendChild(createButton("Copy OTA URL", () => copyText(otaAsset.browser_download_url, "OTA JSON URL")));
+          }
+          topActions.appendChild(createLink("GitHub Release", rel.html_url));
+          top.appendChild(topActions);
+          card.appendChild(top);
+
+          const uname = parseUname(rel.body || "");
+          if (uname) {
+            const unameEl = document.createElement("div");
+            unameEl.className = "uname-line";
+            unameEl.textContent = `uname: ${uname}`;
+            card.appendChild(unameEl);
+          }
+
+          const shaMap = parseShaMap(rel.body || "");
+          const downloadables = (rel.assets || []).filter((a) => a.name.endsWith(".zip") || a.name.endsWith(".img"));
+          if (downloadables.length) {
+            const list = document.createElement("div");
+            list.className = "asset-list";
+            for (const asset of downloadables) {
+              const row = document.createElement("div");
+              row.className = "asset-row";
+
+              const info = document.createElement("div");
+              info.className = "asset-info";
+              const nameEl = document.createElement("div");
+              nameEl.className = "asset-name";
+              nameEl.textContent = asset.name;
+              const sizeEl = document.createElement("div");
+              sizeEl.className = "asset-size";
+              sizeEl.textContent = `${fmtMiB(asset.size)} · ${asset.download_count || 0} downloads`;
+              info.appendChild(nameEl);
+              info.appendChild(sizeEl);
+              row.appendChild(info);
+
+              const actions = document.createElement("div");
+              actions.className = "asset-actions";
+              actions.appendChild(createLink("Download", asset.browser_download_url, asset.name.endsWith(".zip")));
+
+              if (shaMap[asset.name]) {
+                actions.appendChild(createButton("SHA-256", () => copyText(shaMap[asset.name], "SHA-256")));
+              }
+              const stem = asset.name.replace(/\.(zip|img)$/i, "");
+              const perOta = (rel.assets || []).find((a) => a.name === `ota-${stem}.json`);
+              if (perOta) {
+                actions.appendChild(createButton("OTA JSON", () => copyText(perOta.browser_download_url, "variant OTA URL")));
+              }
+              actions.appendChild(
+                createButton("SLSA Verify", () =>
+                  copyText(`gh attestation verify ${asset.name} -R ${repo}`, "SLSA verify command")
+                )
+              );
+              row.appendChild(actions);
+              list.appendChild(row);
+            }
+            card.appendChild(list);
+          }
+
+          const cleanNotes = stripMarkers(rel.body || "");
+          if (cleanNotes) {
+            const det = document.createElement("details");
+            const sum = document.createElement("summary");
+            sum.textContent = "Release notes & changelog";
+            const pre = document.createElement("pre");
+            pre.className = "notes-pre";
+            pre.textContent = cleanNotes;
+            det.appendChild(sum);
+            det.appendChild(pre);
+            card.appendChild(det);
+          }
+
+          grid.appendChild(card);
+        });
+      }
+
+      async function loadReleases() {
+        const status = document.getElementById("status-text");
+        try {
+          const resp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, {
+            headers: { Accept: "application/vnd.github+json" },
+          });
+          if (!resp.ok) {
+            throw new Error(`GitHub API returned HTTP ${resp.status}`);
+          }
+          const data = await resp.json();
+          allReleases = (Array.isArray(data) ? data : []).filter(
+            (rel) => !rel.draft && !IGNORED_TAGS.has(String(rel.tag_name || "").toLowerCase())
+          );
+          renderReleases();
+        } catch (err) {
+          status.textContent = `Could not load releases (${err.message}).`;
+          const grid = document.getElementById("releases-grid");
+          grid.textContent = "";
+          const empty = document.createElement("div");
+          empty.className = "empty";
+          empty.textContent = "GitHub API rate limit or network error. Use the 'All Releases' button above to browse directly on GitHub.";
+          grid.appendChild(empty);
+        }
+      }
+
+      document.getElementById("search-input").addEventListener("input", renderReleases);
+      renderFilters();
+      loadReleases();
+    })();
+  </script>
+</body>
+</html>

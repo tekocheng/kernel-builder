@@ -1,0 +1,80 @@
+name: Reproduce Build
+
+# One-click rebuild workflow: give a prior Release tag or Workflow Run ID and optional
+# overrides, and this workflow resolves its reproduce.json and dispatches the exact matching
+# kernel build workflow via gh workflow run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to reproduce (e.g. marble-aospa-r42; leave blank if using run_id)"
+        type: string
+        default: ""
+      run_id:
+        description: "Workflow run ID to reproduce (e.g. 12345678901; used when release_tag is blank)"
+        type: string
+        default: ""
+      artifact_index:
+        description: "1-based index on multi-ZIP releases/runs (1 = first build entry)"
+        type: string
+        default: "1"
+      override_manager:
+        description: "Optional override for manager/managers (leave blank to keep original)"
+        type: string
+        default: ""
+      override_susfs:
+        description: "Optional override for susfs channel (none, latest, stable; leave blank to keep original)"
+        type: string
+        default: ""
+      override_extra_kconfig:
+        description: "Optional override for extra_kconfig (leave blank to keep original)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Preview resolved workflow & inputs in Step Summary without dispatching"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  reproduce:
+    name: Resolve & dispatch rebuild
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve reproduce.json and dispatch workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_RELEASE_TAG: ${{ inputs.release_tag }}
+          IN_RUN_ID: ${{ inputs.run_id }}
+          IN_ARTIFACT_INDEX: ${{ inputs.artifact_index }}
+          IN_OVERRIDE_MANAGER: ${{ inputs.override_manager }}
+          IN_OVERRIDE_SUSFS: ${{ inputs.override_susfs }}
+          IN_OVERRIDE_EXTRA_KCONFIG: ${{ inputs.override_extra_kconfig }}
+          IN_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(
+            --repository "${GITHUB_REPOSITORY}"
+            --ref "${GITHUB_REF_NAME}"
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+          )
+          [[ -n "${IN_RELEASE_TAG}" ]] && args+=(--release-tag "${IN_RELEASE_TAG}")
+          [[ -n "${IN_RUN_ID}" ]] && args+=(--run-id "${IN_RUN_ID}")
+          if [[ "${IN_ARTIFACT_INDEX}" =~ ^[0-9]+$ && "${IN_ARTIFACT_INDEX}" -ge 1 ]]; then
+            args+=(--artifact-index "${IN_ARTIFACT_INDEX}")
+          fi
+          [[ -n "${IN_OVERRIDE_MANAGER}" ]] && args+=(--override-manager "${IN_OVERRIDE_MANAGER}")
+          [[ -n "${IN_OVERRIDE_SUSFS}" ]] && args+=(--override-susfs "${IN_OVERRIDE_SUSFS}")
+          [[ -n "${IN_OVERRIDE_EXTRA_KCONFIG}" ]] && args+=(--override-extra-kconfig "${IN_OVERRIDE_EXTRA_KCONFIG}")
+          [[ "${IN_DRY_RUN}" == "true" ]] && args+=(--dry-run)
+          python3 scripts/dispatch_reproduce.py "${args[@]}"

@@ -91,6 +91,50 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
     )
     enabled_features = [name for name, active in feature_checks if active]
 
+    tracked_keys = (
+        "LTO_CLANG",
+        "LTO_CLANG_FULL",
+        "LTO_CLANG_THIN",
+        "LTO_NONE",
+        "CFI_CLANG",
+        "CFI",
+        "SHADOW_CALL_STACK",
+        "KSU",
+        "KSU_SUSFS",
+        "NOMOUNT",
+        "DEFAULT_TCP_CONG",
+        "TCP_CONG_BBR",
+        "TCP_CONG_WESTWOOD",
+        "TCP_CONG_CUBIC",
+        "WIREGUARD",
+        "NTFS3_FS",
+        "EXFAT_FS",
+        "EROFS_FS",
+        "OVERLAY_FS",
+        "F2FS_FS",
+        "ZRAM",
+        "ZRAM_DEF_COMP",
+        "BPF_JIT_ALWAYS_ON",
+        "SYSVIPC",
+        "POSIX_MQUEUE",
+        "IPC_NS",
+        "PID_NS",
+        "DEVTMPFS",
+        "CGROUP_PIDS",
+        "CGROUP_DEVICE",
+        "PREEMPT",
+        "PREEMPT_RT",
+        "HZ",
+        "MI_THERMAL_MULTI_CHARGE",
+        "USB_CONFIGFS_F_HID",
+        "CIFS",
+    )
+    tracked_config = {
+        key: _unquote(cfg[key])
+        for key in tracked_keys
+        if key in cfg and cfg[key] != "n"
+    }
+
     return {
         "lto": lto,
         "cfi": cfi,
@@ -100,6 +144,7 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
         "nomount": nomount,
         "tcp_cong": tcp_cong,
         "features": enabled_features,
+        "tracked": tracked_config,
     }
 
 
