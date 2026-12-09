@@ -20,6 +20,29 @@ reset_kernel_tree() {
   git -C "${KERNEL_DIR}" clean -ffdq -e out
 }
 
+apply_common_variant_patches() {
+  apply_nomount
+  apply_droidspaces
+  apply_custom_patches
+}
+
+prepare_clean_variant_tree() {
+  reset_kernel_tree
+  apply_common_variant_patches
+}
+
+record_menu_variant_commit() {
+  local label="$1"
+  record_manager_commit
+  printf '%s=%s\n' "${label}" "$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt")" >> "${RELEASE}/manager-commits.txt"
+}
+
+record_menu_variant_version() {
+  local label="$1"
+  record_manager_version
+  printf '%s=%s\n' "${label}" "$(tr -d '[:space:]' < "${RELEASE}/manager-version.txt")" >> "${RELEASE}/manager-versions.txt"
+}
+
 load_manager() {
   local key="$1" susfs_flag="${2:-${SUSFS_REQUESTED}}"
   python3 "${ROOT}/scripts/plan.py" manager-env --manager "${key}" --susfs "${susfs_flag}" \
@@ -29,12 +52,34 @@ load_manager() {
   source "${SRC}/manager-${key}.env"
 }
 
+finalize_menu_metadata() {
+  local -a managers displays=()
+  local key display wants any_susfs=false joined_displays="" name
+  read -r -a managers <<< "${MANAGER_LIST:-${MANAGER}}"
+  while IFS=';' read -r key display wants; do
+    [[ -n "${key}" ]] || continue
+    displays+=("${display}")
+    [[ "${wants}" == "true" ]] && any_susfs=true
+  done < "${SRC}/menu/entries.txt"
+  for name in "${displays[@]}"; do joined_displays+="${joined_displays:+, }${name}"; done
+  MANAGER="${managers[*]}"
+  MANAGER="${MANAGER// /,}"
+  MANAGER_DISPLAY="${joined_displays}"
+  MANAGER_REPO=""
+  MANAGER_REF=""
+  ENABLE_SUSFS="${any_susfs}"
+  paste -sd, "${RELEASE}/manager-commits.txt" > "${RELEASE}/manager-commit.txt"
+  paste -sd, "${RELEASE}/manager-versions.txt" > "${RELEASE}/manager-version.txt"
+  # Keep the stock image as release/Image: it is the one inside the ZIP.
+  cp -f "${SRC}/variants/Image_stock" "${RELEASE}/Image"
+}
+
 build_patch_variants() {
   [[ "${MANAGER}" != "none" ]] || die "build_scope=image-menu needs a root manager"
   [[ "${BUILD_SCOPE}" == "image-only" ]] || die "build_scope=image-menu needs an image-only build"
-  local -a managers displays
+  local -a managers
   read -r -a managers <<< "${MANAGER_LIST:-${MANAGER}}"
-  local key first=true any_susfs=false
+  local key first=true
   rm -rf "${SRC}/variants" "${SRC}/menu"
   mkdir -p "${SRC}/menu"
   : > "${SRC}/menu/entries.txt"
@@ -57,9 +102,7 @@ build_patch_variants() {
   apply_manager
 
   # NoMount, Droidspaces, and custom patches are part of every variant, so they go in before the stock build.
-  apply_nomount
-  apply_droidspaces
-  apply_custom_patches
+  apply_common_variant_patches
 
   log "Variant stock (no manager)"
   MANAGER=none
@@ -69,12 +112,9 @@ build_patch_variants() {
   save_variant stock
 
   # Remove the bootstrap manager and all temporary source changes before building menu variants.
-  # Reapply NoMount because reset_kernel_tree restores tracked files and removes untracked files.
+  # Reapply common patches because reset_kernel_tree restores tracked files and removes untracked files.
   log "Resetting the kernel tree after the stock variant"
-  reset_kernel_tree
-  apply_nomount
-  apply_droidspaces
-  apply_custom_patches
+  prepare_clean_variant_tree
 
   # One manager after the other, each on a clean tree: manager only, then manager plus SUSFS.
   for key in "${managers[@]}"; do
@@ -85,62 +125,38 @@ build_patch_variants() {
     ENABLE_SUSFS=false
     if [[ "${first}" != "true" ]]; then
       log "Resetting the kernel tree before ${MANAGER_DISPLAY}"
-      reset_kernel_tree
-      apply_nomount
-      apply_droidspaces
-      apply_custom_patches
+      prepare_clean_variant_tree
     fi
     first=false
     log "Variant ${key}: ${MANAGER_DISPLAY}"
     apply_manager
-    record_manager_commit
-    printf '%s=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt")" >> "${RELEASE}/manager-commits.txt"
+    record_menu_variant_commit "${key}"
     rm -f "${RELEASE}"/Image*
     make_kernel
-    record_manager_version
-    printf '%s=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-version.txt")" >> "${RELEASE}/manager-versions.txt"
+    record_menu_variant_version "${key}"
     save_variant "${key}"
     if [[ "${wants_susfs}" == "true" ]]; then
       log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
       if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
         log "Switching ${MANAGER_DISPLAY} ref for SUSFS variant: ${plain_manager_ref} -> ${susfs_manager_ref}"
-        reset_kernel_tree
-        apply_nomount
-        apply_droidspaces
-        apply_custom_patches
+        prepare_clean_variant_tree
         load_manager "${key}" "${SUSFS_REQUESTED}"
         apply_manager
-        record_manager_commit
-        printf '%s-susfs=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt")" >> "${RELEASE}/manager-commits.txt"
+        record_menu_variant_commit "${key}-susfs"
       fi
       ENABLE_SUSFS=true
       apply_susfs
       rm -f "${RELEASE}"/Image*
       make_kernel
       if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
-        record_manager_version
-        printf '%s-susfs=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-version.txt")" >> "${RELEASE}/manager-versions.txt"
+        record_menu_variant_version "${key}-susfs"
       fi
       save_variant "${key}-susfs"
-      any_susfs=true
     fi
     printf '%s;%s;%s\n' "${key}" "${MANAGER_DISPLAY}" "${wants_susfs}" >> "${SRC}/menu/entries.txt"
-    displays+=("${MANAGER_DISPLAY}")
   done
 
-  # Describe the whole menu for the metadata and the ZIP name.
-  local joined_displays="" name
-  for name in "${displays[@]}"; do joined_displays+="${joined_displays:+, }${name}"; done
-  MANAGER="${managers[*]}"
-  MANAGER="${MANAGER// /,}"
-  MANAGER_DISPLAY="${joined_displays}"
-  MANAGER_REPO=""
-  MANAGER_REF=""
-  ENABLE_SUSFS="${any_susfs}"
-  paste -sd, "${RELEASE}/manager-commits.txt" > "${RELEASE}/manager-commit.txt"
-  paste -sd, "${RELEASE}/manager-versions.txt" > "${RELEASE}/manager-version.txt"
-  # Keep the stock image as release/Image: it is the one inside the ZIP.
-  cp -f "${SRC}/variants/Image_stock" "${RELEASE}/Image"
+  finalize_menu_metadata
 }
 
 package_patch_zip() {
@@ -252,10 +268,7 @@ menu_stock_stage() {
   make_kernel
   save_variant stock
   log "Resetting the kernel tree after the stock variant"
-  reset_kernel_tree
-  apply_nomount
-  apply_droidspaces
-  apply_custom_patches
+  prepare_clean_variant_tree
 }
 
 menu_manager_stage() {
@@ -270,18 +283,13 @@ menu_manager_stage() {
   if [[ "${want_susfs}" != "true" ]]; then
     load_manager "${key}" false
     ENABLE_SUSFS=false
-    reset_kernel_tree
-    apply_nomount
-    apply_droidspaces
-    apply_custom_patches
+    prepare_clean_variant_tree
     log "Variant ${key}: ${MANAGER_DISPLAY}"
     apply_manager
-    record_manager_commit
-    printf '%s=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt")" >> "${RELEASE}/manager-commits.txt"
+    record_menu_variant_commit "${key}"
     rm -f "${RELEASE}"/Image*
     make_kernel
-    record_manager_version
-    printf '%s=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-version.txt")" >> "${RELEASE}/manager-versions.txt"
+    record_menu_variant_version "${key}"
     save_variant "${key}"
     if [[ "${manager_wants_susfs}" != "true" || "${SUSFS_CHOICE}" == "none" || "${SUSFS_CHOICE}" == "false" ]]; then
       printf '%s;%s;false\n' "${key}" "${MANAGER_DISPLAY}" >> "${SRC}/menu/entries.txt"
@@ -294,23 +302,18 @@ menu_manager_stage() {
     load_manager "${key}" false
     local plain_manager_ref="${MANAGER_REF}"
     load_manager "${key}" "${SUSFS_REQUESTED}"
-    reset_kernel_tree
-    apply_nomount
-    apply_droidspaces
-    apply_custom_patches
+    prepare_clean_variant_tree
     log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
     apply_manager
     if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
-      record_manager_commit
-      printf '%s-susfs=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt")" >> "${RELEASE}/manager-commits.txt"
+      record_menu_variant_commit "${key}-susfs"
     fi
     ENABLE_SUSFS=true
     apply_susfs
     rm -f "${RELEASE}"/Image*
     make_kernel
     if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
-      record_manager_version
-      printf '%s-susfs=%s\n' "${key}" "$(tr -d '[:space:]' < "${RELEASE}/manager-version.txt")" >> "${RELEASE}/manager-versions.txt"
+      record_menu_variant_version "${key}-susfs"
     fi
     save_variant "${key}-susfs"
     printf '%s;%s;true\n' "${key}" "${MANAGER_DISPLAY}" >> "${SRC}/menu/entries.txt"
@@ -318,24 +321,6 @@ menu_manager_stage() {
 }
 
 menu_package_stage() {
-  local -a managers displays=()
-  local key display wants any_susfs=false
-  read -r -a managers <<< "${MANAGER_LIST:-${MANAGER}}"
-  while IFS=';' read -r key display wants; do
-    [[ -n "${key}" ]] || continue
-    displays+=("${display}")
-    [[ "${wants}" == "true" ]] && any_susfs=true
-  done < "${SRC}/menu/entries.txt"
-  local joined_displays="" name
-  for name in "${displays[@]}"; do joined_displays+="${joined_displays:+, }${name}"; done
-  MANAGER="${managers[*]}"
-  MANAGER="${MANAGER// /,}"
-  MANAGER_DISPLAY="${joined_displays}"
-  MANAGER_REPO=""
-  MANAGER_REF=""
-  ENABLE_SUSFS="${any_susfs}"
-  paste -sd, "${RELEASE}/manager-commits.txt" > "${RELEASE}/manager-commit.txt"
-  paste -sd, "${RELEASE}/manager-versions.txt" > "${RELEASE}/manager-version.txt"
-  cp -f "${SRC}/variants/Image_stock" "${RELEASE}/Image"
+  finalize_menu_metadata
   package_patch_zip
 }
