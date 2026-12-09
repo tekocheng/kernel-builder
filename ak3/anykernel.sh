@@ -28,16 +28,31 @@ PATCH_VBMETA_FLAG=auto;
 # Kernel-only install: unpack the boot image but leave its ramdisk untouched.
 split_boot;
 
-# Keep a copy of the current boot image before replacing it. Best effort: a
-# recovery without writable storage prints a warning and the flash continues.
+# Keep a copy of the current boot image before replacing it. If a non-empty
+# backup for the active slot already exists, skip creating another backup so the
+# original clean boot image is preserved and internal storage is not filled up.
 backup_current_boot() {
   local backup_dir="/sdcard/marble-kernel-backup"
-  local stamp backup_img
+  local existing candidate stamp backup_img
+
+  existing=""
+  for candidate in "${backup_dir}/boot-marble${SLOT:-}-"*.img "${backup_dir}/boot-marble${SLOT:-}.img"; do
+    if [ -s "$candidate" ]; then
+      existing="$candidate"
+      break
+    fi
+  done
+
+  ui_print " ";
+  if [ -n "$existing" ]; then
+    ui_print "Existing boot backup found, skipping backup:";
+    ui_print "$existing";
+    return 0;
+  fi;
 
   stamp="$(date +%Y%m%d-%H%M%S 2>/dev/null || date +%s)";
   backup_img="${backup_dir}/boot-marble${SLOT:-}-${stamp}.img";
 
-  ui_print " ";
   ui_print "Backing up current boot image...";
   if [ -s "$BOOTIMG" ] && mkdir -p "$backup_dir" 2>/dev/null && cp -f "$BOOTIMG" "$backup_img" 2>/dev/null; then
     ui_print "Backup saved:";

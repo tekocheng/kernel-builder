@@ -38,6 +38,16 @@ on:
         description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntfs3, lz4, CONFIG_FOO=y)"
         type: string
         default: ""
+      toolchain:
+        description: "Compiler toolchain from config/toolchains.json (default: llvm-slim-23.1.7)"
+        type: choice
+        default: llvm-slim-23.1.7
+        options:
+          - llvm-slim-23.1.7
+          - alchemist-llvm-23
+          - android-r596125
+          - android-r614150
+          - llvm-23.1.7
       ksu_repo:
         description: "KernelSU repository (owner/repo)"
         type: string
@@ -89,6 +99,9 @@ jobs:
     timeout-minutes: 300
     env:
       CCACHE_DIR: /home/runner/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_NOHASHDIR: "true"
+      CCACHE_COMPRESS: "true"
       DIST_DIR: /home/runner/dist
 
     steps:
@@ -105,6 +118,7 @@ jobs:
           INPUT_MELT_RELEASE_ZIP_URL: ${{ inputs.melt_release_zip_url }}
           INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
           INPUT_EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
+          INPUT_TOOLCHAIN: ${{ inputs.toolchain || 'llvm-slim-23.1.7' }}
           INPUT_KSU_REPO: ${{ inputs.ksu_repo }}
           INPUT_KSU_REF: ${{ inputs.ksu_ref }}
           INPUT_SUSFS: ${{ inputs.susfs }}
@@ -201,16 +215,27 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import sys
           from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          import plan
 
           toolchains = json.loads(Path("config/toolchains.json").read_text(encoding="utf-8"))
           runner = json.loads(Path("config/runner.json").read_text(encoding="utf-8"))
           patches = json.loads(Path("config/patch.json").read_text(encoding="utf-8"))
 
-          tc = toolchains["llvm-slim-23.1.7"]
-          llvm_url = tc["url"]
-          llvm_sha256 = tc["sha256"]
-          llvm_cache_hash = llvm_sha256[:12]
+          tc_name = (os.environ.get("INPUT_TOOLCHAIN") or "llvm-slim-23.1.7").strip()
+          if tc_name not in toolchains:
+              raise SystemExit(f"Unknown toolchain '{tc_name}'; expected one of {', '.join(toolchains)}")
+          tc = toolchains[tc_name]
+          tc_cache_id = plan.toolchain_cache_id(tc)
+          tc_url = tc.get("url", "")
+          tc_sha256 = tc.get("sha256", "")
+          tc_git = tc.get("git", "")
+          tc_git_branch = tc.get("branch", "")
+          tc_git_dir = tc.get("dir", "")
+          tc_max_jobs = str(tc.get("max_jobs", ""))
 
           hdiff = runner["hdiffpatch"]
           hdiff_ver = hdiff["version"]
@@ -241,9 +266,14 @@ jobs:
                   susfs_ksu_ref = pinned_ksu
 
           values = {
-              "llvm_url": llvm_url,
-              "llvm_sha256": llvm_sha256,
-              "llvm_cache_hash": llvm_cache_hash,
+              "toolchain": tc_name,
+              "toolchain_id": tc_cache_id,
+              "toolchain_url": tc_url,
+              "toolchain_sha256": tc_sha256,
+              "toolchain_git": tc_git,
+              "toolchain_git_branch": tc_git_branch,
+              "toolchain_git_dir": tc_git_dir,
+              "toolchain_max_jobs": tc_max_jobs,
               "hdiff_url": hdiff_url,
               "hdiff_sha256": hdiff_sha256,
               "susfs_enabled": "true" if susfs_enabled else "false",
@@ -276,34 +306,61 @@ jobs:
             device-tree-compiler flex git kmod libelf-dev libncurses-dev libssl-dev \
             p7zip-full python3 python-is-python3 python3-rich rsync unzip xz-utils zip zstd
 
-      - name: Restore Slim LLVM 23.1.7
-        id: slim-llvm-cache
+      - name: Restore toolchain
         uses: actions/cache@v6
         with:
-          path: /home/runner/build_toolchain/llvm-23.1.7-x86_64.tar.xz
-          key: toolchain-v1-${{ runner.os }}-llvm-slim-23.1.7-${{ steps.resolve.outputs.llvm_cache_hash }}
-
-      - name: Download Slim LLVM 23.1.7
-        if: steps.slim-llvm-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "${HOME}/build_toolchain"
-          aria2c -x 4 -s 4 -d "${HOME}/build_toolchain" -o llvm-23.1.7-x86_64.tar.xz "${LLVM_URL}"
+          path: toolchains/${{ steps.resolve.outputs.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ steps.resolve.outputs.toolchain }}-${{ steps.resolve.outputs.toolchain_id }}
 
       - name: Prepare toolchain and HDiffPatch
         env:
           INPUT_CCACHE: ${{ inputs.ccache }}
         run: |
           set -euo pipefail
-          mkdir -p "${HOME}/.local/bin" "${DIST_DIR}" release
-          echo "${LLVM_SHA256}  ${HOME}/build_toolchain/llvm-23.1.7-x86_64.tar.xz" | sha256sum -c -
-          tar -xJf "${HOME}/build_toolchain/llvm-23.1.7-x86_64.tar.xz" -C "${HOME}/build_toolchain"
-          curl -fL --retry 3 --retry-all-errors -o /tmp/hdiffpatch.zip "${HDIFF_URL}"
-          python3 scripts/fetch_hdiffpatch.py /tmp/hdiffpatch.zip "${HOME}/.local/bin" \
+          mkdir -p "${HOME}/.local/bin" "${HOME}/build_toolchain" "${DIST_DIR}" release toolchains
+          tc_dir="${GITHUB_WORKSPACE}/toolchains/${TOOLCHAIN}"
+          if [[ ! -x "${tc_dir}/bin/clang" ]]; then
+            rm -rf "${tc_dir}"
+            if [[ -n "${TOOLCHAIN_GIT}" ]]; then
+              git_tmp="${RUNNER_TEMP:-/tmp}/tc-git"
+              rm -rf "${git_tmp}"
+              git clone -n --depth=1 --filter=tree:0 -b "${TOOLCHAIN_GIT_BRANCH}" --single-branch "${TOOLCHAIN_GIT}" "${git_tmp}"
+              git -C "${git_tmp}" sparse-checkout init --cone
+              git -C "${git_tmp}" sparse-checkout set "${TOOLCHAIN_GIT_DIR}"
+              git -C "${git_tmp}" checkout -q
+              [[ -x "${git_tmp}/${TOOLCHAIN_GIT_DIR}/bin/clang" ]] || { echo "::error::No bin/clang in ${TOOLCHAIN_GIT_DIR}"; exit 1; }
+              mv "${git_tmp}/${TOOLCHAIN_GIT_DIR}" "${tc_dir}"
+              rm -rf "${git_tmp}"
+            else
+              tc_archive="${RUNNER_TEMP:-/tmp}/toolchain.archive"
+              tc_extract="${RUNNER_TEMP:-/tmp}/toolchain-extract"
+              rm -rf "${tc_archive}" "${tc_extract}"
+              aria2c -x 4 -s 4 -d "$(dirname "${tc_archive}")" -o "$(basename "${tc_archive}")" "${TOOLCHAIN_URL}"
+              echo "${TOOLCHAIN_SHA256}  ${tc_archive}" | sha256sum -c -
+              mkdir -p "${tc_extract}"
+              python3 scripts/safe_extract.py "${tc_archive}" "${tc_extract}"
+              rm -f "${tc_archive}"
+              clang_bin="$(find "${tc_extract}" -maxdepth 4 \( -type f -o -type l \) -path '*/bin/clang' -print -quit)"
+              [[ -n "${clang_bin}" ]] || { echo "::error::No bin/clang in extracted ${TOOLCHAIN}"; exit 1; }
+              mv "$(dirname "$(dirname "${clang_bin}")")" "${tc_dir}"
+              rm -rf "${tc_extract}"
+            fi
+          fi
+          "${tc_dir}/bin/clang" --version > release/toolchain-version.txt
+          head -n 2 release/toolchain-version.txt
+          # Upstream build_bouquet.sh expects ~/build_toolchain/llvm-23.1.7-x86_64/bin
+          rm -rf "${HOME}/build_toolchain/llvm-23.1.7-x86_64"
+          ln -s "${tc_dir}" "${HOME}/build_toolchain/llvm-23.1.7-x86_64"
+
+          hdiff_zip="${RUNNER_TEMP:-/tmp}/hdiffpatch.zip"
+          curl -fL --retry 3 --retry-all-errors -o "${hdiff_zip}" "${HDIFF_URL}"
+          python3 scripts/fetch_hdiffpatch.py "${hdiff_zip}" "${HOME}/.local/bin" \
             --sha256 "${HDIFF_SHA256}"
-          rm -f /tmp/hdiffpatch.zip
+          rm -f "${hdiff_zip}"
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
           if [[ "${INPUT_CCACHE}" == "true" ]]; then
             ccache --max-size=2G
+            ccache -o compression=true || true
             ccache --zero-stats
           fi
 
@@ -320,6 +377,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "BUILD_START_EPOCH=$(date +%s)" >> "${GITHUB_ENV}"
+          git -C pzqqt-kernel rev-parse HEAD > release/kernel-commit.txt
           echo "SHORT_SHA=$(git -C pzqqt-kernel rev-parse --short=12 HEAD)" >> "${GITHUB_ENV}"
           echo "BUILD_DATE=$(date -u +'%Y%m%d')" >> "${GITHUB_ENV}"
           python3 scripts/apply_custom_patches.py \
@@ -373,7 +431,8 @@ jobs:
           else
             KDIR="${GITHUB_WORKSPACE}/pzqqt-kernel" \
             OUTPUT_DIR="${DIST_DIR}" \
-            CLANG_PATH="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin" \
+            CLANG_PATH="${GITHUB_WORKSPACE}/toolchains/${TOOLCHAIN}/bin" \
+            TOOLCHAIN_MAX_JOBS="${TOOLCHAIN_MAX_JOBS}" \
             USE_CCACHE="${INPUT_CCACHE}" \
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
             EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
@@ -388,6 +447,10 @@ jobs:
         run: |
           set -euo pipefail
           build_log="${RUNNER_TEMP:-/tmp}/pzqqt-build.log"
+          python3 scripts/apply_custom_patches.py \
+            --kernel-dir pzqqt-kernel \
+            --patches-dir patches \
+            --source "${VARIANT}"
           rm -rf "${HOME}/KernelSU"
           if ! git clone --depth=1 --branch "${INPUT_KSU_REF}" "https://github.com/${KSU_REPO}.git" "${HOME}/KernelSU"; then
             git clone "https://github.com/${KSU_REPO}.git" "${HOME}/KernelSU"
@@ -401,11 +464,13 @@ jobs:
               cd pzqqt-kernel
               bash ./build_bouquet.sh --noclean --ksu "${ccache_flag[@]}" -- Image
             ) 2>&1 | tee -a "${build_log}"
+            grep -Eq '^CONFIG_KSU=(y|m)$' pzqqt-kernel/out/.config || { echo "::error::CONFIG_KSU did not stay enabled for Bouquet"; exit 1; }
             cp -f "${HOME}/Bouquet_marble_out"/Image_ksu* "${DIST_DIR}/"
           else
             KDIR="${GITHUB_WORKSPACE}/pzqqt-kernel" \
             OUTPUT_DIR="${DIST_DIR}" \
-            CLANG_PATH="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin" \
+            CLANG_PATH="${GITHUB_WORKSPACE}/toolchains/${TOOLCHAIN}/bin" \
+            TOOLCHAIN_MAX_JOBS="${TOOLCHAIN_MAX_JOBS}" \
             KERNELSU_REPO="${HOME}/KernelSU" \
             USE_CCACHE="${INPUT_CCACHE}" \
             CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
@@ -422,6 +487,10 @@ jobs:
         run: |
           set -euo pipefail
           build_log="${RUNNER_TEMP:-/tmp}/pzqqt-build.log"
+          python3 scripts/apply_custom_patches.py \
+            --kernel-dir pzqqt-kernel \
+            --patches-dir patches \
+            --source "${VARIANT}"
           if [[ -n "${SUSFS_KSU_REF:-}" ]]; then
             echo "Pinning official KernelSU for SUSFS (${SUSFS_CHANNEL}) to ${SUSFS_KSU_REF}"
             rm -rf "${HOME}/KernelSU"
@@ -454,11 +523,13 @@ jobs:
               cd pzqqt-kernel
               bash ./build_bouquet.sh --susfs "${ccache_flag[@]}" -- Image
             ) 2>&1 | tee -a "${build_log}"
+            grep -q '^CONFIG_KSU_SUSFS=y$' pzqqt-kernel/out/.config || { echo "::error::CONFIG_KSU_SUSFS=y did not stay enabled for Bouquet"; exit 1; }
             cp -f "${HOME}/Bouquet_marble_out"/Image_susfs* "${DIST_DIR}/"
           else
             KDIR="${GITHUB_WORKSPACE}/pzqqt-kernel" \
             OUTPUT_DIR="${DIST_DIR}" \
-            CLANG_PATH="${HOME}/build_toolchain/llvm-23.1.7-x86_64/bin" \
+            CLANG_PATH="${GITHUB_WORKSPACE}/toolchains/${TOOLCHAIN}/bin" \
+            TOOLCHAIN_MAX_JOBS="${TOOLCHAIN_MAX_JOBS}" \
             KERNELSU_REPO="${HOME}/KernelSU" \
             SUSFS_REPO="${HOME}/susfs4ksu" \
             USE_CCACHE="${INPUT_CCACHE}" \
@@ -500,6 +571,7 @@ jobs:
       - name: Package AnyKernel3 ZIP
         run: |
           set -euo pipefail
+          git -C pzqqt-ak3 rev-parse HEAD > release/anykernel-commit.txt 2>/dev/null || true
           gzip -cdf "${DIST_DIR}/Image" 2>/dev/null | grep -a -m1 -o 'Linux version [0-9][[:print:]]*' > release/proc-version.txt || true
           awk 'NR==1 {print $3}' release/proc-version.txt > release/kernel-release.txt || true
           if [[ ! -f "${DIST_DIR}/Image_susfs" ]]; then
@@ -608,6 +680,16 @@ jobs:
           fi
 
           [[ -s "pzqqt-ak3/${zip_name}" ]] || { echo "::error::Missing ${zip_name}"; exit 1; }
+          if [[ -d pzqqt-ak3/bs_patches ]]; then
+            audit_refresh=(--output release/kernel-audit.json --patch-dir pzqqt-ak3/bs_patches)
+            [[ -f pzqqt-kernel/out/.config ]] && audit_refresh+=(--config-file pzqqt-kernel/out/.config)
+            [[ -f "${DIST_DIR}/Image" ]] && audit_refresh+=(--image "${DIST_DIR}/Image")
+            for mdir in "${DIST_DIR}/vendor_boot_modules" "${DIST_DIR}/vendor_dlkm_modules" "${DIST_DIR}/alt_kernel_modules"; do
+              [[ -d "${mdir}" ]] && audit_refresh+=(--modules-dir "${mdir}")
+            done
+            [[ -d "${DIST_DIR}/devicetree" ]] && audit_refresh+=(--dtbs-dir "${DIST_DIR}/devicetree")
+            python3 scripts/audit_kernel.py "${audit_refresh[@]}" || true
+          fi
           cp -f "pzqqt-ak3/${zip_name}" "release/${zip_name}"
           ( cd release && sha256sum "${zip_name}" > "${zip_name}.sha256" )
 

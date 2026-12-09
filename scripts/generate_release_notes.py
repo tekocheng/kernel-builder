@@ -209,6 +209,8 @@ def _render_pzqqt_section(manifest: dict, managers_cfg: dict) -> list[str]:
         ("SUSFS", susfs_cell),
         ("AnyKernel3", ak3_cell),
     ]
+    if manifest.get("toolchain"):
+        rows.insert(3, ("Toolchain", f"`{manifest['toolchain']}`"))
     if manifest.get("extra_kconfig"):
         ek_val = f"`{manifest['extra_kconfig']}`"
         if manifest.get("extra_kconfig_status"):

@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import urllib.parse
 from pathlib import Path
 
@@ -91,6 +92,39 @@ def project_commits(directory: Path) -> list[dict[str, str]]:
     return records
 
 
+def format_reproduce_markdown(workflow_file: str, inputs: dict[str, str], notes: list[str] | None = None) -> tuple[dict[str, object], str]:
+    clean_inputs = {k: v for k, v in inputs.items() if v != ""}
+    cmd_parts = ["gh", "workflow", "run", workflow_file]
+    for key, val in clean_inputs.items():
+        cmd_parts.extend(["-f", f"{key}={val}"])
+    gh_cli = " \\\n  ".join(
+        [
+            " ".join(cmd_parts[:4]),
+            *[f"-f {shlex.quote(f'{k}={v}')}" for k, v in clean_inputs.items()],
+        ]
+    )
+    payload: dict[str, object] = {
+        "workflow": workflow_file,
+        "inputs": clean_inputs,
+        "gh_cli": " ".join(shlex.quote(p) for p in cmd_parts),
+    }
+    if notes:
+        payload["notes"] = notes
+
+    md_lines = [
+        "```bash",
+        gh_cli,
+        "```",
+        "",
+        "```json",
+        json.dumps(clean_inputs, indent=2),
+        "```",
+    ]
+    if notes:
+        md_lines.extend(["", *[f"- {item}" for item in notes]])
+    return payload, "\n".join(md_lines)
+
+
 def render_table_summary(
     title: str,
     rows: list[tuple[str, str]],
@@ -98,6 +132,7 @@ def render_table_summary(
     subtitle: str = "",
     proc_version: str = "",
     build_info: str = "",
+    reproduce_md: str = "",
 ) -> str:
     lines = [f"### {title}", ""]
     if subtitle:
@@ -112,6 +147,8 @@ def render_table_summary(
         if build_info:
             lines.extend(["```text", build_info, "```", ""])
         lines.append("</details>")
+    if reproduce_md:
+        lines.extend(["", "<details>", "<summary>Reproduce this exact build (pinned refs)</summary>", "", reproduce_md, "", "</details>"])
     lines.append("")
     return "\n".join(lines)
 
@@ -139,9 +176,15 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
 
     uname_release = read_text(release, "kernel-release.txt", "n/a")
     proc_version = read_text(release, "proc-version.txt", "")
-    ksu_commit = shorten_commit_spec(read_text(release, "manager-commit.txt", ""))
+    kernel_full_sha = read_text(release, "kernel-commit.txt", "") or short_sha
+    ak3_full_sha = read_text(release, "anykernel-commit.txt", "")
+    toolchain_name = env.get("TOOLCHAIN", "llvm-slim-23.1.7") or "llvm-slim-23.1.7"
+    toolchain_ver = read_text(release, "toolchain-version.txt", "")
+    ksu_raw_commit = read_text(release, "manager-commit.txt", "")
+    ksu_commit = shorten_commit_spec(ksu_raw_commit)
     ksu_susfs_commit = shorten_commit_spec(read_text(release, "manager-susfs-commit.txt", ""))
-    susfs_commit = shorten_commit_spec(read_text(release, "susfs-commit.txt", ""))
+    susfs_raw_commit = read_text(release, "susfs-commit.txt", "")
+    susfs_commit = shorten_commit_spec(susfs_raw_commit)
     susfs_version = parse_susfs_version(read_text(release, "susfs-version.txt", ""))
 
     ksu_cell = f"`{ksu_repo}@{ksu_ref}` (`{ksu_commit}`)"
@@ -158,10 +201,15 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
     else:
         susfs_cell = "disabled"
 
+    tc_cell = f"`{toolchain_name}`"
+    if toolchain_ver:
+        tc_cell += f" ({toolchain_ver.splitlines()[0][:64]})"
+
     rows = [
         ("Variant", f"`{variant_label}` ({'HyperOS' if variant_label.lower() == 'melt' else 'AOSP'})"),
         ("Kernel Source", f"`Pzqqt/android_kernel_xiaomi_marble@{kernel_ref}` (`{short_sha or 'n/a'}`)"),
         ("Kernel `uname`", f"`{uname_release}` (custom: `{custom_uname}`)"),
+        ("Toolchain", tc_cell),
         ("Root Manager", ksu_cell),
         ("SUSFS", susfs_cell),
         (
@@ -193,6 +241,25 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         rows.insert(-1, ("Kernel Audit", str(kernel_audit["summary"])))
     if build_stats.get("summary"):
         rows.insert(-1, ("Build Stats", str(build_stats["summary"])))
+    repro_inputs = {
+        "variant": variant_label.lower(),
+        "kernel_ref": kernel_full_sha or kernel_ref,
+        "ak3_ref": ak3_full_sha or ak3_ref,
+        "toolchain": toolchain_name,
+        "ksu_repo": ksu_repo,
+        "ksu_ref": ksu_raw_commit if re.fullmatch(r"[0-9a-fA-F]{12,40}", ksu_raw_commit) else ksu_ref,
+        "susfs": (susfs_channel or "latest") if susfs_included else "none",
+        "susfs_ref": susfs_raw_commit if (susfs_included and re.fullmatch(r"[0-9a-fA-F]{12,40}", susfs_raw_commit)) else "",
+        "kernel_name": env.get("CUSTOM_LOCALVERSION", "").lstrip("-"),
+        "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
+        "melt_release_zip_url": env.get("MELT_RELEASE_ZIP_URL", ""),
+    }
+    reproduce_payload, reproduce_md = format_reproduce_markdown("build-pzqqt.yml", repro_inputs)
+    (release / "reproduce.json").write_text(
+        json.dumps(reproduce_payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
     pzqqt_manifest = {
         "schema_version": 1,
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -200,9 +267,12 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         "rom": "HyperOS" if variant_label.lower() == "melt" else "AOSP",
         "kernel_repository": "Pzqqt/android_kernel_xiaomi_marble",
         "kernel_ref": kernel_ref,
+        "kernel_commit": kernel_full_sha,
         "short_sha": short_sha,
         "kernel_release": uname_release,
         "custom_localversion": custom_uname,
+        "toolchain": toolchain_name,
+        "toolchain_version": toolchain_ver,
         "ksu_repo": ksu_repo,
         "ksu_ref": ksu_ref,
         "ksu_commit": ksu_commit,
@@ -214,12 +284,14 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         "susfs_commit": susfs_commit if susfs_included else "",
         "ak3_repo": ak3_repo,
         "ak3_ref": ak3_ref,
+        "ak3_commit": ak3_full_sha,
         "melt_ak3_mode": env.get("MELT_AK3_MODE", ""),
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
         "extra_kconfig_status": extra_kconfig_status,
         "custom_patches": custom_patches,
         "kernel_audit": kernel_audit,
         "build_stats": build_stats,
+        "reproduce": reproduce_payload,
         "zip_name": zip_name,
         "zip_size_bytes": zip_path.stat().st_size,
         "zip_sha256": zip_sum,
@@ -229,7 +301,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         encoding="utf-8",
     )
 
-    markdown = render_table_summary(zip_name, rows, proc_version=proc_version)
+    markdown = render_table_summary(zip_name, rows, proc_version=proc_version, reproduce_md=reproduce_md)
     with summary_path.open("a", encoding="utf-8") as fh:
         fh.write(markdown)
 
@@ -351,11 +423,64 @@ def main() -> None:
         "ref": env.get("GITHUB_REF", ""),
     }
 
+    mgr_keys = [m.strip() for m in manager["key"].split(",") if m.strip() and m.strip() != "none"]
+    mgr_checkbox_map = {
+        "kernelsu": "build_kernelsu",
+        "kernelsu-next": "build_kernelsu_next",
+        "sukisu-nova": "build_sukisu_nova",
+        "bakasu": "build_bakasu",
+    }
+    is_custom_source = source["key"] == "custom"
+    target_wf = "build-custom.yml" if is_custom_source else "build-advanced.yml"
+    pinned_kernel_sha = source["commit"] if re.fullmatch(r"[0-9a-fA-F]{12,40}", source["commit"]) else ""
+    std_repro_inputs: dict[str, str] = {
+        "device": device["key"],
+    }
+    if is_custom_source:
+        std_repro_inputs["custom_type"] = source["fetch_method"] or "manifest"
+        std_repro_inputs["custom_source"] = source["manifest_repository"] or source["repository"]
+        std_repro_inputs["custom_path"] = source["kernel_path"] if source["fetch_method"] == "manifest" else ""
+    else:
+        std_repro_inputs["kernel_source"] = source["key"]
+    if pinned_kernel_sha:
+        std_repro_inputs["source_ref"] = pinned_kernel_sha
+    for mk, cb_name in mgr_checkbox_map.items():
+        std_repro_inputs[cb_name] = "true" if mk in mgr_keys else "false"
+    if len(mgr_keys) == 1 and re.fullmatch(r"[0-9a-fA-F]{12,40}", manager["commit"]):
+        std_repro_inputs["manager_ref"] = manager["commit"]
+    susfs_choice_env = env.get("SUSFS_CHOICE", "")
+    if features["susfs"]:
+        std_repro_inputs["susfs"] = susfs_choice_env if susfs_choice_env and susfs_choice_env not in {"none", "false"} else "latest"
+        if re.fullmatch(r"[0-9a-fA-F]{12,40}", features["susfs_commit"]):
+            std_repro_inputs["susfs_ref"] = features["susfs_commit"]
+    else:
+        std_repro_inputs["susfs"] = "none"
+    std_repro_inputs["nomount"] = features["nomount_revision"] if features["nomount"] and features["nomount_revision"] else "none"
+    std_repro_inputs["droidspaces"] = "true" if features["droidspaces"] else "false"
+    std_repro_inputs["toolchain"] = compiler["name"]
+    std_repro_inputs["lto"] = build["lto"]
+    std_repro_inputs["build_scope"] = "image-menu" if args.menu_variants else build["scope"]
+    if env.get("KERNEL_NAME"):
+        std_repro_inputs["kernel_name"] = env["KERNEL_NAME"]
+    if build["extra_kconfig"]:
+        std_repro_inputs["extra_kconfig"] = build["extra_kconfig"]
+
+    repro_notes: list[str] = []
+    if source["fetch_method"] == "manifest" and source["manifest_commit"]:
+        repro_notes.append(f"Manifest commit at build time: `{source['manifest_commit']}`")
+    if len(mgr_keys) > 1 and manager["commit"] and manager["commit"] != "unknown":
+        repro_notes.append(f"Menu manager commits: `{manager['commit']}`")
+    std_repro_payload, std_repro_md = format_reproduce_markdown(target_wf, std_repro_inputs, notes=repro_notes or None)
+    (release / "reproduce.json").write_text(
+        json.dumps(std_repro_payload, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
     artifacts = []
     for path in sorted(release.iterdir()):
         if not path.is_file() or path.name in {"build-manifest.json", "build-info.txt"}:
             continue
-        if path.suffix in {".zip", ".gz", ".dtb", ".txt", ".sha256", ".tsv"} or path.name in {"Image", "Image.gz", "Image.gz-dtb"}:
+        if path.suffix in {".zip", ".gz", ".dtb", ".txt", ".sha256", ".tsv", ".json"} or path.name in {"Image", "Image.gz", "Image.gz-dtb"}:
             artifacts.append({"name": path.name, "size_bytes": path.stat().st_size, "sha256": sha256(path)})
 
     metadata = {
@@ -368,6 +493,7 @@ def main() -> None:
         "features": features,
         "toolchain": compiler,
         "build": build,
+        "reproduce": std_repro_payload,
         "artifacts": artifacts,
     }
     (release / "build-manifest.json").write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -482,6 +608,7 @@ def main() -> None:
             subtitle=subtitle,
             proc_version=proc_version,
             build_info=build_info_text,
+            reproduce_md=std_repro_md,
         )
         with Path(args.step_summary).open("a", encoding="utf-8") as fh:
             fh.write(markdown)

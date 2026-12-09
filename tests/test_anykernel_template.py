@@ -41,6 +41,47 @@ class AnyKernelTemplateTests(unittest.TestCase):
             path.write_text(rendered, encoding="utf-8")
             subprocess.run(["sh", "-n", str(path)], check=True)
 
+    def test_backup_skips_when_backup_for_slot_already_exists(self):
+        for tpl_path in (TEMPLATE, ROOT / "ak3" / "anykernel-patch.sh"):
+            text = tpl_path.read_text(encoding="utf-8")
+            match = re.search(r"(?ms)^backup_current_boot\(\) \{.*?^\}", text)
+            self.assertIsNotNone(match, f"backup_current_boot() missing in {tpl_path.name}")
+            with tempfile.TemporaryDirectory() as tmp_str:
+                tmp = Path(tmp_str)
+                backup_dir = tmp / "backup"
+                boot_img = tmp / "boot.img"
+                boot_img.write_bytes(b"original-stock-boot")
+                func_body = match.group(0).replace("/sdcard/marble-kernel-backup", str(backup_dir))
+
+                def run_backup(slot: str) -> subprocess.CompletedProcess[str]:
+                    script = (
+                        'ui_print() { echo "$1"; }\n'
+                        f'BOOTIMG="{boot_img}"\n'
+                        f'SLOT="{slot}"\n'
+                        f"{func_body}\n"
+                        "backup_current_boot\n"
+                    )
+                    return subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
+
+                first = run_backup("_a")
+                self.assertIn("Backup saved:", first.stdout)
+                saved_a = list(backup_dir.glob("boot-marble_a-*.img"))
+                self.assertEqual(len(saved_a), 1)
+                self.assertEqual(saved_a[0].read_bytes(), b"original-stock-boot")
+
+                # Modify boot_img to simulate flashing a second custom kernel on slot _a:
+                # existing backup must NOT be overwritten and no second file created.
+                boot_img.write_bytes(b"modified-custom-boot")
+                second = run_backup("_a")
+                self.assertIn("Existing boot backup found, skipping backup:", second.stdout)
+                self.assertEqual(len(list(backup_dir.glob("boot-marble_a-*.img"))), 1)
+                self.assertEqual(saved_a[0].read_bytes(), b"original-stock-boot")
+
+                # Slot _b has no backup yet, so it should back up once.
+                slot_b = run_backup("_b")
+                self.assertIn("Backup saved:", slot_b.stdout)
+                self.assertEqual(len(list(backup_dir.glob("boot-marble_b-*.img"))), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

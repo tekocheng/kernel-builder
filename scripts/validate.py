@@ -314,6 +314,12 @@ def validate() -> list[str]:
             pzqqt_susfs == expected_choices["susfs"],
             f"build-pzqqt.yml choice 'susfs' mismatch. Expected {expected_choices['susfs']}, found {pzqqt_susfs}",
         )
+        pzqqt_toolchains = sorted(workflow_choice_options(pzqqt_workflow, "toolchain"))
+        expected_pzqqt_toolchains = sorted(toolchains.keys())
+        require(
+            pzqqt_toolchains == expected_pzqqt_toolchains,
+            f"build-pzqqt.yml choice 'toolchain' mismatch. Expected {expected_pzqqt_toolchains}, found {pzqqt_toolchains}",
+        )
         require("llvm-slim-23.1.7" in toolchains, "config/toolchains.json must define llvm-slim-23.1.7 for build-pzqqt.yml")
 
     for aux_wf_name in ("check-updates.yml", "cleanup.yml"):

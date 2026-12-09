@@ -114,6 +114,25 @@ class AuditKernelTests(unittest.TestCase):
             self.assertEqual(data["dtbs_count"], 1)
             self.assertEqual(data["summary"], "2 .ko · 1 dtb")
 
+    def test_audit_menu_patches_omits_variant_ksu_flag_on_stock_base_image(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            img = tmp / "Image_stock"
+            img.write_bytes(b"\x00" * (2 * 1024 * 1024))
+            cfg = tmp / ".config"
+            cfg.write_text("CONFIG_LTO_CLANG_THIN=y\nCONFIG_KSU=y\nCONFIG_KSU_SUSFS=y\n", encoding="utf-8")
+            pdir = tmp / "bs_patches"
+            pdir.mkdir()
+            (pdir / "kernelsu.p").write_bytes(b"p" * 4096)
+            (pdir / "kernelsu-susfs.p").write_bytes(b"s" * 8192)
+
+            data = ak.build_kernel_audit(config_file=cfg, image_path=img, patch_dir=pdir)
+            self.assertEqual(len(data["menu_patches"]), 2)
+            self.assertIn("Image 2.00 MiB", data["summary"])
+            self.assertIn("2 menu diff(s) (12 KiB)", data["summary"])
+            self.assertIn("LTO=thin", data["summary"])
+            self.assertNotIn("KSU=y", data["summary"])
+
 
 if __name__ == "__main__":
     unittest.main()

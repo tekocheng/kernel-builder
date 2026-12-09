@@ -1298,6 +1298,14 @@ package_patch_zip() {
     [[ "${wants}" == "true" ]] && shown+=", \`${key}-susfs.p\`"
   done < "${SRC}/menu/entries.txt"
 
+  local -a menu_audit_args=(
+    --image "${RELEASE}/Image"
+    --patch-dir "${ak}/bs_patches"
+    --output "${RELEASE}/kernel-audit.json"
+  )
+  [[ -f "${KERNEL_DIR}/out/.config" ]] && menu_audit_args+=(--config-file "${KERNEL_DIR}/out/.config")
+  python3 "${ROOT}/scripts/audit_kernel.py" "${menu_audit_args[@]}" || true
+
   cp -f "${ROOT}/ak3/tools-extra/hpatchz" "${ROOT}/ak3/tools-extra/keycheck" "${ak}/tools/"
   chmod 755 "${ak}/tools/hpatchz" "${ak}/tools/keycheck"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder

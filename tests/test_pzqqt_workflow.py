@@ -118,12 +118,24 @@ class PzqqtWorkflowTests(unittest.TestCase):
         script = MELT_SCRIPT.read_text(encoding="utf-8")
         self.assertIn("CUSTOM_LOCALVERSION", script)
         self.assertIn("--set-str LOCALVERSION", script)
+        self.assertIn("CONFIG_KSU=", script)
+        self.assertIn("CONFIG_KSU_SUSFS=y", script)
+        self.assertIn("TOOLCHAIN_MAX_JOBS", script)
+        self.assertIn("clean -fdq -e out", script)
         proc = subprocess.run(
             ["bash", "-n", str(MELT_SCRIPT)],
             capture_output=True,
             text=True,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_workflow_supports_toolchain_dropdown_extracted_cache_and_patch_reapply(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("      toolchain:\n", text)
+        self.assertIn("CCACHE_COMPILERCHECK: content", text)
+        self.assertIn("CCACHE_NOHASHDIR: \"true\"", text)
+        self.assertIn("path: toolchains/${{ steps.resolve.outputs.toolchain }}", text)
+        self.assertGreaterEqual(text.count("scripts/apply_custom_patches.py"), 3)
 
 
 if __name__ == "__main__":

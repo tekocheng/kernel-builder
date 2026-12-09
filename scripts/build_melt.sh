@@ -13,6 +13,7 @@ USE_CCACHE="${USE_CCACHE:-true}"
 CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION:-}"
 EXTRA_KCONFIG="${EXTRA_KCONFIG:-}"
 EXTRA_KCONFIG_RECORD="${EXTRA_KCONFIG_RECORD:-}"
+TOOLCHAIN_MAX_JOBS="${TOOLCHAIN_MAX_JOBS:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 use_defconfig="$DEFCONFIG"
@@ -81,9 +82,13 @@ make_kbuild_ldflags="-O3 --lto-O3"
 
 kernel_tree_cleanup() {
   rm -f "${KDIR}/drivers/kernelsu/.git"
-  rm -rf "${KDIR}/drivers/kernelsu"
-  rm -f "${KDIR}/fs/susfs.c" "${KDIR}/include/linux/susfs.h" "${KDIR}/include/linux/susfs_def.h"
-  git -C "$KDIR" checkout -- fs/ drivers/ include/ kernel/ security/ mm/ 2>/dev/null || true
+  rm -rf "${KDIR}/drivers/kernelsu" "${KDIR}/out/drivers/kernelsu"
+  if git -C "$KDIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git -C "$KDIR" checkout -q -- . 2>/dev/null || true
+    git -C "$KDIR" clean -fdq -e out 2>/dev/null || true
+  else
+    rm -f "${KDIR}/fs/sus"*.c "${KDIR}/include/linux/sus"*.h
+  fi
 }
 
 if $with_ksu; then
@@ -123,7 +128,11 @@ if [ -n "$EXTRA_KCONFIG" ]; then
     --kernel-dir "${KDIR}" \
     --config-file "${KDIR}/out/.config" \
     --spec "${EXTRA_KCONFIG}"
-  make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" olddefconfig
+fi
+
+make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" olddefconfig
+
+if [ -n "$EXTRA_KCONFIG" ]; then
   verify_args=(--verify --config-file "${KDIR}/out/.config" --spec "${EXTRA_KCONFIG}")
   if [ -n "$EXTRA_KCONFIG_RECORD" ]; then
     verify_args+=(--record "${EXTRA_KCONFIG_RECORD}")
@@ -131,8 +140,38 @@ if [ -n "$EXTRA_KCONFIG" ]; then
   python3 "${SCRIPT_DIR}/apply_extra_kconfig.py" "${verify_args[@]}"
 fi
 
-# shellcheck disable=SC2086
-make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" -j"$(nproc --all)" $make_target
+if $with_ksu; then
+  if ! grep -Eq '^CONFIG_KSU=(y|m)$' "${KDIR}/out/.config"; then
+    echo "::error::CONFIG_KSU did not stay enabled in ${KDIR}/out/.config" >&2
+    exit 1
+  fi
+else
+  if grep -Eq '^CONFIG_KSU=(y|m)$' "${KDIR}/out/.config"; then
+    echo "::error::CONFIG_KSU is enabled in a stock Melt build without --ksu" >&2
+    exit 1
+  fi
+fi
+
+if $with_susfs && ! grep -q '^CONFIG_KSU_SUSFS=y$' "${KDIR}/out/.config"; then
+  echo "::error::CONFIG_KSU_SUSFS=y did not stay enabled in ${KDIR}/out/.config" >&2
+  exit 1
+fi
+
+jobs="${JOBS:-$(nproc --all)}"
+if [ -z "${JOBS_FORCE:-}" ] && [ -n "${TOOLCHAIN_MAX_JOBS}" ] && [ "${jobs}" -gt "${TOOLCHAIN_MAX_JOBS}" ]; then
+  echo "Capping Melt make jobs from ${jobs} to ${TOOLCHAIN_MAX_JOBS}"
+  jobs="${TOOLCHAIN_MAX_JOBS}"
+fi
+
+make_prefix=()
+command -v ionice >/dev/null 2>&1 && make_prefix+=(ionice -c 2 -n 7)
+command -v nice >/dev/null 2>&1 && make_prefix+=(nice -n 5)
+
+(
+  echo 500 > /proc/self/oom_score_adj 2>/dev/null || true
+  # shellcheck disable=SC2086
+  exec "${make_prefix[@]}" make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" -j"${jobs}" $make_target
+)
 
 IMAGE="${KDIR}/out/arch/arm64/boot/Image"
 if [ -f "$IMAGE" ]; then

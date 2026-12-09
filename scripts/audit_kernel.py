@@ -99,6 +99,16 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
     }
 
 
+def _collect_menu_patches(patch_dir: Path | None) -> list[dict[str, Any]]:
+    if patch_dir is None or not patch_dir.is_dir():
+        return []
+    patches: list[dict[str, Any]] = []
+    for path in sorted(patch_dir.glob("*.p")):
+        if path.is_file():
+            patches.append({"name": path.name, "size_bytes": path.stat().st_size})
+    return patches
+
+
 def build_kernel_audit(
     *,
     config_file: Path | None = None,
@@ -107,6 +117,7 @@ def build_kernel_audit(
     modules_dirs: list[Path] | None = None,
     dtbs_tar: Path | None = None,
     dtbs_dirs: list[Path] | None = None,
+    patch_dir: Path | None = None,
 ) -> dict[str, Any]:
     image_name = ""
     image_size_bytes = 0
@@ -126,12 +137,21 @@ def build_kernel_audit(
     for ddir in dtbs_dirs or []:
         dtbs_count += _count_dir_suffix(ddir, (".dtb", ".dtbo"))
 
+    menu_patches = _collect_menu_patches(patch_dir)
     cfg = parse_config(config_file) if config_file is not None else {}
     highlights = summarize_config_highlights(cfg)
 
     parts: list[str] = []
     if image_size_bytes > 0:
-        parts.append(f"{image_name or 'Image'} {image_size_bytes / (1024 * 1024):.2f} MiB")
+        label = "Image" if image_name == "Image_stock" else (image_name or "Image")
+        parts.append(f"{label} {image_size_bytes / (1024 * 1024):.2f} MiB")
+    if menu_patches:
+        total_patch_bytes = sum(int(item["size_bytes"]) for item in menu_patches)
+        if total_patch_bytes >= 1024 * 1024:
+            patch_size_str = f"{total_patch_bytes / (1024 * 1024):.2f} MiB"
+        else:
+            patch_size_str = f"{max(1, round(total_patch_bytes / 1024))} KiB"
+        parts.append(f"{len(menu_patches)} menu diff(s) ({patch_size_str})")
     if modules_count > 0:
         parts.append(f"{modules_count} .ko")
     if dtbs_count > 0:
@@ -141,10 +161,11 @@ def build_kernel_audit(
             parts.append(f"LTO={highlights['lto']}")
         if highlights.get("cfi") == "y":
             parts.append("CFI=y")
-        if highlights.get("ksu") in {"y", "m"}:
-            parts.append(f"KSU={highlights['ksu']}")
-        if highlights.get("susfs") == "y":
-            parts.append("SUSFS=y")
+        if not menu_patches:
+            if highlights.get("ksu") in {"y", "m"}:
+                parts.append(f"KSU={highlights['ksu']}")
+            if highlights.get("susfs") == "y":
+                parts.append("SUSFS=y")
         if highlights.get("nomount") == "y":
             parts.append("NoMount=y")
         if highlights.get("tcp_cong"):
@@ -156,6 +177,7 @@ def build_kernel_audit(
         "image_size_bytes": image_size_bytes,
         "modules_count": modules_count,
         "dtbs_count": dtbs_count,
+        "menu_patches": menu_patches,
         "config": highlights,
         "summary": " · ".join(parts),
     }
@@ -169,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--modules-dir", type=Path, action="append", default=[], help="Optional directory containing .ko files")
     parser.add_argument("--dtbs-tar", type=Path, default=None, help="Optional dtbs.tar.gz path")
     parser.add_argument("--dtbs-dir", type=Path, action="append", default=[], help="Optional directory containing .dtb/.dtbo files")
+    parser.add_argument("--patch-dir", type=Path, default=None, help="Optional bs_patches directory holding menu *.p files")
     parser.add_argument("--output", required=True, type=Path, help="Output JSON file path")
     args = parser.parse_args(argv)
 
@@ -179,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         modules_dirs=args.modules_dir,
         dtbs_tar=args.dtbs_tar,
         dtbs_dirs=args.dtbs_dir,
+        patch_dir=args.patch_dir,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n", encoding="utf-8")

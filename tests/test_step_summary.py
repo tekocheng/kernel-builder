@@ -214,6 +214,11 @@ class StepSummaryTests(unittest.TestCase):
             self.assertIn("`Pzqqt/AnyKernel3@Marble-Melt` (full modules + DTB)", md)
             self.assertIn("Kernel Audit", md)
             self.assertIn("Image 37.50 MiB · 12 .ko · LTO=thin · KSU=y", md)
+            self.assertIn("Reproduce this exact build (pinned refs)", md)
+            self.assertIn("gh workflow run build-pzqqt.yml", md)
+            repro = json.loads((release / "reproduce.json").read_text(encoding="utf-8"))
+            self.assertEqual(repro["workflow"], "build-pzqqt.yml")
+            self.assertEqual(repro["inputs"]["ksu_ref"], "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 
 
 if __name__ == "__main__":

@@ -191,7 +191,7 @@ PY
 
   # An image-menu ZIP asks for the manager when it is flashed, so say how it works.
   if [[ "${BUILD_SCOPE:-}" == "image-menu" ]]; then
-    text+=$'\n\n'"Install: flash this ZIP in recovery or a flasher app. Vol+ picks the manager shown, Vol- moves to the next, and if SUSFS is offered Vol+ adds it. No key within 20 s, or No to all, installs the plain kernel. The current boot image is backed up to /sdcard first."
+    text+=$'\n\n'"Install: flash this ZIP in recovery or a flasher app. Vol+ picks the manager shown, Vol- moves to the next, and if SUSFS is offered Vol+ adds it. No key within 20 s, or No to all, installs the plain kernel. The current boot image is backed up to /sdcard on first flash."
   fi
 fi
 
