@@ -17,6 +17,10 @@ on:
         description: "Also check upstream toolchain releases, kernel source HEADs, and Melt releases"
         type: boolean
         default: true
+      check_patches:
+        description: "Pre-flight check whether local patches/ still apply cleanly to upstream kernel HEADs"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -148,3 +152,30 @@ jobs:
             --send-telegram \
             --run-url "${RUN_URL}" \
             "${extra_args[@]}"
+
+  check-patches:
+    name: Pre-flight check local patches/
+    if: ${{ github.event_name == 'schedule' || inputs.check_patches }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check local patches against upstream HEADs
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/check_patch_conflicts.py \
+            --patches-dir patches \
+            --sources config/sources.json \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --github-output "${GITHUB_OUTPUT}" \
+            --send-telegram \
+            --run-url "${RUN_URL}"

@@ -272,6 +272,16 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         rows.insert(-1, ("Kernel Audit", str(kernel_audit["summary"])))
     if build_stats.get("summary"):
         rows.insert(-1, ("Build Stats", str(build_stats["summary"])))
+    boot_imgs = sorted(release.glob("*.img"))
+    boot_img_path = boot_imgs[0] if boot_imgs else None
+    boot_img_sum = sha256(boot_img_path) if boot_img_path else ""
+    if boot_img_path is not None:
+        rows.append(
+            (
+                "Fastboot `boot.img`",
+                f"`{boot_img_path.name}` (`{format_size_mib(boot_img_path.stat().st_size)}`, GKI v4) · SHA-256 `{boot_img_sum}`",
+            )
+        )
     repro_inputs = {
         "variant": variant_label.lower(),
         "kernel_ref": kernel_full_sha or kernel_ref,
@@ -284,6 +294,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         "kernel_name": env.get("CUSTOM_LOCALVERSION", "").lstrip("-"),
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
         "melt_release_zip_url": env.get("MELT_RELEASE_ZIP_URL", ""),
+        "build_boot_img": "true" if boot_img_path is not None or env.get("BUILD_BOOT_IMG") == "true" else "",
     }
     reproduce_payload, reproduce_md = format_reproduce_markdown("build-pzqqt.yml", repro_inputs)
     (release / "reproduce.json").write_text(
@@ -327,6 +338,9 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         "zip_name": zip_name,
         "zip_size_bytes": zip_path.stat().st_size,
         "zip_sha256": zip_sum,
+        "boot_img_name": boot_img_path.name if boot_img_path is not None else "",
+        "boot_img_size_bytes": boot_img_path.stat().st_size if boot_img_path is not None else 0,
+        "boot_img_sha256": boot_img_sum,
     }
     (release / "pzqqt-manifest.json").write_text(
         json.dumps(pzqqt_manifest, indent=2, sort_keys=True) + "\n",
@@ -529,6 +543,8 @@ def main() -> None:
         std_repro_inputs["kernel_name"] = env["KERNEL_NAME"]
     if build["extra_kconfig"]:
         std_repro_inputs["extra_kconfig"] = build["extra_kconfig"]
+    if env.get("BUILD_BOOT_IMG") == "true":
+        std_repro_inputs["build_boot_img"] = "true"
 
     repro_notes: list[str] = []
     if source["fetch_method"] == "manifest" and source["manifest_commit"]:
@@ -547,7 +563,7 @@ def main() -> None:
     for path in sorted(release.iterdir()):
         if not path.is_file() or path.name in {"build-manifest.json", "build-info.txt"}:
             continue
-        if path.suffix in {".zip", ".gz", ".dtb", ".txt", ".sha256", ".tsv", ".json"} or path.name in {"Image", "Image.gz", "Image.gz-dtb"}:
+        if path.suffix in {".zip", ".img", ".gz", ".dtb", ".txt", ".sha256", ".tsv", ".json"} or path.name in {"Image", "Image.gz", "Image.gz-dtb"}:
             artifacts.append({"name": path.name, "size_bytes": path.stat().st_size, "sha256": sha256(path)})
 
     metadata = {
@@ -669,6 +685,14 @@ def main() -> None:
             rows.insert(-1, ("Kernel Audit", str(build["audit"]["summary"])))
         if build["stats"].get("summary"):
             rows.insert(-1, ("Build Stats", str(build["stats"]["summary"])))
+        boot_entry = next((a for a in artifacts if str(a.get("name", "")).endswith(".img")), None)
+        if boot_entry is not None:
+            rows.append(
+                (
+                    "Fastboot `boot.img`",
+                    f"`{boot_entry['name']}` (`{format_size_mib(int(boot_entry['size_bytes']))}`, GKI v4) · SHA-256 `{boot_entry['sha256']}`",
+                )
+            )
         markdown = render_table_summary(
             args.zip_name,
             rows,

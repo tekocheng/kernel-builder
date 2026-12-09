@@ -60,8 +60,14 @@ runs:
             output.write(f"swap_size_gb={swap_lto_gb}\n")
             output.write(f"effective_swap_gb={effective_swap_gb}\n")
             output.write(f"swappiness={swappiness}\n")
+            cleanup_defaults = {
+                key: value
+                for key, value in cleanup.items()
+                if key not in ("aggressive", "light")
+            }
             for mode in ("aggressive", "light"):
-                for key, value in cleanup[mode].items():
+                merged = {**cleanup_defaults, **cleanup[mode]}
+                for key, value in merged.items():
                     if isinstance(value, bool):
                         value = str(value).lower()
                     output.write(f"{mode}_{key}={value}\n")
@@ -121,9 +127,11 @@ runs:
       env:
         DISK_BEFORE_GIB: ${{ steps.disk-space.outputs.available_gib }}
       run: |
+        available_after_gib="$(df --output=avail -BG / | tail -n1 | tr -dc '0-9')"
+        freed_gib=$(( available_after_gib - DISK_BEFORE_GIB ))
         {
           echo "### Runner resources"
-          echo "Disk available before cleanup: ${DISK_BEFORE_GIB} GiB"
+          echo "Disk available before cleanup: ${DISK_BEFORE_GIB} GiB · after cleanup: ${available_after_gib} GiB (delta: ${freed_gib} GiB)"
           echo '---'
           echo '### Configured resource profile'
           echo "Disk cleanup threshold: ${{ steps.config.outputs.disk_threshold_gib }} GiB"

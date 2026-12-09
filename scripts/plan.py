@@ -396,6 +396,29 @@ def write_plan(args: argparse.Namespace) -> None:
     except ExtraKconfigError as exc:
         raise PlanError(str(exc)) from exc
 
+    build_user_override = require_single_line(
+        (getattr(args, "build_user", "") or os.environ.get("KBUILD_BUILD_USER_OVERRIDE", "")).strip(),
+        "KBUILD_BUILD_USER_OVERRIDE",
+    )
+    build_host_override = require_single_line(
+        (getattr(args, "build_host", "") or os.environ.get("KBUILD_BUILD_HOST_OVERRIDE", "")).strip(),
+        "KBUILD_BUILD_HOST_OVERRIDE",
+    )
+    if build_user_override and not re.fullmatch(r"\S+", build_user_override):
+        die("KBUILD_BUILD_USER override must not contain whitespace")
+    if build_host_override and not re.fullmatch(r"\S+", build_host_override):
+        die("KBUILD_BUILD_HOST override must not contain whitespace")
+
+    build_boot_img_raw = getattr(args, "build_boot_img", "") or os.environ.get("BUILD_BOOT_IMG", "false")
+    boot_os_version = require_single_line(
+        (os.environ.get("BOOT_OS_VERSION", "") or str(entry.get("boot_os_version", "")) or device.get("BOOT_OS_VERSION", "")).strip(),
+        "BOOT_OS_VERSION",
+    )
+    boot_os_patch_level = require_single_line(
+        (os.environ.get("BOOT_OS_PATCH_LEVEL", "") or str(entry.get("boot_os_patch_level", "")) or device.get("BOOT_OS_PATCH_LEVEL", "")).strip(),
+        "BOOT_OS_PATCH_LEVEL",
+    )
+
     values = {
         "DEVICE": args.device,
         "ARCH": device.get("ARCH", "arm64"),
@@ -442,9 +465,12 @@ def write_plan(args: argparse.Namespace) -> None:
         "EXTRA_KCONFIG": extra_kconfig,
         "ANYKERNEL_REPO": device.get("ANYKERNEL_REPO", "https://github.com/osm0sis/AnyKernel3.git"),
         "ANYKERNEL_REF": device.get("ANYKERNEL_REF", "master"),
-        "KBUILD_BUILD_USER": entry.get("build_user") or device.get("KBUILD_BUILD_USER", args.device),
-        "KBUILD_BUILD_HOST": entry.get("build_host") or device.get("KBUILD_BUILD_HOST", "github-actions"),
+        "KBUILD_BUILD_USER": build_user_override or entry.get("build_user") or device.get("KBUILD_BUILD_USER", args.device),
+        "KBUILD_BUILD_HOST": build_host_override or entry.get("build_host") or device.get("KBUILD_BUILD_HOST", "build-host"),
         "USE_CCACHE": "true" if truthy(args.ccache) else "false",
+        "BUILD_BOOT_IMG": "true" if truthy(build_boot_img_raw) else "false",
+        "BOOT_OS_VERSION": boot_os_version,
+        "BOOT_OS_PATCH_LEVEL": boot_os_patch_level,
     }
     values.update(manager)
     values["MANAGER_LIST"] = " ".join(managers)
@@ -783,6 +809,9 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--ccache", default="true")
     plan.add_argument("--uname-hash", default="true")
     plan.add_argument("--uname-run-id", default="auto")
+    plan.add_argument("--build-user", default="")
+    plan.add_argument("--build-host", default="")
+    plan.add_argument("--build-boot-img", default="")
     plan.add_argument("--out", required=True)
     plan.set_defaults(func=write_plan)
 

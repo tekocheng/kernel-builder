@@ -1,0 +1,59 @@
+name: Bug Report / Bootloop
+description: Report a build failure, patch conflict, or device boot issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please include the Actions run link and ROM details so we can reproduce it quickly.
+
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Workflow used
+      options:
+        - Build Kernel AOSPA (build-aospa.yml)
+        - Build Kernel Advanced (build-advanced.yml)
+        - Build Kernel Custom (build-custom.yml)
+        - Build Kernel Bouquet / Melt (build-pzqqt.yml)
+        - Smart Auto-Build (auto-build.yml)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: run_url
+    attributes:
+      label: GitHub Actions Run URL (if build failed)
+      placeholder: https://github.com/owner/kernel-builder/actions/runs/...
+
+  - type: input
+    id: rom
+    attributes:
+      label: ROM, Android Version & Device
+      placeholder: e.g. Evolution X 12.4 (Android 17), Poco F5 (marblein)
+    validations:
+      required: true
+
+  - type: input
+    id: options
+    attributes:
+      label: Build Options (Source, Manager, SUSFS, LTO, Toolchain)
+      placeholder: e.g. evolutionx / kernelsu-next / susfs=stable / lto=thin / android-r510928
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the error, conflict, or boot issue clearly.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (build error excerpt, /sys/fs/pstore/console-ramoops, or dmesg)
+      render: text

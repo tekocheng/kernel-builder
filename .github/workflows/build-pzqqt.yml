@@ -81,6 +81,10 @@ on:
         description: "Keep ccache between runs to speed up rebuilds"
         type: boolean
         default: true
+      build_boot_img:
+        description: "Also package an opt-in GKI v4 fastboot boot.img (header-only, no ramdisk; AK3 ZIP is still recommended for daily flashing)"
+        type: boolean
+        default: false
       draft_release:
         description: "Upload the finished ZIP as a draft GitHub release"
         type: boolean
@@ -107,6 +111,9 @@ jobs:
       CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime"
       CCACHE_COMPRESS: "true"
       DIST_DIR: /home/runner/dist
+      KBUILD_BUILD_USER: ${{ vars.KBUILD_BUILD_USER || 'tekocheng' }}
+      KBUILD_BUILD_HOST: ${{ vars.KBUILD_BUILD_HOST || 'build-host' }}
+      BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
 
     steps:
       - name: Checkout builder
@@ -717,6 +724,22 @@ jobs:
           cp -f "pzqqt-ak3/${zip_name}" "release/${zip_name}"
           ( cd release && sha256sum "${zip_name}" > "${zip_name}.sha256" )
 
+          if [[ "${BUILD_BOOT_IMG:-false}" == "true" ]]; then
+            boot_src="${DIST_DIR}/Image"
+            boot_suffix="stock"
+            if [[ -s "${DIST_DIR}/Image_susfs" ]]; then
+              boot_src="${DIST_DIR}/Image_susfs"
+              boot_suffix="ksu-susfs"
+            elif [[ -s "${DIST_DIR}/Image_ksu" ]]; then
+              boot_src="${DIST_DIR}/Image_ksu"
+              boot_suffix="ksu"
+            fi
+            python3 scripts/make_boot_img.py \
+              --kernel "${boot_src}" \
+              --output "release/boot-${zip_name%.zip}-${boot_suffix}.img" \
+              --write-sha256
+          fi
+
           SUSFS_INCLUDED="$([[ -f "${DIST_DIR}/Image_susfs" ]] && echo true || echo false)" \
           KSU_REF="${{ inputs.ksu_ref }}" \
             python3 scripts/write_metadata.py \
@@ -788,22 +811,38 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.sha256' \))
-          if (( ${#files[@]} == 0 )); then
-            echo "::error::No zip files were produced"
-            exit 1
-          fi
           case "${INPUT_VARIANT}" in
             bouquet) label="Bouquet" ;;
             melt) label="Melt" ;;
             *) label="${INPUT_VARIANT}" ;;
           esac
+          tag="marble-${INPUT_VARIANT}-r${GITHUB_RUN_NUMBER}"
+          python3 scripts/generate_ota_json.py \
+            --artifacts-dir artifacts \
+            --output-dir ota-out \
+            --repository "${GITHUB_REPOSITORY}" \
+            --tag "${tag}" \
+            --server-url "${GITHUB_SERVER_URL}"
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.img' -o -name '*.sha256' \))
+          if [[ -d ota-out ]]; then
+            while IFS= read -r ota_file; do
+              files+=("${ota_file}")
+            done < <(find ota-out -type f -name 'ota*.json' | sort)
+          fi
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No zip files were produced"
+            exit 1
+          fi
+          ota_url=""
+          if [[ -f ota-out/ota.json ]]; then
+            ota_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${tag}/ota.json"
+          fi
           python3 scripts/generate_release_notes.py \
             --artifacts-dir artifacts \
             --output release-notes.md \
             --run-number "${GITHUB_RUN_NUMBER}" \
-            --run-url "${RUN_URL}"
-          tag="marble-${INPUT_VARIANT}-r${GITHUB_RUN_NUMBER}"
+            --run-url "${RUN_URL}" \
+            --ota-url "${ota_url}"
           gh release create "${tag}" "${files[@]}" \
             --draft \
             --target "${GITHUB_SHA}" \

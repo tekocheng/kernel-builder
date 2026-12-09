@@ -121,6 +121,7 @@ if [[ "${BUILD_STAGE}" == "all" || "${BUILD_STAGE}" == "prepare" || ! -f "${RELE
     --ccache "${USE_CCACHE}" \
     --uname-hash "${USE_UNAME_HASH}" \
     --uname-run-id "${USE_UNAME_RUN_ID}" \
+    --build-boot-img "${BUILD_BOOT_IMG:-false}" \
     --out "${RELEASE}/plan.env"
 fi
 
@@ -1095,6 +1096,21 @@ audit_zip() {
   log "ZIP audit passed: $(basename "${zip_path}")"
 }
 
+package_boot_img() {
+  local kernel_img="$1" out_name="$2"
+  [[ "${BUILD_BOOT_IMG:-false}" == "true" ]] || return 0
+  [[ -s "${kernel_img}" ]] || die "Cannot build boot.img: missing kernel image ${kernel_img}"
+  local -a boot_args=(
+    --kernel "${kernel_img}"
+    --output "${RELEASE}/${out_name}"
+    --write-sha256
+  )
+  [[ -n "${BOOT_OS_VERSION:-}" ]] && boot_args+=(--os-version "${BOOT_OS_VERSION}")
+  [[ -n "${BOOT_OS_PATCH_LEVEL:-}" ]] && boot_args+=(--os-patch-level "${BOOT_OS_PATCH_LEVEL}")
+  python3 "${ROOT}/scripts/make_boot_img.py" "${boot_args[@]}"
+  log "Packaged GKI v4 boot image: ${out_name}"
+}
+
 package_zip() {
   local ak="${ROOT}/ak3-work"
   rm -rf "${ak}"
@@ -1150,6 +1166,7 @@ PYAK
   )
   audit_zip "${RELEASE}/${name}"
   ( cd "${RELEASE}" && sha256sum "${name}" > "${name}.sha256" )
+  package_boot_img "${image}" "boot-${name%.zip}.img"
   write_build_metadata "${name}"
   log "Packaged ${name}"
 }
@@ -1386,6 +1403,7 @@ package_patch_zip() {
   )
   audit_zip "${RELEASE}/${name}" menu
   ( cd "${RELEASE}" && sha256sum "${name}" > "${name}.sha256" )
+  package_boot_img "${v}/Image_stock" "boot-${name%.zip}-stock.img"
   write_build_metadata "${name}" "${shown}"
   log "Packaged ${name}"
 }

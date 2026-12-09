@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Pre-flight checker that verifies patches/ apply cleanly against upstream kernel HEADs."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import tempfile
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PZQQT_TARGETS = {
+    "bouquet": ("Pzqqt/android_kernel_xiaomi_marble", "bouquet_ci"),
+    "melt": ("Pzqqt/android_kernel_xiaomi_marble", "melt-rebase-4LazyGoogle"),
+}
+
+
+def discover_patch_targets(patches_dir: Path, sources_cfg: dict) -> dict[str, list[Path]]:
+    """Map source keys that have applicable .patch files to their ordered patch lists."""
+    if not patches_dir.is_dir():
+        return {}
+
+    common_dir = patches_dir / "common"
+    common_patches = sorted(p for p in common_dir.glob("*.patch") if p.is_file()) if common_dir.is_dir() else []
+
+    candidate_sources: list[str] = []
+    for key, entry in sources_cfg.items():
+        if key == "custom":
+            continue
+        if entry.get("fetch") == "git" and entry.get("repo") and entry.get("ref"):
+            candidate_sources.append(key)
+    for key in PZQQT_TARGETS:
+        if key not in candidate_sources:
+            candidate_sources.append(key)
+
+    result: dict[str, list[Path]] = {}
+    for key in candidate_sources:
+        src_dir = patches_dir / key
+        src_patches = sorted(p for p in src_dir.glob("*.patch") if p.is_file()) if src_dir.is_dir() else []
+        combined = [*common_patches, *src_patches]
+        if combined:
+            result[key] = combined
+    return result
+
+
+def source_repo_and_ref(source_key: str, sources_cfg: dict) -> tuple[str, str]:
+    if source_key in PZQQT_TARGETS:
+        repo, ref = PZQQT_TARGETS[source_key]
+    else:
+        entry = sources_cfg[source_key]
+        repo = str(entry["repo"])
+        ref = str(entry["ref"])
+    if not repo.startswith(("https://", "http://", "git@", "ssh://", "file://", "/")):
+        repo = f"https://github.com/{repo}.git"
+    return repo, ref
+
+
+def check_patches_on_repo(
+    repo_dir: Path,
+    patches: list[Path],
+    *,
+    patches_root: Path | None = None,
+) -> list[dict[str, str]]:
+    """Test applying each patch in order on a clean git tree (rolled back before returning)."""
+    results: list[dict[str, str]] = []
+    applied_any = False
+    try:
+        for patch in patches:
+            label = str(patch.relative_to(patches_root)) if patches_root else patch.name
+            chk = subprocess.run(
+                ["git", "-C", str(repo_dir), "apply", "--check", "--whitespace=nowarn", str(patch)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if chk.returncode == 0:
+                subprocess.run(
+                    ["git", "-C", str(repo_dir), "apply", "--whitespace=nowarn", str(patch)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                applied_any = True
+                results.append({"patch": label, "status": "clean", "detail": "applies cleanly"})
+                continue
+
+            rev = subprocess.run(
+                ["git", "-C", str(repo_dir), "apply", "--reverse", "--check", "--whitespace=nowarn", str(patch)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if rev.returncode == 0:
+                results.append({"patch": label, "status": "already-upstream", "detail": "already present upstream"})
+            else:
+                detail = (chk.stderr or chk.stdout or "git apply --check failed").strip().splitlines()
+                results.append(
+                    {
+                        "patch": label,
+                        "status": "conflict",
+                        "detail": " | ".join(line.strip() for line in detail[:3]),
+                    }
+                )
+    finally:
+        if applied_any:
+            subprocess.run(["git", "-C", str(repo_dir), "checkout", "--", "."], capture_output=True, check=False)
+            subprocess.run(["git", "-C", str(repo_dir), "clean", "-fdq"], capture_output=True, check=False)
+    return results
+
+
+def _send_telegram(message: str) -> None:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_ids = [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "").split(",") if c.strip()]
+    default_topic = os.environ.get("TELEGRAM_TOPIC_ID", "").strip()
+    if not token or not chat_ids:
+        return
+    api_url = f"https://api.telegram.org/bot{token}/sendMessage"
+    for raw_target in chat_ids:
+        chat_id, sep, inline_topic = raw_target.partition(":")
+        topic = inline_topic.strip() if sep else default_topic
+        payload = {"chat_id": chat_id.strip(), "text": message[:4000], "disable_web_page_preview": "true"}
+        if topic:
+            payload["message_thread_id"] = topic
+        data = urllib.parse.urlencode(payload).encode("utf-8")
+        try:
+            urllib.request.urlopen(urllib.request.Request(api_url, data=data), timeout=15)
+        except Exception as exc:
+            print(f"::warning::Telegram notification failed: {exc}")
+
+
+def run_check(
+    patches_dir: Path,
+    sources_json: Path,
+    *,
+    only_sources: list[str] | None = None,
+) -> tuple[bool, list[dict[str, object]]]:
+    sources_cfg = json.loads(sources_json.read_text(encoding="utf-8"))
+    targets = discover_patch_targets(patches_dir, sources_cfg)
+    if only_sources:
+        allowed = {s.strip() for s in only_sources if s.strip()}
+        targets = {k: v for k, v in targets.items() if k in allowed}
+
+    reports: list[dict[str, object]] = []
+    has_conflicts = False
+
+    with tempfile.TemporaryDirectory(prefix="patch-preflight-") as tmp:
+        tmp_path = Path(tmp)
+        for source_key, patch_list in sorted(targets.items()):
+            repo_url, ref = source_repo_and_ref(source_key, sources_cfg)
+            clone_dir = tmp_path / source_key
+            clone = subprocess.run(
+                ["git", "clone", "--depth=1", "--single-branch", "--branch", ref, repo_url, str(clone_dir)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if clone.returncode != 0:
+                err = (clone.stderr or clone.stdout or "clone failed").strip().splitlines()[:2]
+                has_conflicts = True
+                reports.append(
+                    {
+                        "source": source_key,
+                        "ref": ref,
+                        "head": "clone-error",
+                        "results": [{"patch": "*", "status": "error", "detail": " | ".join(err)}],
+                    }
+                )
+                continue
+
+            head = subprocess.run(
+                ["git", "-C", str(clone_dir), "rev-parse", "--short=12", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.strip()
+            results = check_patches_on_repo(clone_dir, patch_list, patches_root=patches_dir)
+            if any(item["status"] in {"conflict", "error"} for item in results):
+                has_conflicts = True
+            reports.append({"source": source_key, "ref": ref, "head": head, "results": results})
+
+    return has_conflicts, reports
+
+
+def render_summary(reports: list[dict[str, object]]) -> str:
+    lines = ["### Pre-Flight `patches/` Compatibility Check", ""]
+    if not reports:
+        lines.append("No local `.patch` files found under `patches/` — nothing to pre-check.")
+        lines.append("")
+        return "\n".join(lines)
+
+    lines.extend(["| Source | Branch / HEAD | Patch | Status | Detail |", "| --- | --- | --- | --- | --- |"])
+    for rep in reports:
+        src = str(rep["source"])
+        ref_head = f"`{rep['ref']}` (`{rep['head']}`)"
+        for item in rep["results"]:  # type: ignore[union-attr]
+            status = str(item["status"])
+            icon = {"clean": "OK", "already-upstream": "UPSTREAM", "conflict": "CONFLICT", "error": "ERROR"}.get(status, status)
+            detail = str(item["detail"]).replace("|", "\\|")
+            lines.append(f"| `{src}` | {ref_head} | `{item['patch']}` | **{icon}** | {detail} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--patches-dir", type=Path, default=ROOT / "patches")
+    parser.add_argument("--sources", type=Path, default=ROOT / "config" / "sources.json")
+    parser.add_argument("--source", action="append", default=[], help="Optional source key filter (repeatable)")
+    parser.add_argument("--step-summary", type=Path, default=None)
+    parser.add_argument("--github-output", type=Path, default=None)
+    parser.add_argument("--send-telegram", action="store_true")
+    parser.add_argument("--run-url", default="")
+    args = parser.parse_args(argv)
+
+    has_conflicts, reports = run_check(args.patches_dir, args.sources, only_sources=args.source or None)
+    summary_md = render_summary(reports)
+    print(summary_md)
+
+    if args.step_summary:
+        with args.step_summary.open("a", encoding="utf-8") as fh:
+            fh.write(summary_md + "\n")
+
+    if args.github_output:
+        with args.github_output.open("a", encoding="utf-8") as fh:
+            fh.write(f"has_conflicts={'true' if has_conflicts else 'false'}\n")
+            fh.write(f"sources_checked={len(reports)}\n")
+
+    if has_conflicts and args.send_telegram:
+        conflict_lines = ["⚠️ Pre-flight patch conflict detected in patches/:"]
+        for rep in reports:
+            for item in rep["results"]:  # type: ignore[union-attr]
+                if item["status"] in {"conflict", "error"}:
+                    conflict_lines.append(f"- {rep['source']} ({rep['head']}): {item['patch']} — {item['detail']}")
+        if args.run_url:
+            conflict_lines.append(f"Run: {args.run_url}")
+        _send_telegram("\n".join(conflict_lines))
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

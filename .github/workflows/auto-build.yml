@@ -1,0 +1,359 @@
+name: Smart Auto-Build
+
+# Scheduled / on-demand smart builder that checks upstream kernel HEAD, manager, and SUSFS
+# commits via git ls-remote and skips compilation completely when nothing changed since
+# the last auto-build release.
+#
+# Disabled on scheduled runs by default to preserve Actions minutes on forks.
+# Enable scheduled runs by setting repository variable:
+#   AUTOBUILD_ENABLED = true
+# Optional repository variables:
+#   AUTOBUILD_SOURCE  = evolutionx (any key in config/sources.json except custom)
+#   AUTOBUILD_MANAGER = kernelsu-next
+#   AUTOBUILD_SUSFS   = stable
+#   AUTOBUILD_PUBLISH = false (true publishes release immediately; false creates a draft)
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      device:
+        description: "Target device"
+        type: choice
+        default: marble
+        options:
+          - marble
+      kernel_source:
+        description: "Kernel source preset to check and build"
+        type: choice
+        default: evolutionx
+        options:
+          - aospa-shadedark
+          - evolutionx
+          - infinityx
+          - lineage
+          - lunaris
+          - shinkai
+      manager:
+        description: "Root manager"
+        type: choice
+        default: kernelsu-next
+        options:
+          - kernelsu
+          - kernelsu-next
+          - sukisu-nova
+          - bakasu
+      susfs:
+        description: "SUSFS channel (stable recommended for unattended builds)"
+        type: choice
+        default: stable
+        options:
+          - none
+          - latest
+          - stable
+      lto:
+        description: "LTO mode"
+        type: choice
+        default: thin
+        options:
+          - thin
+          - none
+          - full
+      build_boot_img:
+        description: "Also package an opt-in GKI v4 fastboot boot.img"
+        type: boolean
+        default: false
+      publish_release:
+        description: "Publish release immediately (false creates a draft release)"
+        type: boolean
+        default: false
+      force_build:
+        description: "Force a build even if upstream commits have not changed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smart-autobuild-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check upstream changes
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.AUTOBUILD_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      needs_build: ${{ steps.upstream.outputs.needs_build }}
+      fingerprint: ${{ steps.upstream.outputs.fingerprint }}
+      kernel_sha: ${{ steps.upstream.outputs.kernel_sha }}
+      device: ${{ steps.resolve.outputs.device }}
+      source: ${{ steps.resolve.outputs.source }}
+      manager: ${{ steps.resolve.outputs.manager }}
+      susfs: ${{ steps.resolve.outputs.susfs }}
+      lto: ${{ steps.resolve.outputs.lto }}
+      build_boot_img: ${{ steps.resolve.outputs.build_boot_img }}
+      publish_release: ${{ steps.resolve.outputs.publish_release }}
+      toolchain: ${{ steps.plan.outputs.toolchain }}
+      toolchain_id: ${{ steps.plan.outputs.toolchain_id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve auto-build parameters
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IN_DEVICE: ${{ inputs.device }}
+          IN_SOURCE: ${{ inputs.kernel_source }}
+          IN_MANAGER: ${{ inputs.manager }}
+          IN_SUSFS: ${{ inputs.susfs }}
+          IN_LTO: ${{ inputs.lto }}
+          IN_BOOT_IMG: ${{ inputs.build_boot_img }}
+          IN_PUBLISH: ${{ inputs.publish_release }}
+          VAR_SOURCE: ${{ vars.AUTOBUILD_SOURCE }}
+          VAR_MANAGER: ${{ vars.AUTOBUILD_MANAGER }}
+          VAR_SUSFS: ${{ vars.AUTOBUILD_SUSFS }}
+          VAR_PUBLISH: ${{ vars.AUTOBUILD_PUBLISH }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            device="${IN_DEVICE:-marble}"
+            source="${IN_SOURCE:-evolutionx}"
+            manager="${IN_MANAGER:-kernelsu-next}"
+            susfs="${IN_SUSFS:-stable}"
+            lto="${IN_LTO:-thin}"
+            boot_img="${IN_BOOT_IMG:-false}"
+            publish="${IN_PUBLISH:-false}"
+          else
+            device="marble"
+            source="${VAR_SOURCE:-evolutionx}"
+            manager="${VAR_MANAGER:-kernelsu-next}"
+            susfs="${VAR_SUSFS:-stable}"
+            lto="thin"
+            boot_img="false"
+            publish="${VAR_PUBLISH:-false}"
+          fi
+          {
+            echo "device=${device}"
+            echo "source=${source}"
+            echo "manager=${manager}"
+            echo "susfs=${susfs}"
+            echo "lto=${lto}"
+            echo "build_boot_img=${boot_img}"
+            echo "publish_release=${publish}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Resolve toolchain cache key
+        id: plan
+        env:
+          MATRIX_ONLY: "1"
+          DEVICE: ${{ steps.resolve.outputs.device }}
+          KERNEL_SOURCE: ${{ steps.resolve.outputs.source }}
+          MANAGER: ${{ steps.resolve.outputs.manager }}
+          TOOLCHAIN: auto
+          BUILD_SCOPE: image-only
+        run: bash scripts/build.sh
+
+      - name: Check if upstream commits changed
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_BUILD: ${{ inputs.force_build || false }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ "${FORCE_BUILD}" == "true" ]]; then
+            extra_args+=(--force)
+          fi
+          python3 scripts/check_autobuild.py \
+            --device "${{ steps.resolve.outputs.device }}" \
+            --source "${{ steps.resolve.outputs.source }}" \
+            --manager "${{ steps.resolve.outputs.manager }}" \
+            --susfs "${{ steps.resolve.outputs.susfs }}" \
+            --repository "${GITHUB_REPOSITORY}" \
+            --github-output "${GITHUB_OUTPUT}" \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            "${extra_args[@]}"
+
+  build:
+    name: Auto-Build (${{ needs.check.outputs.source }} / ${{ needs.check.outputs.manager }})
+    needs: check
+    if: ${{ needs.check.outputs.needs_build == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      WORKFLOW_FILE: "auto-build.yml"
+      DEVICE: ${{ needs.check.outputs.device }}
+      KERNEL_SOURCE: ${{ needs.check.outputs.source }}
+      MANAGER: ${{ needs.check.outputs.manager }}
+      SUSFS_CHOICE: ${{ needs.check.outputs.susfs }}
+      NOMOUNT_CHOICE: none
+      ENABLE_DROIDSPACES: "false"
+      TOOLCHAIN: auto
+      LTO: ${{ needs.check.outputs.lto }}
+      BUILD_SCOPE: image-only
+      USE_CCACHE: "true"
+      CCACHE_MAXSIZE: "4G"
+      MANIFEST_FETCH_JOBS: "4"
+      USE_UNAME_HASH: "true"
+      USE_UNAME_RUN_ID: "auto"
+      USE_UNAME_STYLE: "default"
+      KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
+      KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
+      BUILD_BOOT_IMG: ${{ needs.check.outputs.build_boot_img }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: ${{ needs.check.outputs.lto }}
+          build_scope: image-only
+          config: config/runner.json
+
+      - name: Restore toolchain
+        uses: actions/cache@v6
+        with:
+          path: toolchains/${{ needs.check.outputs.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ needs.check.outputs.toolchain }}-${{ needs.check.outputs.toolchain_id }}
+
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: |
+            /home/runner/.ccache
+            /home/runner/.cache/thinlto
+          key: ccache-v2-${{ runner.os }}-${{ needs.check.outputs.device }}-${{ needs.check.outputs.source }}-${{ needs.check.outputs.toolchain }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-v2-${{ runner.os }}-${{ needs.check.outputs.device }}-${{ needs.check.outputs.source }}-${{ needs.check.outputs.toolchain }}-
+
+      - name: Prepare & Fetch
+        env:
+          BUILD_STAGE: prepare
+        run: bash scripts/build.sh
+
+      - name: Patch SUSFS
+        if: ${{ needs.check.outputs.susfs != 'none' && needs.check.outputs.manager != 'none' }}
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: patch-susfs
+          STAGE_MANAGER: ${{ needs.check.outputs.manager }}
+          STAGE_SUSFS: "true"
+          STAGE_MANAGER_BUILTIN_SUSFS: ${{ needs.check.outputs.manager != 'kernelsu' && needs.check.outputs.manager != 'ksu' }}
+        run: bash scripts/build.sh
+
+      - name: Build Kernel
+        env:
+          SKIP_APT: "1"
+          BUILD_STAGE: build-kernel
+        run: bash scripts/build.sh
+
+      - name: Extract failure diagnostics
+        if: failure()
+        continue-on-error: true
+        run: |
+          mkdir -p release
+          python3 scripts/extract_build_error.py \
+            --search-dir . \
+            --telegram-out release/build-error-summary.txt \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --title "Auto-build failure (${{ needs.check.outputs.source }} / ${{ needs.check.outputs.manager }})"
+
+      - name: Upload build outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: autobuild-${{ needs.check.outputs.device }}-${{ needs.check.outputs.source }}-r${{ github.run_number }}
+          path: release/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          JOB_STATUS: ${{ job.status }}
+          DEVICE: ${{ needs.check.outputs.device }}
+          SOURCE: ${{ needs.check.outputs.source }}
+          MANAGER: ${{ needs.check.outputs.manager }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BUILD_SCOPE: image-only
+        run: bash scripts/notify_telegram.sh
+
+  release:
+    name: Publish auto-build release
+    needs: [check, build]
+    if: ${{ needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: autobuild-${{ needs.check.outputs.device }}-${{ needs.check.outputs.source }}-r${{ github.run_number }}
+          path: artifacts
+
+      - name: Create release with OTA manifest and fingerprint
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
+          PUBLISH_RELEASE: ${{ needs.check.outputs.publish_release }}
+        run: |
+          set -euo pipefail
+          tag="autobuild-${{ needs.check.outputs.device }}-${{ needs.check.outputs.source }}-r${GITHUB_RUN_NUMBER}"
+          python3 scripts/generate_ota_json.py \
+            --artifacts-dir artifacts \
+            --output-dir ota-out \
+            --repository "${GITHUB_REPOSITORY}" \
+            --tag "${tag}" \
+            --server-url "${GITHUB_SERVER_URL}"
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.img' -o -name '*.sha256' \))
+          if [[ -d ota-out ]]; then
+            while IFS= read -r ota_file; do
+              files+=("${ota_file}")
+            done < <(find ota-out -type f -name 'ota*.json' | sort)
+          fi
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No release files were produced"
+            exit 1
+          fi
+          ota_url=""
+          if [[ -f ota-out/ota.json ]]; then
+            ota_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${tag}/ota.json"
+          fi
+          python3 scripts/generate_release_notes.py \
+            --artifacts-dir artifacts \
+            --output release-notes.md \
+            --run-number "${GITHUB_RUN_NUMBER}" \
+            --run-url "${RUN_URL}" \
+            --ota-url "${ota_url}" \
+            --fingerprint "${FINGERPRINT}"
+          release_flags=()
+          if [[ "${PUBLISH_RELEASE}" != "true" ]]; then
+            release_flags+=(--draft)
+          fi
+          gh release create "${tag}" "${files[@]}" \
+            "${release_flags[@]}" \
+            --target "${GITHUB_SHA}" \
+            --title "Auto-Build ${{ needs.check.outputs.device }} ${{ needs.check.outputs.source }} r${GITHUB_RUN_NUMBER}" \
+            --notes-file release-notes.md

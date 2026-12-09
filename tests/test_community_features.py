@@ -1,0 +1,268 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import apply_extra_kconfig  # noqa: E402
+import check_autobuild  # noqa: E402
+import check_patch_conflicts  # noqa: E402
+import generate_ota_json  # noqa: E402
+import generate_release_notes  # noqa: E402
+import make_boot_img  # noqa: E402
+
+
+class CommunityFeaturesTests(unittest.TestCase):
+    def test_zero_edit_fork_build_identity_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_env = Path(tmp) / "plan.env"
+            env = {
+                **os.environ,
+                "KBUILD_BUILD_USER_OVERRIDE": "forkowner",
+                "KBUILD_BUILD_HOST_OVERRIDE": "custom-ci",
+                "BUILD_BOOT_IMG": "true",
+            }
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS / "plan.py"),
+                    "write-plan",
+                    "--device",
+                    "marble",
+                    "--kernel-source",
+                    "evolutionx",
+                    "--manager",
+                    "kernelsu-next",
+                    "--susfs",
+                    "none",
+                    "--out",
+                    str(out_env),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(proc.returncode, 0)
+            content = out_env.read_text(encoding="utf-8")
+            self.assertIn("KBUILD_BUILD_USER=forkowner", content)
+            self.assertIn("KBUILD_BUILD_HOST=custom-ci", content)
+            self.assertIn("BUILD_BOOT_IMG=true", content)
+
+    def test_runner_disk_maximizer_config(self) -> None:
+        cfg = json.loads((ROOT / "config" / "runner.json").read_text(encoding="utf-8"))
+        agg = cfg["cleanup"]["aggressive"]
+        self.assertEqual(agg.get("rm_cmd"), "rmz")
+        self.assertIn("/opt/hostedtoolcache/CodeQL", agg.get("remove_folders", ""))
+        self.assertIn("/usr/local/share/boost", agg.get("remove_folders", ""))
+
+    def test_new_gamer_and_power_user_kconfig_presets(self) -> None:
+        expanded = apply_extra_kconfig.parse_extra_kconfig("hid_gadget, gamepads, docker_lxc, cifs_smb, usb_serial")
+        directives = {f"CONFIG_{sym}={val}" for sym, val in expanded}
+        for expected in (
+            "CONFIG_USB_CONFIGFS_F_HID=y",
+            "CONFIG_JOYSTICK_XPAD=y",
+            "CONFIG_HID_PLAYSTATION=y",
+            "CONFIG_HID_NINTENDO=y",
+            "CONFIG_CGROUP_PIDS=y",
+            "CONFIG_VETH=y",
+            "CONFIG_CIFS=y",
+            "CONFIG_USB_SERIAL_CP210X=y",
+            "CONFIG_USB_SERIAL_FTDI_SIO=y",
+        ):
+            self.assertIn(expected, directives)
+
+    def test_make_boot_img_v4_round_trip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_kernel = tmp_path / "Image"
+            payload = b"FAKE_ARM64_KERNEL_IMAGE" * 300
+            fake_kernel.write_bytes(payload)
+            boot_img = tmp_path / "boot-marble.img"
+
+            info = make_boot_img.build_boot_img_v4(
+                fake_kernel,
+                boot_img,
+                cmdline="console=ttyMSM0",
+                os_version="17.0.0",
+                os_patch_level="2026-11",
+                write_sha256=True,
+            )
+            self.assertEqual(info["header_version"], 4)
+            self.assertEqual(info["page_size"], 4096)
+            self.assertEqual(info["ramdisk_size"], 0)
+            self.assertEqual(info["kernel_size"], len(payload))
+            self.assertEqual(info["os_version"], "17.0.0")
+            self.assertEqual(info["os_patch_level"], "2026-11")
+            self.assertEqual(info["cmdline"], "console=ttyMSM0")
+            self.assertEqual(info["kernel_sha256"], hashlib.sha256(payload).hexdigest())
+            self.assertEqual(boot_img.stat().st_size % 4096, 0)
+            sha_file = tmp_path / "boot-marble.img.sha256"
+            self.assertTrue(sha_file.is_file())
+            self.assertIn(str(info["boot_img_sha256"]), sha_file.read_text(encoding="utf-8"))
+
+            with self.assertRaises(make_boot_img.BootImageError):
+                make_boot_img.pack_os_version("not-a-version", "")
+
+    def test_generate_ota_json_and_release_notes_extensions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            art_dir = tmp_path / "artifacts" / "job1"
+            art_dir.mkdir(parents=True)
+            zip_path = art_dir / "marble-evolutionx-kernelsu-next-20261209.zip"
+            zip_bytes = b"PK\x03\x04dummy-zip-payload"
+            zip_path.write_bytes(zip_bytes)
+            boot_path = art_dir / "boot-marble-evolutionx-kernelsu-next-20261209.img"
+            boot_bytes = b"ANDROID!boot"
+            boot_path.write_bytes(boot_bytes)
+
+            manifest = {
+                "device": {"key": "marble", "name1": "marble", "name2": "marblein"},
+                "source": {
+                    "key": "evolutionx",
+                    "display": "Evolution X",
+                    "rom": "Evolution X (WIP 6.6)",
+                    "repository": "Evolution-X-Devices/kernel_xiaomi_sm8450",
+                    "requested_revision": "cnb-6.6",
+                    "commit": "1234567890abcdef",
+                    "changelog": ["abcdef123456 arm64: tune sched"],
+                },
+                "manager": {"key": "kernelsu-next", "display": "KernelSU-Next", "commit": "fedcba987654", "version": "33760"},
+                "features": {"susfs": True, "susfs_branch": "gki-android15-6.6", "susfs_version": '"v2.4.0"', "susfs_commit": "d04eb3ae1234"},
+                "toolchain": {"name": "android-r510928"},
+                "build": {"kernel_release": "6.6.144-android15-8-g1234567890ab-4k", "scope": "image-only", "lto": "thin"},
+                "artifacts": [
+                    {"name": zip_path.name, "size_bytes": len(zip_bytes), "sha256": hashlib.sha256(zip_bytes).hexdigest()},
+                    {"name": boot_path.name, "size_bytes": len(boot_bytes), "sha256": hashlib.sha256(boot_bytes).hexdigest()},
+                ],
+            }
+            (art_dir / "build-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            ota_dir = tmp_path / "ota"
+            written = generate_ota_json.generate_ota_files(
+                tmp_path / "artifacts",
+                ota_dir,
+                repository="tekocheng/kernel-builder",
+                tag="marble-r99",
+                date_str="2026-12-09",
+            )
+            self.assertEqual([p.name for p in written], ["ota.json"])
+            ota_data = json.loads((ota_dir / "ota.json").read_text(encoding="utf-8"))
+            self.assertEqual(ota_data["kernel"]["sha1"], hashlib.sha1(zip_bytes).hexdigest())
+            self.assertEqual(ota_data["kernel"]["sha256"], hashlib.sha256(zip_bytes).hexdigest())
+            self.assertEqual(ota_data["kernel"]["version"], "6.6.144-android15-8-g1234567890ab-4k")
+            self.assertIn("/releases/download/marble-r99/" + zip_path.name, ota_data["kernel"]["link"])
+            self.assertIn("/releases/download/marble-r99/" + boot_path.name, ota_data["meta"]["boot_img_link"])
+
+            notes = generate_release_notes.generate_release_notes(
+                tmp_path / "artifacts",
+                run_number="99",
+                run_url="https://github.com/tekocheng/kernel-builder/actions/runs/99",
+                ota_url="https://github.com/tekocheng/kernel-builder/releases/download/marble-r99/ota.json",
+                fingerprint="0123456789abcdef",
+            )
+            self.assertIn("Fastboot `boot.img`", notes)
+            self.assertIn("In-App Kernel Flasher OTA", notes)
+            self.assertIn("ota.json", notes)
+            self.assertIn("<!-- autobuild-fingerprint:0123456789abcdef -->", notes)
+
+    def test_check_autobuild_fingerprint_stability(self) -> None:
+        fake_shas = {
+            ("Evolution-X-Devices/kernel_xiaomi_sm8450", "cnb-6.6"): "a" * 40,
+            ("pershoot/KernelSU-Next", "dev-susfs"): "b" * 40,
+            ("https://gitlab.com/simonpunk/susfs4ksu.git", "gki-android15-6.6"): "c" * 40,
+        }
+
+        def fake_resolver(repo: str, ref: str) -> str:
+            return fake_shas.get((repo, ref), "d" * 40)
+
+        state1 = check_autobuild.resolve_upstream_state(
+            device_key="marble",
+            source_key="evolutionx",
+            manager_key="kernelsu-next",
+            susfs_choice="latest",
+            resolver=fake_resolver,
+        )
+        state2 = check_autobuild.resolve_upstream_state(
+            device_key="marble",
+            source_key="evolutionx",
+            manager_key="kernelsu-next",
+            susfs_choice="latest",
+            resolver=fake_resolver,
+        )
+        self.assertEqual(state1["fingerprint"], state2["fingerprint"])
+        self.assertEqual(
+            check_autobuild.extract_fingerprint(f"Notes\n<!-- autobuild-fingerprint:{state1['fingerprint']} -->\n"),
+            state1["fingerprint"],
+        )
+
+    def test_check_patch_conflicts_clean_upstream_and_conflict(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            git_env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            (repo / "hello.txt").write_text("line1\nline2\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "hello.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "init"], env=git_env, check=True)
+
+            patches_root = tmp_path / "patches"
+            patches_root.mkdir()
+            clean_patch = patches_root / "01-clean.patch"
+            clean_patch.write_text(
+                "--- a/hello.txt\n"
+                "+++ b/hello.txt\n"
+                "@@ -1,2 +1,3 @@\n"
+                " line1\n"
+                " line2\n"
+                "+line3\n",
+                encoding="utf-8",
+            )
+            bad_patch = patches_root / "02-conflict.patch"
+            bad_patch.write_text(
+                "--- a/hello.txt\n"
+                "+++ b/hello.txt\n"
+                "@@ -1,2 +1,2 @@\n"
+                "-nonexistent\n"
+                "+changed\n"
+                " line2\n",
+                encoding="utf-8",
+            )
+
+            res = check_patch_conflicts.check_patches_on_repo(repo, [clean_patch, bad_patch], patches_root=patches_root)
+            self.assertEqual(res[0]["status"], "clean")
+            self.assertEqual(res[1]["status"], "conflict")
+            # Working tree must be restored clean after check
+            self.assertEqual((repo / "hello.txt").read_text(encoding="utf-8"), "line1\nline2\n")
+
+    def test_community_templates_present(self) -> None:
+        for rel in (
+            ".github/ISSUE_TEMPLATE/bug_report.yml",
+            ".github/ISSUE_TEMPLATE/source_request.yml",
+            ".github/ISSUE_TEMPLATE/config.yml",
+            ".github/pull_request_template.md",
+        ):
+            path = ROOT / rel
+            self.assertTrue(path.is_file(), f"Missing {rel}")
+            self.assertGreater(path.stat().st_size, 50)
+
+
+if __name__ == "__main__":
+    unittest.main()

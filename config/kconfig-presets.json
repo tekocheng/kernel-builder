@@ -102,5 +102,68 @@
       "OVERLAY_FS": "y",
       "OVERLAY_FS_REDIRECT_DIR": "y"
     }
+  },
+  "hid_gadget": {
+    "description": "USB HID gadget support (keyboard/mouse emulation, NetHunter HID)",
+    "options": {
+      "USB_CONFIGFS_F_HID": "y",
+      "USB_G_HID": "y"
+    }
+  },
+  "gamepads": {
+    "description": "Gaming controller drivers (Xbox XPad, Sony DualShock/DualSense, Nintendo Switch)",
+    "options": {
+      "INPUT_JOYSTICK": "y",
+      "JOYSTICK_XPAD": "y",
+      "JOYSTICK_XPAD_FF": "y",
+      "JOYSTICK_XPAD_LEDS": "y",
+      "HID_SONY": "y",
+      "SONY_FF": "y",
+      "HID_PLAYSTATION": "y",
+      "PLAYSTATION_FF": "y",
+      "HID_NINTENDO": "y",
+      "NINTENDO_FF": "y"
+    }
+  },
+  "docker_lxc": {
+    "description": "Linux container, Docker, and LXC networking/namespace essentials",
+    "options": {
+      "NAMESPACES": "y",
+      "UTS_NS": "y",
+      "IPC_NS": "y",
+      "USER_NS": "y",
+      "PID_NS": "y",
+      "NET_NS": "y",
+      "CGROUPS": "y",
+      "CGROUP_DEVICE": "y",
+      "CGROUP_PIDS": "y",
+      "MEMCG": "y",
+      "OVERLAY_FS": "y",
+      "BRIDGE": "y",
+      "VETH": "y",
+      "IP_NF_NAT": "y",
+      "NETFILTER_XT_MATCH_ADDRTYPE": "y",
+      "NETFILTER_XT_MATCH_CONNTRACK": "y"
+    }
+  },
+  "cifs_smb": {
+    "description": "SMB/CIFS network share filesystem mounting",
+    "options": {
+      "CIFS": "y",
+      "CIFS_XATTR": "y",
+      "CIFS_POSIX": "y",
+      "CIFS_SMB_DIRECT": "y"
+    }
+  },
+  "usb_serial": {
+    "description": "USB-to-Serial OTG adapters (CH341, CP210x, FTDI, PL2303)",
+    "options": {
+      "USB_SERIAL": "y",
+      "USB_SERIAL_GENERIC": "y",
+      "USB_SERIAL_CH341": "y",
+      "USB_SERIAL_CP210X": "y",
+      "USB_SERIAL_FTDI_SIO": "y",
+      "USB_SERIAL_PL2303": "y"
+    }
   }
 }

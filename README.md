@@ -1,29 +1,49 @@
 # Kernel Builder for Poco F5 / Redmi Note 12 Turbo (`marble` / `marblein`)
 
 [![Validate Builder](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml/badge.svg)](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml)
+[![Check Updates](https://github.com/tekocheng/kernel-builder/actions/workflows/check-updates.yml/badge.svg)](https://github.com/tekocheng/kernel-builder/actions/workflows/check-updates.yml)
+[![Device: marble / marblein](https://img.shields.io/badge/Device-Poco%20F5%20%28marble%29-success)](#included-kernel-sources)
+[![Linux: 5.10 & 6.6](https://img.shields.io/badge/Linux-5.10%20%26%206.6%20GKI-informational)](#included-kernel-sources)
 [![License: WTFPL](https://img.shields.io/badge/License-WTFPL-blue.svg)](LICENSE)
 
-Automated GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475). Supports AOSP (including `Bouquet`), LineageOS, Evolution X (Linux 6.6), and HyperOS (`Melt`) trees, multiple root managers with optional **SUSFS**, **NoMount**, and **Droidspaces** patches, plus flashable **AnyKernel3** single-image or interactive **HDiffPatch** menu ZIPs.
+All-in-one, **zero-edit forkable** GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475) — easily extensible to other Android devices via `config/devices/*.env`.
+
+### Why Use or Fork This Builder?
+- **8 Ready-to-Build ROM Trees**: Paranoid Android (`AOSPA`), Evolution X (**Linux 6.6**), LineageOS, InfinityX, Shinkai, Lunaris, `Bouquet` (AOSP), and `Melt` (HyperOS) — plus **Build Kernel Custom** for any Git repo or repo manifest.
+- **4 Root Managers + Multi-Manager Volume-Key Menu**: `KernelSU` (official), `KernelSU-Next`, `SukiSU-Nova`, and `BakaSU` — build single ZIPs or pack Stock + multiple managers + SUSFS into one compact **HDiffPatch** interactive menu ZIP.
+- **Built-In Patch Ecosystem**: **SUSFS** (`stable` with auto-pinned official KernelSU, or `latest`), **NoMount**, **Droidspaces** (kABI-safe container patches), **19 Kconfig presets** (`bbr`, `ntfs3`, `gamepads`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), and local `patches/` with automated pre-flight conflict checks.
+- **End-User Distribution Ready**: Automatic **In-App OTA `ota.json`** (Franco Kernel Manager / SmartPack / Horizon Kernel Flasher), **opt-in GKI v4 fastboot `boot.img`**, auto kernel changelog, SHA-256 checksums, Telegram delivery, and optional **Smart Auto-Build** (skips unchanged upstream commits).
+- **Fast & Hardened CI**: 4 GB toolchain-split `ccache` + ThinLTO cache, parallel `rmz` runner disk cleaner, 20 GB swap & OOM runner protection, automatic Full LTO + KCFI 6.6 fixup, and 100+ automated unit/schema/lint checks.
 
 ---
 
-## Quick Start & Workflows
+## Fork & Make It Yours in 2 Minutes
 
-1. Open the **Actions** tab on GitHub.
-2. Pick the workflow that matches your ROM and build style:
+You can fork this repository and build your own branded kernels **without editing a single source file**:
 
-| Workflow | File | Purpose |
-| --- | --- | --- |
-| **Build Kernel AOSPA** | `build-aospa.yml` | Standalone single-job preset for Paranoid Android (`aospa-shadedark`) with optional `source_ref` override and AOSPA `uname` formatting. |
-| **Build Kernel Advanced** | `build-advanced.yml` | Standalone full-control builder for all AOSP/LOS presets (`config/sources.json`), multi-manager `image-menu`, `full` techpack modules, toolchains, LTO, SUSFS, NoMount, and Droidspaces. |
-| **Build Kernel Custom** | `build-custom.yml` | Standalone builder for any external repo manifest or Git kernel repository (`owner/repo#branch`) with multi-manager `image-menu`, `full` modules, SUSFS, NoMount, and Droidspaces. |
-| **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified workflow for `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci` for AOSP via `Pzqqt/AnyKernel3@Marble-Bouquet`, or `melt-rebase-4LazyGoogle` for HyperOS via `osm0sis/AnyKernel3` + HDiffPatch menu). Shares `config/patch.json`, `config/toolchains.json`, and `config/runner.json`. |
-| **Validate Builder** *(auto)* | `validate.yml` | Runs `scripts/validate.py`, unit tests, `bash -n`, `shellcheck`, and Python bytecode checks on every push and PR. |
-| **Check SUSFS Stable Updates** *(daily)* | `check-updates.yml` | Checks `simonpunk/susfs4ksu` branches and synced KernelSU commits against `config/patch.json`, reports updates in Step Summary and Telegram, and optionally opens/updates an automated Pull Request. |
-| **Cleanup** *(daily)* | `cleanup.yml` | Trims old workflow runs and stale `ccache` entries while keeping the newest cache per source and preserving toolchain caches. |
+1. Click **Fork** at the top-right of GitHub, then open your fork's **Actions** tab and enable workflows.
+2. *(Optional — Custom Build Identity)* Go to **Settings → Secrets and variables → Actions → Variables** and add:
+   - `KBUILD_BUILD_USER` — your username in `/proc/version` (e.g. `myname`, overrides `marble.env` and source defaults).
+   - `KBUILD_BUILD_HOST` — your build host name (e.g. `build-host`).
+3. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (supports comma-separated targets and `chat_id:topic_id` for forum supergroups).
+4. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_PUBLISH`).
+5. *(Optional — Full HyperOS Melt Flasher)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a Release tagged `melt-seed` in your fork (auto-discovered by `build-pzqqt.yml`).
+6. Open **Actions**, choose a workflow below, and click **Run workflow**.
 
-3. Fill in your options and click **Run workflow**.
-4. When finished, inspect the provenance table directly in the run's **Summary** tab, download the flashable ZIP from **Artifacts** (retained for 14 days), or grab it from **Telegram** / **Draft Releases**.
+---
+
+## Which Workflow Should I Pick?
+
+| Goal | Workflow | File | Highlights |
+| --- | --- | --- | --- |
+| Quick Paranoid Android build | **Build Kernel AOSPA** | `build-aospa.yml` | Single-job standalone preset for `aospa-shadedark` with official AOSPA `uname` formatting. |
+| Evolution X 6.6, LineageOS, InfinityX, Shinkai, Lunaris, or multi-manager menu | **Build Kernel Advanced** | `build-advanced.yml` | Full control over presets, multi-manager `image-menu`, `full` techpack modules, toolchains, LTO, `uname_run_id`, and `boot.img`. |
+| Any external Git kernel or repo manifest | **Build Kernel Custom** | `build-custom.yml` | Point at `owner/repo#branch` with the full patch, Kconfig, menu, and OTA pipeline. |
+| Pzqqt `Bouquet` (AOSP) or `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified Pzqqt builder with Stock + KernelSU + SUSFS menu, `melt-seed` auto-discovery, and selectable toolchains. |
+| Hands-free daily updates only when upstream changes | **Smart Auto-Build** | `auto-build.yml` | Zero-clone `git ls-remote` fingerprint check; skips in ~15 s when unchanged, builds + publishes `ota.json` when updated. |
+| Upstream & patch health monitoring *(daily)* | **Check SUSFS Stable Updates** | `check-updates.yml` | Tracks `susfs4ksu` pins (with Auto-PR), upstream toolchains/sources, and runs pre-flight `git apply --check` on `patches/`. |
+| CI guardrails *(auto on push/PR)* | **Validate Builder** | `validate.yml` | Runs `scripts/validate.py`, unit tests, `bash -n`, `shellcheck`, and SHA-256-verified `actionlint`. |
+| Storage & cache hygiene *(daily)* | **Cleanup** | `cleanup.yml` | Trims old workflow runs and stale `ccache` entries while preserving newest source caches and `toolchain-v1-*`. |
 
 ---
 
@@ -31,12 +51,12 @@ Automated GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`
 
 Each workflow splits compilation into clear Actions steps so failures are immediately visible:
 
-### `image-only` and `full` (AOSPA, Advanced, Custom)
-1. **Prepare & Fetch**: generates `plan.env`, installs host packages, clones the kernel tree (in parallel for repo manifests), and unpacks/verifies the toolchain.
+### `image-only` and `full` (AOSPA, Advanced, Custom, Smart Auto-Build)
+1. **Prepare & Fetch**: generates `plan.env`, installs host packages, clones the kernel tree (shallow depth 10 for auto-changelog; parallel for repo manifests), and unpacks/verifies the toolchain.
 2. **Patch NoMount** *(skipped when `nomount=none` or `builtin_nomount=true`)*: runs the NoMount setup script and verifies `CONFIG_NOMOUNT=y` stays enabled.
 3. **Patch Droidspaces** *(skipped unless `droidspaces=true`)*: applies GKI kABI padding relocations (`scripts/apply_droidspaces.py`) and enables ABI-safe container options (`CONFIG_SYSVIPC`, `CONFIG_POSIX_MQUEUE`, `CONFIG_IPC_NS`, `CONFIG_PID_NS`, `CONFIG_DEVTMPFS`, `CONFIG_USER_NS`, NAT66/UFW/Fail2ban/tmpfs ACL). Bouquet and Melt already include Droidspaces upstream.
 4. **Patch SUSFS** *(skipped when `susfs=none`)*: fetches `susfs4ksu`, runs `scripts/apply_susfs_compat.py` if upstream backports drift, and applies kernel + manager SUSFS patches.
-5. **Build Kernel**: compiles `Image` (plus DTBs and 17 SM8450 techpack modules in `full` mode), packs AnyKernel3 ZIP, writes `build-manifest.json`, and posts the GitHub Step Summary table.
+5. **Build Kernel**: compiles `Image` (plus DTBs and 17 SM8450 techpack modules in `full` mode), packs AnyKernel3 ZIP (and optional GKI v4 `boot.img` when `build_boot_img=true`), writes `build-manifest.json` + `reproduce.json` + `kernel-audit.json` + `build-stats.json`, and posts the GitHub Step Summary table.
 
 ### `image-menu` (Advanced & Custom)
 1. **Prepare & Fetch** → **Patch NoMount (Menu)** → **Build Kernel (Stock)** (`CONFIG_KSU=n` baseline `Image`).
@@ -44,9 +64,9 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 3. **Package Menu ZIP & Metadata**: bundles Stock `Image` + `bs_patches/*.p` + `anykernel-patch.sh` (Vol+ / Vol- selector in recovery or kernel flasher) into one compact ZIP.
 
 ### Pzqqt `Bouquet / Melt` (`build-pzqqt.yml`)
-1. Resolves variant defaults, `susfs` channel (`latest`, `stable`, or `none`) from `config/patch.json`, selected `toolchain` (default `llvm-slim-23.1.7`, configurable across all `config/toolchains.json` entries with shared extracted directory caching), and HDiffPatch from `config/runner.json`.
-2. Compiles Stock + modules, plain KernelSU (`ksu_ref`), and optional KernelSU + SUSFS (automatically pinning official `tiann/KernelSU` when `susfs=stable` is selected and `ksu_ref` is left at `main`, re-applying `patches/` cleanly across variants, and verifying `CONFIG_KSU` / `CONFIG_KSU_SUSFS` post-`olddefconfig`).
-3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Melt-marble-*-multi.zip` — with `melt_release_zip_url=auto` by default, automatically searching your own repository's GitHub Releases (preferring tag `melt-seed` and matching `Melt*.zip` / `Glow*.zip`, or optional `vars.MELT_RELEASE_ZIP_URL`) before falling back to `Pzqqt/android_kernel_xiaomi_marble` to enable full `Pzqqt/AnyKernel3@Marble-Melt` (real HyperOS modules, DTB/DTBO, and `vmlinux.symvers` kABI simulation via `scripts/prepare_marble_melt.py`), or gracefully falling back to `osm0sis/AnyKernel3` boot-image menu mode when no seed release is published (set `melt_release_zip_url=none` to force `osm0sis/AnyKernel3`). Posts the GitHub Step Summary table.
+1. Resolves variant defaults, `susfs` channel (`latest`, `stable`, or `none`) from `config/patch.json`, selected `toolchain` (default `llvm-slim-23.1.7`), and HDiffPatch from `config/runner.json`.
+2. Compiles Stock + modules, plain KernelSU (`ksu_ref`), and optional KernelSU + SUSFS (auto-pinning official `tiann/KernelSU` when `susfs=stable` and `ksu_ref=main`, re-applying `patches/` cleanly across variants, and verifying `CONFIG_KSU` / `CONFIG_KSU_SUSFS` post-`olddefconfig`).
+3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Melt-marble-*-multi.zip` — with `melt_release_zip_url=auto` by default, searching your repository's Releases (preferring tag `melt-seed` and matching `Melt*.zip` / `Glow*.zip`, or `vars.MELT_RELEASE_ZIP_URL`) before falling back to `Pzqqt/android_kernel_xiaomi_marble` or `osm0sis/AnyKernel3` boot-image menu mode.
 
 ---
 
@@ -61,14 +81,14 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 | `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | `git` | Official LineageOS | `android-r596125` | Includes `lineage-24.0` modules & devicetrees. |
 | `shinkai` | `nekoshirro/platform_kernel_xiaomi_marble` (`17`) | `git` | AOSP / Shinkai Project | `alchemist-llvm-23` | `builtin_nomount: true`; modules/DTs on branch `16`. |
 | `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `android-r596125` | Backported 5.10.276 (`apply_susfs_compat.py` handles SUSFS context). |
-| `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (WIP Linux 6.6) | `android-r510928` | `susfs_branch: gki-android15-6.6`; auto KCFI fixup under Full LTO. |
+| `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (Linux 6.6) | `android-r510928` | `susfs_branch: gki-android15-6.6`; stock `kleaf@build-host` & `-android15-8-g<sha>-4k` uname; auto KCFI Full LTO fixup. |
 
 ### Pzqqt Sources (`build-pzqqt.yml`)
 
 | Variant | Repository / Branch | Packaging | Target ROM | Toolchain |
 | --- | --- | --- | --- | --- |
 | `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | `Pzqqt/AnyKernel3` (`Marble-Bouquet`, DTB + modules) | AOSP | `llvm-slim-23.1.7` |
-| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | `Pzqqt/AnyKernel3` (`Marble-Melt`, modules + DTB) when `melt_release_zip_url=auto` finds a `melt-seed` / `Melt*.zip` / `Glow*.zip` release in this repo (or Pzqqt), falling back to `osm0sis/AnyKernel3` (`master` boot-image menu) | HyperOS | `llvm-slim-23.1.7` |
+| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | `Pzqqt/AnyKernel3` (`Marble-Melt`, modules + DTB) via `melt-seed`, falling back to `osm0sis/AnyKernel3` | HyperOS | `llvm-slim-23.1.7` |
 
 > **Match your ROM:** Flash AOSP/LOS kernels (including `bouquet`) only on AOSP/LOS-based ROMs, and `melt` only on HyperOS.
 
@@ -87,32 +107,35 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 
 ---
 
-## Root Managers, SUSFS, NoMount & Droidspaces
+## Root Managers, Patches, Kconfig Presets & Output Formats
 
 - **Managers (`config/managers.json`)**:
   - `kernelsu` (`tiann/KernelSU`, `main`) — Official KernelSU.
-  - `kernelsu-next` (`pershoot/KernelSU-Next`, `dev-susfs`) — Carries built-in manager-side KSU_SUSFS.
+  - `kernelsu-next` (`pershoot/KernelSU-Next`, `dev-susfs`) — Built-in manager-side KSU_SUSFS.
   - `sukisu-nova` (`SukiSU-Nova/SukiSU-Nova`, `main`; switches to `builtin` when SUSFS is enabled).
-  - `bakasu` (`Baka-SU/BakaSU`, `main`) — Carries built-in manager-side KSU_SUSFS.
-- **SUSFS (`config/patch.json`)**: `none`, `latest` (branch tip of `gki-android12-5.10` or `gki-android15-6.6`), or `stable` (pinned commit per branch in `config/patch.json`).
-  - **Automatic official KernelSU pinning on `susfs=stable`**: When `susfs=stable` is chosen, official `kernelsu` automatically checks out the matching upstream KernelSU commit (`ksu_refs` per branch in `config/patch.json`) on SUSFS-enabled variants. In `image-menu` and `build-pzqqt.yml`, the plain non-SUSFS KernelSU variant stays on `main` while only `KernelSU + SUSFS` switches to the pinned commit. Forks (`kernelsu-next`, `sukisu-nova`, `bakasu`) are untouched, and any explicit manual `manager_ref` / `ksu_ref` always takes precedence.
+  - `bakasu` (`Baka-SU/BakaSU`, `main`) — Built-in manager-side KSU_SUSFS.
+- **SUSFS (`config/patch.json`)**: `none`, `latest` (branch tip of `gki-android12-5.10` or `gki-android15-6.6`), or `stable` (pinned commit per branch in `config/patch.json` with automatic official KernelSU commit pinning on SUSFS variants).
 - **NoMount (`config/patch.json`)**: `none`, `dev`, or `stable` (`v2.3.1`). Skipped automatically on `shinkai` (`builtin_nomount: true`).
-- **Droidspaces (`scripts/apply_droidspaces.py`)**: Opt-in GKI kABI-safe container patches (`droidspaces=true`) based on the official Droidspaces kernel configuration guide.
-- **Extra Kconfig (`config/kconfig-presets.json` & `scripts/apply_extra_kconfig.py`)**: Optional `extra_kconfig` input available across all build workflows supporting config-driven shorthand presets (`bbr`, `westwood`, `ntfs3`, `exfat`, `erofs`, `lz4`, `zstd`, `wireguard`, `bpf_jit`, `f2fs_compress`, `ttl_hl`, `zram_writeback`, `tmpfs_xattr`, `overlayfs`) and validated `CONFIG_NAME=y|n|m|<int>|"<str>"` overrides applied safely via `scripts/config` before `olddefconfig`, then verified post-`olddefconfig` (`--verify`) with kept/dropped status reported in warnings, Step Summary, Draft Releases, and Telegram.
-- **Custom Local Patches (`patches/` & `scripts/apply_custom_patches.py`)**: Optional unified diffs placed in `patches/common/*.patch` or `patches/<source_key>/*.patch` are automatically applied (idempotently) before compilation and recorded in provenance metadata. See `patches/README.md`.
+- **Droidspaces (`scripts/apply_droidspaces.py`)**: Opt-in GKI kABI-safe container patches (`droidspaces=true`).
+- **Extra Kconfig (`config/kconfig-presets.json` & `scripts/apply_extra_kconfig.py`)**: 19 validated shorthand presets plus raw `CONFIG_NAME=y|n|m|<int>|"<str>"` overrides applied before `olddefconfig` and verified post-`olddefconfig` (`--verify`):
+  - **Network & VPN**: `bbr`, `westwood`, `wireguard`, `bpf_jit`, `ttl_hl`
+  - **Filesystems & ZRAM**: `ntfs3`, `exfat`, `erofs`, `lz4`, `zstd`, `f2fs_compress`, `zram_writeback`, `tmpfs_xattr`, `overlayfs`, `cifs_smb`
+  - **Gaming, Containers & OTG**: `gamepads` (Xbox / Sony DualShock & DualSense / Nintendo Switch), `hid_gadget` (USB HID / NetHunter), `docker_lxc`, `usb_serial` (CH341 / CP210x / FTDI / PL2303)
+- **Custom Local Patches (`patches/` & `scripts/apply_custom_patches.py`)**: Drop `.patch` files into `patches/common/` or `patches/<source_key>/` to apply them automatically before compilation. `check-updates.yml` runs `scripts/check_patch_conflicts.py` daily to flag upstream drift before your next build.
+- **In-App OTA (`scripts/generate_ota_json.py`)**: Every GitHub Release automatically uploads `ota.json` (and per-variant `ota-*.json` for multi-ZIP releases) formatted for **Franco Kernel Manager**, **SmartPack-Kernel Manager**, and **Horizon Kernel Flasher**.
+- **Opt-In Fastboot `boot.img` (`scripts/make_boot_img.py`)**: Toggle `build_boot_img=true` in any build workflow to also package a verified AOSP **GKI v4** header-only `boot.img` + `.sha256` (no ramdisk; suitable for GKI 2.0 devices such as `marble`). For daily flashing across different ROMs, **AnyKernel3 ZIP is still recommended** because it preserves your ROM's original boot header metadata.
 
 ---
 
 ## Speed, Cache, Reliability & Provenance
 
-- **GitHub 10 GB cache discipline**: `ccache` is capped at `2G`, while `cleanup.yml` runs daily to prune old `ccache` entries and keep `toolchain-v1-*` warm.
-- **Parallel manifest clones**: Repo manifest builds clone projects with `MANIFEST_FETCH_JOBS=4`.
-- **Full LTO + KCFI fixup on Linux 6.6**: When building 6.6 trees (such as Evolution X `cnb-6.6`) with `lto=full` and `CONFIG_CFI_CLANG=y`, `scripts/apply_kcfi_full_lto.py` automatically moves arm64 `cpu_replace_ttbr1()` out-of-line from `mmu_context.h` into `mmu.c` to prevent Clang Full LTO `undefined symbol: __kcfi_typeid_idmap_cpu_replace_ttbr1` linker errors.
-- **Thin LTO recommended for `image-menu`**: Multi-manager menus link several kernels back-to-back in one job; `lto=thin` avoids OOM and timeouts.
-- **Checksum-verified downloads**: All URL toolchains and `HDiffPatch v4.12.2` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`, configured in `config/runner.json`) are SHA-256 verified before extraction.
-- **Structured Step Summaries, Reproducible Recipes, Kernel Audit, Build Stats & Failure Diagnostics**: Every completed workflow writes `build-manifest.json`, `build-info.txt`, `reproduce.json` (ready-to-run `gh workflow run` command & JSON inputs with pinned commit SHAs, also shown in Step Summary), `kernel-audit.json` (Image size, menu diff sizes, `.ko`/DTB counts, and key `.config` flags via `scripts/audit_kernel.py`), `build-stats.json` (compile duration and `ccache` hit rate via `scripts/record_build_stats.py`), `.sha256`, and a structured Markdown table in `$GITHUB_STEP_SUMMARY` & Draft Releases. On failure, `scripts/extract_build_error.py` surfaces compact error excerpts directly in Step Summary and Telegram.
-- **One-Time Clean Boot Backup on Device**: `ak3/anykernel.sh` and `ak3/anykernel-patch.sh` back up `/sdcard/marble-kernel-backup/boot-marble<slot>-<timestamp>.img` on the first flash and skip creating duplicate backups when a backup for the active slot already exists, preserving the original clean boot image without filling internal storage.
-- **CI Guardrails & Upstream Monitor**: `validate.yml` verifies config schemas (including `config/runner.json` and `config/kconfig-presets.json`), workflow dropdown sync, unit tests, `bash -n`, `shellcheck -x -S warning`, and `actionlint` (SHA-256 verified). `check-updates.yml` checks SUSFS stable pins (with optional Auto-PR) and monitors upstream toolchains, kernel source HEADs, and Melt releases (`scripts/check_upstream_updates.py`). `.github/dependabot.yml` keeps GitHub Actions versions updated weekly.
+- **Turbo `ccache` (4 GB + Toolchain Split)**: `ccache` is sized to `4G` with `CCACHE_BASEDIR`, `CCACHE_SLOPPINESS=file_macro,time_macros,include_file_mtime,include_file_ctime`, zstd compression (`compression_level=6`), and per-toolchain `ccache-v2-...-<toolchain>-...` cache keys so switching toolchains never thrashes another compiler's cache.
+- **Runner Disk Maximizer & OOM Protection (`.github/actions/runner-setup`)**: Uses parallel `rmz` deletion (`config/runner.json`) to reclaim unused SDKs/toolcaches (`.NET`, Android SDK, Haskell, CodeQL, Boost, Swift, browsers), configures up to 20 GB swap, and shields the GitHub runner agent (`oom_score_adj = -1000`).
+- **Full LTO + KCFI Fixup on Linux 6.6**: `scripts/apply_kcfi_full_lto.py` automatically moves arm64 `cpu_replace_ttbr1()` out-of-line under `lto=full` + `CONFIG_CFI_CLANG=y` to prevent Clang linker errors.
+- **Checksum-Verified Downloads**: All URL toolchains and `HDiffPatch v4.12.2` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`, configured in `config/runner.json`) are SHA-256 verified before extraction.
+- **Flexible `uname_run_id` Presets**: `auto` (source default: clean on GKI 6.6, `-ab<run_id>` on 5.10), `ab`, `dirty`, `run`, `date`, `off`, or custom text.
+- **One-Time Clean Boot Backup on Device**: `ak3/anykernel.sh` and `ak3/anykernel-patch.sh` back up `/sdcard/marble-kernel-backup/boot-marble<slot>-<timestamp>.img` once per active slot and skip duplicate backups automatically.
+- **Structured Provenance, Auto-Changelog & Failure Diagnostics**: Every build writes `build-manifest.json`, `build-info.txt`, `reproduce.json` (`gh workflow run` recipe), `kernel-audit.json`, `build-stats.json`, `kernel-changelog.txt` (recent commits in Step Summary, Release Notes, and Telegram), `.sha256`, and compact failure excerpts (`scripts/extract_build_error.py`).
 
 ---
 
@@ -120,8 +143,8 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 
 Add these repository secrets in GitHub to receive build summaries (and the flashable ZIP whenever it is 50 MB or smaller):
 - `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID` *(comma-separated list supported for multiple chats/channels; append `:<topic_id>` such as `-1001234567890:42` to target a specific forum supergroup topic)*
-- `TELEGRAM_TOPIC_ID` *(optional secret or repository variable for a default forum supergroup `message_thread_id`)*
+- `TELEGRAM_CHAT_ID` *(comma-separated list supported; append `:<topic_id>` such as `-1001234567890:42` for a forum supergroup topic)*
+- `TELEGRAM_TOPIC_ID` *(optional secret or repository variable for a default forum `message_thread_id`)*
 
 Set repository variable `TELEGRAM_SEND_ZIP=false` if you prefer text-only notifications.
 
@@ -130,14 +153,11 @@ Set repository variable `TELEGRAM_SEND_ZIP=false` if you prefer text-only notifi
 ## Maintenance & Local Testing
 
 ### Updating SUSFS Stable
-When `simonpunk/susfs4ksu` publishes a new stable commit, `check-updates.yml` automatically detects it and can open/update a Pull Request for `config/patch.json` (enable **Allow GitHub Actions to create and approve pull requests** under *Settings → Actions → General* for Auto-PR). To update manually, **you only need to edit `config/patch.json`**:
-1. Update `susfs.channels.stable.ref` and `refs["gki-android12-5.10"]` / `refs["gki-android15-6.6"]`.
-2. Update `ksu_ref` and `ksu_refs[...]` with the `Latest synced KernelSU commit` listed in the SUSFS release commit message.
-3. No script or unit test edits are required—both `build-advanced.yml` and `build-pzqqt.yml` pick up the new pins automatically.
+`check-updates.yml` automatically detects new `simonpunk/susfs4ksu` stable releases and opens/updates a PR for `config/patch.json` (enable **Allow GitHub Actions to create and approve pull requests** under *Settings → Actions → General*). Manual updates only require editing `config/patch.json`.
 
-### Adding a Kernel Source or Toolchain
-1. Add the new entry to `config/sources.json` or `config/toolchains.json` (include a 64-hex `sha256` for archive URLs).
-2. Add the new key to the matching workflow `options:` dropdowns in `.github/workflows/`.
+### Adding a Device, Kernel Source, or Toolchain
+1. **New device**: copy `config/devices/marble.env` to `config/devices/<codename>.env` and add `<codename>` to workflow `device` dropdowns.
+2. **New source or toolchain**: add the entry to `config/sources.json` or `config/toolchains.json` (with 64-hex `sha256` for archive URLs) and update workflow dropdowns.
 3. Run the local validation suite before pushing:
 
 ```bash
@@ -170,6 +190,7 @@ This repository automates and connects the work of the developers and projects b
   - [LineageOS](https://github.com/LineageOS)
   - [aosp-pablo](https://github.com/aosp-pablo)
   - [nekoshirro](https://github.com/nekoshirro)
+  - [dhanush281](https://github.com/dhanush281)
   - [Evolution-X-Devices](https://github.com/Evolution-X-Devices)
   - [Pzqqt](https://github.com/Pzqqt)
 - **Root managers & kernel patches**:

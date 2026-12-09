@@ -165,6 +165,14 @@ def _render_standard_section(manifest: dict, managers_cfg: dict) -> list[str]:
     stats = build.get("stats") if isinstance(build.get("stats"), dict) else {}
     if stats.get("summary"):
         rows.insert(-1, ("Build Stats", str(stats["summary"])))
+    boot_entry = next((a for a in artifacts if str(a.get("name", "")).endswith(".img")), None)
+    if boot_entry is not None:
+        rows.append(
+            (
+                "Fastboot `boot.img`",
+                f"`{boot_entry.get('name', 'boot.img')}` (`{_fmt_mib(int(boot_entry.get('size_bytes', 0)))}`, GKI v4) · `{boot_entry.get('sha256', 'n/a')}`",
+            )
+        )
 
     lines = [f"### `{zip_name}`", ""]
     if menu_variants:
@@ -178,6 +186,13 @@ def _render_standard_section(manifest: dict, managers_cfg: dict) -> list[str]:
             [
                 "",
                 "**Flashing (`image-menu`):** Flash in recovery or a kernel flasher app. Press **Vol+** to pick the shown manager/SUSFS option, **Vol-** to skip to the next option, or wait 20 s to install the stock kernel.",
+            ]
+        )
+    if boot_entry is not None:
+        lines.extend(
+            [
+                "",
+                "> **Fastboot `boot.img` note:** Built as an AOSP GKI v4 header-only boot image (no ramdisk; suitable for GKI 2.0 devices such as `marble`). For daily flashing across different ROMs, the AnyKernel3 ZIP above is still recommended because it preserves your ROM's original boot header metadata.",
             ]
         )
     changelog_lines = _render_changelog_lines(source.get("changelog"))
@@ -247,10 +262,22 @@ def _render_pzqqt_section(manifest: dict, managers_cfg: dict) -> list[str]:
     if b_stats.get("summary"):
         rows.append(("Build Stats", str(b_stats["summary"])))
     rows.append(("ZIP & SHA-256", f"`{zip_size}` · `{zip_sha}`"))
+    boot_name = str(manifest.get("boot_img_name", "")).strip()
+    if boot_name:
+        boot_size = _fmt_mib(int(manifest.get("boot_img_size_bytes", 0)))
+        boot_sha = str(manifest.get("boot_img_sha256", "n/a"))
+        rows.append(("Fastboot `boot.img`", f"`{boot_name}` (`{boot_size}`, GKI v4) · `{boot_sha}`"))
 
     lines = [f"### `{zip_name}`", "", "| Field | Value |", "| --- | --- |"]
     for field, val in rows:
         lines.append(f"| **{field}** | {_md_escape(val)} |")
+    if boot_name:
+        lines.extend(
+            [
+                "",
+                "> **Fastboot `boot.img` note:** Built as an AOSP GKI v4 header-only boot image (no ramdisk; suitable for GKI 2.0 devices such as `marble`). For daily flashing across different ROMs, the AnyKernel3 ZIP above is still recommended.",
+            ]
+        )
     changelog_lines = _render_changelog_lines(manifest.get("kernel_changelog"))
     if changelog_lines:
         lines.append("")
@@ -266,6 +293,8 @@ def generate_release_notes(
     managers_json: Path = DEFAULT_MANAGERS_JSON,
     run_number: str = "",
     run_url: str = "",
+    ota_url: str = "",
+    fingerprint: str = "",
 ) -> str:
     managers_cfg = json.loads(managers_json.read_text(encoding="utf-8")) if managers_json.is_file() else {}
     std_manifests = sorted(artifacts_dir.rglob("build-manifest.json"))
@@ -300,6 +329,16 @@ def generate_release_notes(
             lines.append(f"- `{zp.name}` (`{_fmt_mib(zp.stat().st_size)}`) — SHA-256: `{sha}`")
         lines.append("")
 
+    if ota_url:
+        lines.extend(
+            [
+                "### In-App Kernel Flasher OTA",
+                "",
+                f"Paste this manifest URL in **Franco Kernel Manager**, **SmartPack-Kernel Manager**, or **Horizon Kernel Flasher**: `{ota_url}`",
+                "",
+            ]
+        )
+
     lines.extend(
         [
             "---",
@@ -307,6 +346,9 @@ def generate_release_notes(
             "",
         ]
     )
+    if fingerprint:
+        lines.append(f"<!-- autobuild-fingerprint:{fingerprint} -->")
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -317,6 +359,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--managers-json", type=Path, default=DEFAULT_MANAGERS_JSON, help="Path to config/managers.json")
     parser.add_argument("--run-number", default="", help="GitHub Actions run number")
     parser.add_argument("--run-url", default="", help="GitHub Actions run URL")
+    parser.add_argument("--ota-url", default="", help="Optional URL to the release ota.json asset")
+    parser.add_argument("--fingerprint", default="", help="Optional auto-build upstream fingerprint marker")
     args = parser.parse_args(argv)
 
     notes = generate_release_notes(
@@ -324,6 +368,8 @@ def main(argv: list[str] | None = None) -> int:
         managers_json=args.managers_json,
         run_number=args.run_number,
         run_url=args.run_url,
+        ota_url=args.ota_url,
+        fingerprint=args.fingerprint,
     )
     args.output.write_text(notes, encoding="utf-8")
     return 0

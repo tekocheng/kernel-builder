@@ -328,11 +328,27 @@ def validate() -> list[str]:
         )
         require("llvm-slim-23.1.7" in toolchains, "config/toolchains.json must define llvm-slim-23.1.7 for build-pzqqt.yml")
 
-    for aux_wf_name in ("check-updates.yml", "cleanup.yml"):
+    for aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml"):
         aux_wf_path = ROOT / ".github" / "workflows" / aux_wf_name
         if aux_wf_path.is_file():
-            aux_inputs = section_inputs(aux_wf_path.read_text(encoding="utf-8"), "workflow_dispatch", aux_wf_name)
+            aux_text = aux_wf_path.read_text(encoding="utf-8")
+            aux_inputs = section_inputs(aux_text, "workflow_dispatch", aux_wf_name)
             require(len(aux_inputs) <= 25, f"{aux_wf_name} declares {len(aux_inputs)} workflow_dispatch inputs; GitHub allows at most 25")
+            if aux_wf_name == "auto-build.yml":
+                ab_choices = {**expected_choices, "manager": sorted(key for key in managers if key != "none")}
+                for input_name in ("device", "kernel_source", "manager", "susfs", "lto"):
+                    actual = sorted(workflow_choice_options(aux_text, input_name))
+                    require(
+                        actual == ab_choices[input_name],
+                        f"auto-build.yml choice '{input_name}' mismatch. Expected {ab_choices[input_name]}, found {actual}",
+                    )
+                jobs_match = re.search(r"(?ms)^jobs:\n(.*)$", aux_text)
+                require(jobs_match is not None, "auto-build.yml must define a jobs: section")
+                used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", jobs_match.group(1)))
+                missing = sorted(used - set(aux_inputs))
+                require(not missing, f"auto-build.yml references inputs it does not declare: {missing}")
+                dead = sorted(set(aux_inputs) - used)
+                require(not dead, f"auto-build.yml declares inputs that are never used in jobs: {dead}")
     # Every standalone build workflow must wire all declared dispatch inputs in jobs: and reference no undeclared input.
     for wf_label, wf_text, wf_inputs in (
         ("build-aospa.yml", workflow, simple_inputs),
@@ -350,7 +366,7 @@ def validate() -> list[str]:
     required_inputs = {
         "kernel_name", "source_ref",
         "manager_ref", "susfs", "nomount", "droidspaces", "extra_kconfig",
-        "lto", "build_scope", "ccache", "uname_hash", "uname_run_id", "draft_release",
+        "lto", "build_scope", "ccache", "uname_hash", "uname_run_id", "build_boot_img", "draft_release",
     }
     for input_name in sorted(required_inputs):
         workflow_choice_options(advanced_workflow, input_name)
@@ -387,6 +403,10 @@ def validate() -> list[str]:
         "scripts/prepare_marble_melt.py",
         "scripts/check_susfs_updates.py",
         "scripts/check_upstream_updates.py",
+        "scripts/check_patch_conflicts.py",
+        "scripts/check_autobuild.py",
+        "scripts/make_boot_img.py",
+        "scripts/generate_ota_json.py",
         "scripts/apply_susfs_compat.py",
         "scripts/apply_droidspaces.py",
         "scripts/apply_extra_kconfig.py",

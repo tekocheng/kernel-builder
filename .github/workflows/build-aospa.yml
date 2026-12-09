@@ -50,7 +50,7 @@ on:
         type: boolean
         default: false
       extra_kconfig:
-        description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntfs3, lz4, CONFIG_FOO=y)"
+        description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntfs3, gamepads, hid_gadget, docker_lxc, CONFIG_FOO=y)"
         type: string
         default: ""
       toolchain:
@@ -77,6 +77,10 @@ on:
         description: "Custom kernel name in uname (leave blank for source default)"
         type: string
         default: ""
+      build_boot_img:
+        description: "Also package an opt-in GKI v4 fastboot boot.img (header-only, no ramdisk; AK3 ZIP is still recommended for daily flashing)"
+        type: boolean
+        default: false
       draft_release:
         description: "Upload finished ZIP as a draft GitHub release"
         type: boolean
@@ -115,6 +119,9 @@ jobs:
       USE_UNAME_HASH: "true"
       USE_UNAME_RUN_ID: "auto"
       USE_UNAME_STYLE: "aospa"
+      KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
+      KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
+      BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -250,17 +257,33 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.sha256' \))
+          tag="${{ inputs.device }}-aospa-r${GITHUB_RUN_NUMBER}"
+          python3 scripts/generate_ota_json.py \
+            --artifacts-dir artifacts \
+            --output-dir ota-out \
+            --repository "${GITHUB_REPOSITORY}" \
+            --tag "${tag}" \
+            --server-url "${GITHUB_SERVER_URL}"
+          mapfile -t files < <(find artifacts -type f \( -name '*.zip' -o -name '*.img' -o -name '*.sha256' \))
+          if [[ -d ota-out ]]; then
+            while IFS= read -r ota_file; do
+              files+=("${ota_file}")
+            done < <(find ota-out -type f -name 'ota*.json' | sort)
+          fi
           if (( ${#files[@]} == 0 )); then
             echo "::error::No zip files were produced"
             exit 1
+          fi
+          ota_url=""
+          if [[ -f ota-out/ota.json ]]; then
+            ota_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${tag}/ota.json"
           fi
           python3 scripts/generate_release_notes.py \
             --artifacts-dir artifacts \
             --output release-notes.md \
             --run-number "${GITHUB_RUN_NUMBER}" \
-            --run-url "${RUN_URL}"
-          tag="${{ inputs.device }}-aospa-r${GITHUB_RUN_NUMBER}"
+            --run-url "${RUN_URL}" \
+            --ota-url "${ota_url}"
           gh release create "${tag}" "${files[@]}" \
             --draft \
             --target "${GITHUB_SHA}" \

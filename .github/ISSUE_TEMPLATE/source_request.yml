@@ -1,0 +1,37 @@
+name: Request Kernel Source / Device / Feature
+description: Suggest a new ROM kernel preset, toolchain, Kconfig preset, or device support
+title: "[Request]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Request type
+      options:
+        - New kernel source preset (config/sources.json)
+        - New compiler toolchain (config/toolchains.json)
+        - New Kconfig preset (config/kconfig-presets.json)
+        - New device config (config/devices/*.env)
+        - Builder feature / optimization
+    validations:
+      required: true
+
+  - type: input
+    id: repo_url
+    attributes:
+      label: Upstream Repository & Branch (if applicable)
+      placeholder: e.g. owner/android_kernel_xiaomi_sm8450 @ branch
+
+  - type: input
+    id: target_rom
+    attributes:
+      label: Target ROM / Android Version
+      placeholder: e.g. crDroid 12 / Android 16
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details & Notes
+      description: Mention defconfig/fragments, required compiler, modules/devicetrees repos, or why this would help users.
+    validations:
+      required: true
