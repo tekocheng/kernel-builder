@@ -477,11 +477,10 @@ class NotifyTelegramTests(unittest.TestCase):
             args = (tmp / "args.txt").read_text()
             self.assertIn("Extra Kconfig: bbr (5/5 kept)", args)
             self.assertIn("Patches: 001-a.patch, 002-b.patch, 003-c.patch (+1 more)", args)
-            self.assertIn("Audit: Image 37.50 MiB · LTO=thin · CFI=y", args)
             self.assertIn("Build: duration 6m 15s · ccache 81.2% hit", args)
             self.assertNotIn("`6m 15s`", args)
-            self.assertIn("Changes:\n- abc1234 arm64: fix something important", args)
-            self.assertNotIn("888bbbb", args)
+            self.assertNotIn("Audit:", args)
+            self.assertNotIn("Changes:", args)
 
             tmp_fail = Path(d) / "fail"
             rel_fail = tmp_fail / "release"

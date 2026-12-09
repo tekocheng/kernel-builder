@@ -135,7 +135,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 - **Checksum-Verified Downloads**: All URL toolchains and `HDiffPatch v4.12.2` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`, configured in `config/runner.json`) are SHA-256 verified before extraction.
 - **Flexible `uname_run_id` Presets**: `auto` (source default: clean on GKI 6.6, `-ab<run_id>` on 5.10), `ab`, `dirty`, `run`, `date`, `off`, or custom text.
 - **One-Time Clean Boot Backup on Device**: `ak3/anykernel.sh` and `ak3/anykernel-patch.sh` back up `/sdcard/marble-kernel-backup/boot-marble<slot>-<timestamp>.img` once per active slot and skip duplicate backups automatically.
-- **Structured Provenance, Auto-Changelog & Failure Diagnostics**: Every build writes `build-manifest.json`, `build-info.txt`, `reproduce.json` (`gh workflow run` recipe), `kernel-audit.json`, `build-stats.json`, `kernel-changelog.txt` (recent commits in Step Summary, Release Notes, and Telegram), `.sha256`, and compact failure excerpts (`scripts/extract_build_error.py`).
+- **Structured Provenance, Auto-Changelog & Failure Diagnostics**: Every build writes `build-manifest.json`, `build-info.txt`, `reproduce.json` (`gh workflow run` recipe), `kernel-audit.json`, `build-stats.json`, `kernel-changelog.txt` (recent commits in Step Summary and Release Notes), `.sha256`, and compact failure excerpts (`scripts/extract_build_error.py`).
 
 ---
 
