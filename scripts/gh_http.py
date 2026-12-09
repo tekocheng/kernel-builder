@@ -10,6 +10,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
@@ -215,3 +216,82 @@ def stream_sha256(
 
     assert last_err is not None
     raise last_err
+
+
+def parse_telegram_targets(raw_chat_ids: str, default_topic: str = "") -> list[tuple[str, str]]:
+    """Parse comma/whitespace-separated Telegram targets with optional inline `:topic_id`."""
+    default_clean = str(default_topic or "").strip()
+    default_clean = default_clean if default_clean.isdigit() else ""
+    targets: list[tuple[str, str]] = []
+    for token in re.split(r"[,\s]+", str(raw_chat_ids or "").strip()):
+        if not token:
+            continue
+        match = re.fullmatch(r"([^:]+):([0-9]+)", token)
+        if match:
+            targets.append((match.group(1), match.group(2)))
+        else:
+            targets.append((token, default_clean))
+    return targets
+
+
+def send_telegram_text(
+    bot_token: str,
+    raw_chat_ids: str,
+    text: str,
+    *,
+    default_topic: str = "",
+    timeout: int = 20,
+    retries: int = 2,
+    backoff: float = 1.5,
+    label: str = "Telegram notification",
+    verbose: bool = False,
+) -> int:
+    """Send a plain-text Telegram message to one or more chat[:topic] targets with retry."""
+    clean_token = str(bot_token or "").strip()
+    targets = parse_telegram_targets(raw_chat_ids, default_topic)
+    if not clean_token or not targets:
+        if verbose:
+            print("Telegram notification skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set")
+        return 0
+
+    sent = 0
+    url = f"https://api.telegram.org/bot{clean_token}/sendMessage"
+    truncated = str(text or "")[:4096]
+    attempts = max(1, retries)
+
+    for idx, (chat_id, topic_id) in enumerate(targets, start=1):
+        payload: dict[str, str] = {
+            "chat_id": chat_id,
+            "text": truncated,
+            "disable_web_page_preview": "true",
+        }
+        if topic_id:
+            payload["message_thread_id"] = topic_id
+        body = urllib.parse.urlencode(payload).encode("utf-8")
+
+        delivered = False
+        last_exc: Exception | None = None
+        for attempt in range(1, attempts + 1):
+            req = urllib.request.Request(url, data=body, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    status = getattr(resp, "status", 200)
+                    if 200 <= status < 300:
+                        delivered = True
+                        break
+            except Exception as exc:  # noqa: BLE001 - narrowed below
+                last_exc = exc
+                if not _is_retryable_error(exc) or attempt >= attempts:
+                    break
+                delay = _retry_delay(attempt, backoff, exc)
+                if delay > 0:
+                    time.sleep(delay)
+
+        if delivered:
+            sent += 1
+            if verbose:
+                print(f"Telegram alert sent to target {idx}")
+        elif last_exc is not None:
+            print(f"::warning::{label} failed for target {idx}: {last_exc}", file=sys.stderr)
+
+    return sent

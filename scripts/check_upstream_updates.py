@@ -10,7 +10,6 @@ import re
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
@@ -20,10 +19,10 @@ DEFAULT_SOURCES_JSON = ROOT / "config" / "sources.json"
 PZQQT_REPO = "Pzqqt/android_kernel_xiaomi_marble"
 
 try:
-    from scripts.gh_http import github_headers, http_get_text
+    from scripts.gh_http import github_headers, http_get_text, send_telegram_text
 except ImportError:  # pragma: no cover - direct script invocation
     sys.path.insert(0, str(ROOT))
-    from scripts.gh_http import github_headers, http_get_text
+    from scripts.gh_http import github_headers, http_get_text, send_telegram_text
 
 GITHUB_RELEASE_URL_RE = re.compile(
     r"^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/download/([^/]+)/"
@@ -310,29 +309,13 @@ def render_telegram_message(
 
 
 def send_telegram_message(text: str, *, token: str, chat_ids_raw: str, default_topic: str = "") -> None:
-    if not token or not chat_ids_raw:
-        return
-    targets = [part.strip() for part in re.split(r"[,\s]+", chat_ids_raw) if part.strip()]
-    for raw_target in targets:
-        chat_id = raw_target
-        topic_id = default_topic
-        m_topic = re.match(r"^([^:]+):([0-9]+)$", raw_target)
-        if m_topic:
-            chat_id, topic_id = m_topic.group(1), m_topic.group(2)
-        payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": "true"}
-        if topic_id and topic_id.isdigit():
-            payload["message_thread_id"] = topic_id
-        encoded = urllib.parse.urlencode(payload).encode("utf-8")
-        req = urllib.request.Request(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            data=encoded,
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=20):
-                pass
-        except urllib.error.URLError as exc:
-            print(f"::warning::Telegram upstream monitor notification failed: {exc}", file=sys.stderr)
+    send_telegram_text(
+        token,
+        chat_ids_raw,
+        text,
+        default_topic=default_topic,
+        label="Telegram upstream monitor notification",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

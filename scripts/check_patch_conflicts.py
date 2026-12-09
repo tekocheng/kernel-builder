@@ -9,8 +9,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +16,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+import gh_http  # noqa: E402
 import plan as plan_mod  # noqa: E402
 PZQQT_TARGETS = {
     "bouquet": ("Pzqqt/android_kernel_xiaomi_marble", "bouquet_ci"),
@@ -162,23 +161,14 @@ def check_patches_on_repo(
 
 
 def _send_telegram(message: str) -> None:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_ids = [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "").split(",") if c.strip()]
-    default_topic = os.environ.get("TELEGRAM_TOPIC_ID", "").strip()
-    if not token or not chat_ids:
-        return
-    api_url = f"https://api.telegram.org/bot{token}/sendMessage"
-    for raw_target in chat_ids:
-        chat_id, sep, inline_topic = raw_target.partition(":")
-        topic = inline_topic.strip() if sep else default_topic
-        payload = {"chat_id": chat_id.strip(), "text": message[:4000], "disable_web_page_preview": "true"}
-        if topic:
-            payload["message_thread_id"] = topic
-        data = urllib.parse.urlencode(payload).encode("utf-8")
-        try:
-            urllib.request.urlopen(urllib.request.Request(api_url, data=data), timeout=15)
-        except Exception as exc:
-            print(f"::warning::Telegram notification failed: {exc}")
+    gh_http.send_telegram_text(
+        os.environ.get("TELEGRAM_BOT_TOKEN", ""),
+        os.environ.get("TELEGRAM_CHAT_ID", ""),
+        message[:4000],
+        default_topic=os.environ.get("TELEGRAM_TOPIC_ID", ""),
+        timeout=15,
+        label="Telegram patch conflict notification",
+    )
 
 
 def run_check(

@@ -128,6 +128,37 @@ class TestGhHttp(unittest.TestCase):
         self.assertEqual(size, len(payload))
         self.assertEqual(calls, 2)
 
+    def test_parse_telegram_targets_and_send_with_retry(self) -> None:
+        self.assertEqual(
+            gh_http.parse_telegram_targets("-100123:42, @chan 999", default_topic="7"),
+            [("-100123", "42"), ("@chan", "7"), ("999", "7")],
+        )
+        self.assertEqual(
+            gh_http.parse_telegram_targets("12345", default_topic="abc"),
+            [("12345", "")],
+        )
+
+        class _OkResp(_FakeResponse):
+            status = 200
+
+        seen: list[bytes] = []
+        calls = 0
+
+        def fake_urlopen(req, timeout=20):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise _http_error(502)
+            seen.append(req.data)
+            return _OkResp(b'{"ok":true}')
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen), mock.patch("time.sleep"):
+            sent = gh_http.send_telegram_text("tok", "-1001:9, 2002", "hello world", default_topic="5", retries=2, backoff=0.01)
+        self.assertEqual(sent, 2)
+        self.assertEqual(calls, 3)
+        self.assertIn(b"message_thread_id=9", seen[0])
+        self.assertIn(b"message_thread_id=5", seen[1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,6 @@ import re
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Callable
 
@@ -23,10 +22,10 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PATCH_CONFIG = ROOT / "config" / "patch.json"
 
 try:
-    from scripts.gh_http import http_get_text
+    from scripts.gh_http import http_get_text, parse_telegram_targets, send_telegram_text
 except ImportError:  # pragma: no cover - direct script invocation
     sys.path.insert(0, str(ROOT))
-    from scripts.gh_http import http_get_text
+    from scripts.gh_http import http_get_text, parse_telegram_targets, send_telegram_text
 KSU_COMMIT_RE = re.compile(r"github\.com/tiann/KernelSU/commit/([0-9a-fA-F]{40})")
 BUMP_VERSION_RE = re.compile(r"(?i)\bbump\s+version\s+to\s+v?([0-9][A-Za-z0-9._-]*)")
 
@@ -248,20 +247,6 @@ def render_telegram_message(results: list[dict[str, object]], run_url: str = "")
     return "\n".join(lines)
 
 
-def parse_telegram_targets(raw_chat_ids: str, default_topic: str = "") -> list[tuple[str, str]]:
-    default_topic_clean = default_topic.strip() if default_topic.strip().isdigit() else ""
-    targets: list[tuple[str, str]] = []
-    for token in re.split(r"[,\s]+", raw_chat_ids.strip()):
-        if not token:
-            continue
-        match = re.fullmatch(r"([^:]+):([0-9]+)", token)
-        if match:
-            targets.append((match.group(1), match.group(2)))
-        else:
-            targets.append((token, default_topic_clean))
-    return targets
-
-
 def send_telegram_alert(
     bot_token: str,
     raw_chat_ids: str,
@@ -269,30 +254,14 @@ def send_telegram_alert(
     *,
     default_topic: str = "",
 ) -> int:
-    targets = parse_telegram_targets(raw_chat_ids, default_topic)
-    if not bot_token.strip() or not targets:
-        print("Telegram notification skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set")
-        return 0
-    sent = 0
-    url = f"https://api.telegram.org/bot{bot_token.strip()}/sendMessage"
-    for idx, (chat_id, topic_id) in enumerate(targets, start=1):
-        payload: dict[str, str] = {
-            "chat_id": chat_id,
-            "text": text,
-            "disable_web_page_preview": "true",
-        }
-        if topic_id:
-            payload["message_thread_id"] = topic_id
-        body = urllib.parse.urlencode(payload).encode("utf-8")
-        req = urllib.request.Request(url, data=body, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                if 200 <= resp.status < 300:
-                    sent += 1
-                    print(f"Telegram alert sent to target {idx}")
-        except (urllib.error.URLError, OSError) as exc:
-            print(f"::warning::Telegram alert failed for target {idx}: {exc}", file=sys.stderr)
-    return sent
+    return send_telegram_text(
+        bot_token,
+        raw_chat_ids,
+        text,
+        default_topic=default_topic,
+        label="Telegram alert",
+        verbose=True,
+    )
 
 
 def apply_updates_to_patch_config(
