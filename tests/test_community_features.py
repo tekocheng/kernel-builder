@@ -274,12 +274,13 @@ class CommunityFeaturesTests(unittest.TestCase):
         self.assertIn("matrix.source == 'aospa-shadedark' && 'aospa' || 'default'", ab_text)
 
         # 2 & 3. build-pzqqt.yml configures ccache AFTER Restore ccache with 4G, not 2G before restore,
-        #        and stages SUSFS metadata outside release/ until Image_susfs succeeds.
+        #        and scripts/pzqqt_ci.sh stages SUSFS metadata outside release/ until Image_susfs succeeds.
         pz_text = (ROOT / ".github" / "workflows" / "build-pzqqt.yml").read_text(encoding="utf-8")
+        pz_ci = (ROOT / "scripts" / "pzqqt_ci.sh").read_text(encoding="utf-8")
         self.assertNotIn("ccache --max-size=2G", pz_text)
         self.assertLess(pz_text.index("name: Restore ccache"), pz_text.index("name: Configure ccache after restore"))
-        self.assertIn("pzqqt-susfs-meta", pz_text)
-        self.assertIn('rm -f release/susfs-commit.txt release/susfs-version.txt release/manager-susfs-commit.txt', pz_text)
+        self.assertIn("pzqqt-susfs-meta", pz_ci)
+        self.assertIn('rm -f release/susfs-commit.txt release/susfs-version.txt release/manager-susfs-commit.txt', pz_ci)
 
         # 4. cleanup.yml prunes legacy ccache-v1-* entries completely
         cl_text = (ROOT / ".github" / "workflows" / "cleanup.yml").read_text(encoding="utf-8")

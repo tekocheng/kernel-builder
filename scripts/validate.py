@@ -423,6 +423,7 @@ def validate() -> list[str]:
         "scripts/plan.py",
         "scripts/gh_http.py",
         "scripts/build.sh",
+        "scripts/pzqqt_ci.sh",
         "scripts/lib/common.sh",
         "scripts/lib/fetch.sh",
         "scripts/lib/patches.sh",

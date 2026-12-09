@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "build-pzqqt.yml"
+PZQQT_CI = ROOT / "scripts" / "pzqqt_ci.sh"
 MELT_SCRIPT = ROOT / "scripts" / "build_melt.sh"
 RENDER_AK3 = ROOT / "scripts" / "render_ak3.py"
 PATCH_TEMPLATE = ROOT / "ak3" / "anykernel-patch.sh"
@@ -25,28 +26,30 @@ class PzqqtWorkflowTests(unittest.TestCase):
 
     def test_workflow_exposes_variant_choice_and_optional_custom_uname(self) -> None:
         text = WORKFLOW.read_text(encoding="utf-8")
+        ci_text = PZQQT_CI.read_text(encoding="utf-8")
+        combined = text + "\n" + ci_text
         self.assertIn("name: Build Kernel Bouquet / Melt", text)
         self.assertIn("variant:", text)
         self.assertIn("          - bouquet", text)
         self.assertIn("          - melt", text)
         self.assertIn("kernel_name:", text)
-        self.assertIn("CUSTOM_LOCALVERSION", text)
-        self.assertIn("bouquet_ci", text)
-        self.assertIn("Marble-Bouquet", text)
-        self.assertIn("melt-rebase-4LazyGoogle", text)
-        self.assertIn('ak3_repo="Pzqqt/AnyKernel3"', text)
-        self.assertIn('ak3_repo="osm0sis/AnyKernel3"', text)
+        self.assertIn("CUSTOM_LOCALVERSION", combined)
+        self.assertIn("bouquet_ci", combined)
+        self.assertIn("Marble-Bouquet", combined)
+        self.assertIn("melt-rebase-4LazyGoogle", combined)
+        self.assertIn('ak3_repo="Pzqqt/AnyKernel3"', ci_text)
+        self.assertIn('ak3_repo="osm0sis/AnyKernel3"', ci_text)
         self.assertIn("repository: Pzqqt/android_kernel_xiaomi_marble", text)
         self.assertIn("repository: ${{ steps.resolve.outputs.ak3_repo }}", text)
         # Melt defaults safely to osm0sis/AnyKernel3@master when melt_release_zip_url
         # is blank, and switches to Pzqqt/AnyKernel3@Marble-Melt only when a release
         # ZIP URL is provided to seed real HyperOS modules and DTB files.
         self.assertIn("melt_release_zip_url:", text)
-        self.assertIn('default_ak3_ref="master"', text)
-        self.assertIn('default_ak3_ref="Marble-Melt"', text)
-        self.assertIn('melt_ak3_mode="marble-melt"', text)
-        self.assertIn('melt_ak3_mode="osm0sis-menu"', text)
-        self.assertIn("scripts/prepare_marble_melt.py", text)
+        self.assertIn('default_ak3_ref="master"', ci_text)
+        self.assertIn('default_ak3_ref="Marble-Melt"', ci_text)
+        self.assertIn('melt_ak3_mode="marble-melt"', ci_text)
+        self.assertIn('melt_ak3_mode="osm0sis-menu"', ci_text)
+        self.assertIn("scripts/prepare_marble_melt.py", ci_text)
         dispatch_block = re.search(r"(?ms)^  workflow_dispatch:\n    inputs:\n(.*?)(?=^\S|\Z)", text)
         self.assertIsNotNone(dispatch_block)
         inputs = re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):\s*$", dispatch_block.group(1))
@@ -54,13 +57,16 @@ class PzqqtWorkflowTests(unittest.TestCase):
 
     def test_workflow_uses_least_privilege_checksums_compat_and_telegram(self) -> None:
         text = WORKFLOW.read_text(encoding="utf-8")
+        ci_text = PZQQT_CI.read_text(encoding="utf-8")
         self.assertIn("permissions:\n  contents: read", text)
         self.assertIn("  release:\n", text)
         self.assertIn("    permissions:\n      contents: write", text)
-        self.assertIn("config/toolchains.json", text)
+        self.assertIn("bash scripts/pzqqt_ci.sh resolve", text)
+        self.assertIn("bash scripts/pzqqt_ci.sh package", text)
+        self.assertIn("config/toolchains.json", ci_text)
         self.assertIn("config/runner.json", text)
-        self.assertIn("config/patch.json", text)
-        self.assertIn("SUSFS_KSU_REF", text)
+        self.assertIn("config/patch.json", ci_text)
+        self.assertIn("SUSFS_KSU_REF", ci_text)
         toolchains = json.loads((ROOT / "config" / "toolchains.json").read_text(encoding="utf-8"))
         runner = json.loads((ROOT / "config" / "runner.json").read_text(encoding="utf-8"))
         self.assertEqual(
@@ -71,23 +77,23 @@ class PzqqtWorkflowTests(unittest.TestCase):
             runner["hdiffpatch"]["sha256"],
             "432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a",
         )
-        self.assertIn("sha256sum -c -", text)
+        self.assertIn("sha256sum -c -", ci_text)
         self.assertIn("susfs_compat_fixup:", text)
-        self.assertIn("scripts/apply_susfs_compat.py", text)
-        self.assertIn("bash ./build_bouquet.sh", text)
-        self.assertIn("bash scripts/build_melt.sh -- Image", text)
-        self.assertIn("python3 ./make_package.py", text)
-        self.assertIn("python3 scripts/render_ak3.py ak3/anykernel-patch.sh pzqqt-ak3/anykernel.sh", text)
-        self.assertIn("hdiffz -m-1 -SD -c-zstd-21-24 -d -f", text)
-        self.assertIn("hpatchz -f", text)
-        self.assertIn("ak3/tools-extra/hpatchz", text)
-        self.assertIn("ak3/tools-extra/keycheck", text)
-        self.assertIn("bs_patches/ksu.p", text)
-        self.assertIn("bs_patches/ksu-susfs.p", text)
+        self.assertIn("scripts/apply_susfs_compat.py", ci_text)
+        self.assertIn("bash ./build_bouquet.sh", ci_text)
+        self.assertIn("bash scripts/build_melt.sh -- Image", ci_text)
+        self.assertIn("python3 ./make_package.py", ci_text)
+        self.assertIn("python3 scripts/render_ak3.py ak3/anykernel-patch.sh pzqqt-ak3/anykernel.sh", ci_text)
+        self.assertIn("hdiffz -m-1 -SD -c-zstd-21-24 -d -f", ci_text)
+        self.assertIn("hpatchz -f", ci_text)
+        self.assertIn("ak3/tools-extra/hpatchz", ci_text)
+        self.assertIn("ak3/tools-extra/keycheck", ci_text)
+        self.assertIn("bs_patches/ksu.p", ci_text)
+        self.assertIn("bs_patches/ksu-susfs.p", ci_text)
         self.assertIn("./.github/actions/finalize-build", text)
         fin = (ROOT / ".github" / "actions" / "finalize-build" / "action.yml").read_text(encoding="utf-8")
         self.assertIn("bash scripts/notify_telegram.sh", fin)
-        self.assertIn("GITHUB_STEP_SUMMARY", text)
+        self.assertIn("GITHUB_STEP_SUMMARY", ci_text)
 
     def test_melt_anykernel_patch_template_renders_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -133,15 +139,46 @@ class PzqqtWorkflowTests(unittest.TestCase):
 
     def test_workflow_supports_toolchain_dropdown_extracted_cache_and_patch_reapply(self) -> None:
         text = WORKFLOW.read_text(encoding="utf-8")
+        ci_text = PZQQT_CI.read_text(encoding="utf-8")
         self.assertIn("      toolchain:\n", text)
         self.assertIn("CCACHE_COMPILERCHECK: content", text)
         self.assertIn("CCACHE_NOHASHDIR: \"true\"", text)
         self.assertIn("path: toolchains/${{ steps.resolve.outputs.toolchain }}", text)
-        self.assertGreaterEqual(text.count("scripts/apply_custom_patches.py"), 3)
+        self.assertGreaterEqual(ci_text.count("scripts/apply_custom_patches.py"), 3)
         self.assertIn('default: "auto"', text)
-        self.assertIn("--seed-tag melt-seed", text)
-        self.assertIn("--allow-missing", text)
+        self.assertIn("--seed-tag melt-seed", ci_text)
+        self.assertIn("--allow-missing", ci_text)
         self.assertIn("VAR_MELT_RELEASE_ZIP_URL: ${{ vars.MELT_RELEASE_ZIP_URL }}", text)
+
+    def test_pzqqt_ci_resolve_runs_cleanly_for_bouquet_and_melt(self) -> None:
+        proc = subprocess.run(["bash", "-n", str(PZQQT_CI)], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        with tempfile.TemporaryDirectory() as tmp:
+            gh_out = Path(tmp) / "out.txt"
+            gh_env = Path(tmp) / "env.txt"
+            gh_out.write_text("", encoding="utf-8")
+            gh_env.write_text("", encoding="utf-8")
+            env = {
+                **os.environ,
+                "GITHUB_OUTPUT": str(gh_out),
+                "GITHUB_ENV": str(gh_env),
+                "GITHUB_REPOSITORY": "tekocheng/kernel-builder",
+                "INPUT_VARIANT": "melt",
+                "INPUT_MELT_RELEASE_ZIP_URL": "none",
+                "INPUT_KERNEL_NAME": "MyMelt",
+                "INPUT_TOOLCHAIN": "llvm-slim-23.1.7",
+                "INPUT_KSU_REPO": "tiann/KernelSU",
+                "INPUT_KSU_REF": "main",
+                "INPUT_SUSFS": "latest",
+            }
+            res = subprocess.run(["bash", str(PZQQT_CI), "resolve"], cwd=ROOT, env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            out_text = gh_out.read_text(encoding="utf-8")
+            self.assertIn("variant=melt", out_text)
+            self.assertIn("ak3_repo=osm0sis/AnyKernel3", out_text)
+            self.assertIn("melt_ak3_mode=osm0sis-menu", out_text)
+            self.assertIn("custom_localversion=-MyMelt", out_text)
+            self.assertIn("toolchain=llvm-slim-23.1.7", out_text)
 
 
 if __name__ == "__main__":
