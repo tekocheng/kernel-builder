@@ -101,7 +101,7 @@ on:
         type: boolean
         default: true
       uname_run_id:
-        description: "Run ID suffix in uname: auto = -ab<run id>, off = none, or custom text like r35"
+        description: "Uname suffix: auto (source default), ab (-ab<id>), dirty (-dirty), run (-r<num>), date (-YYYYMMDD), off, or custom text"
         type: string
         default: "auto"
       uname_style:

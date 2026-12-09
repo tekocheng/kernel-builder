@@ -30,6 +30,8 @@ class PlanResolutionTests(unittest.TestCase):
         self.assertEqual(plan.normalize_run_id(" vertex.1 "), "vertex.1")
         self.assertEqual(plan.normalize_run_id("true"), "auto")
         self.assertEqual(plan.normalize_run_id("false"), "off")
+        for preset in ("ab", "AB", "dirty", "DIRTY", "run", "RUN", "date", "DATE"):
+            self.assertEqual(plan.normalize_run_id(preset), preset.lower(), preset)
         for word in ("off", "none", "None", " NO "):
             self.assertEqual(plan.normalize_run_id(word), "off", word)
         self.assertEqual(plan.normalize_run_id(""), "auto")

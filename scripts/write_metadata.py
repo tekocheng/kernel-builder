@@ -482,6 +482,9 @@ def main() -> None:
         std_repro_inputs["build_scope"] = "image-menu" if args.menu_variants else build["scope"]
         if env.get("USE_UNAME_STYLE") == "aospa":
             std_repro_inputs["uname_style"] = "aospa"
+        run_id_val = (env.get("USE_UNAME_RUN_ID") or "").strip()
+        if run_id_val and run_id_val.lower() != "auto":
+            std_repro_inputs["uname_run_id"] = run_id_val
     if env.get("KERNEL_NAME"):
         std_repro_inputs["kernel_name"] = env["KERNEL_NAME"]
     if build["extra_kconfig"]:

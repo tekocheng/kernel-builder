@@ -666,7 +666,7 @@ gki_kleaf_prefix() {
 configure_uname_suffix() {
   local out="$1" aospa_suffix="$2"
   local cfg=(scripts/config --file "${out}/.config")
-  local scm="" gki_prefix="" page_suffix=""
+  local scm="" gki_prefix="" page_suffix="" trailing_dirty=""
   local use_scmversion="false"
   if setlocalversion_uses_scmversion; then
     use_scmversion="true"
@@ -695,10 +695,24 @@ configure_uname_suffix() {
       off) ;;
       auto)
         # Android GKI 6.3+ (Kleaf, e.g. Evolution X 6.6) uses -android15-8-g<sha>-4k
-        # without an -ab<run_id> suffix unless an explicit custom uname_run_id is requested.
+        # without an -ab<run_id> suffix by default; 5.10 trees keep -ab<run_id>.
         if [[ -z "${gki_prefix}" ]]; then
           scm+="-ab${GITHUB_RUN_ID:-0}"
         fi
+        ;;
+      ab)
+        scm+="-ab${GITHUB_RUN_ID:-0}"
+        ;;
+      dirty)
+        trailing_dirty="-dirty"
+        ;;
+      run)
+        scm+="-r${GITHUB_RUN_NUMBER:-0}"
+        ;;
+      date)
+        local run_date="${BUILD_DATE:-}"
+        [[ -n "${run_date}" ]] || run_date="$(date +%Y%m%d)"
+        scm+="-${run_date}"
         ;;
       *) scm+="-${UNAME_RUN_ID}" ;;
     esac
@@ -706,6 +720,7 @@ configure_uname_suffix() {
 
   if [[ "${use_scmversion}" == "true" ]]; then
     # Linux <= 6.2 reads .scmversion inside scm_version() when LOCALVERSION_AUTO=y.
+    scm="${scm}${trailing_dirty}"
     if [[ -n "${scm}" ]]; then
       ( cd "${KERNEL_DIR}" && "${cfg[@]}" -e LOCALVERSION_AUTO ) || true
     fi
@@ -716,9 +731,9 @@ configure_uname_suffix() {
     # Linux 6.3+ (e.g. 6.6) dropped .scmversion support in scripts/setlocalversion.
     # Disable LOCALVERSION_AUTO so git hash/-dirty detection never runs, and pass
     # LOCALVERSION="${scm}" to make (which suppresses "+" even when scm is empty).
-    # For Android GKI trees, assemble <gki_prefix><scm><page_suffix> so -android15-8
-    # comes first and -4k/-16k stays at the end (matching official Kleaf uname format).
-    scm="${gki_prefix}${scm}${page_suffix}"
+    # For Android GKI trees, assemble <gki_prefix><scm><page_suffix><trailing_dirty>
+    # so -android15-8 comes first, -4k/-16k stays at the end, and -dirty trails last.
+    scm="${gki_prefix}${scm}${page_suffix}${trailing_dirty}"
     ( cd "${KERNEL_DIR}" && "${cfg[@]}" -d LOCALVERSION_AUTO ) || true
     rm -f "${KERNEL_DIR}/.scmversion" "${out}/.scmversion"
     UNAME_LOCALVERSION_SET="true"

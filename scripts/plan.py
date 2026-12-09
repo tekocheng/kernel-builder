@@ -111,14 +111,17 @@ UNAME_TEXT = re.compile(r"[A-Za-z0-9._-]{1,24}")
 
 
 def normalize_run_id(value: str) -> str:
-    """auto (-ab<run id>), off (also none or no), or a custom text. The old true and false values still work."""
+    """auto (source default), ab (-ab<run id>), dirty (-dirty), run (-r<run num>), date (-YYYYMMDD), off, or custom text."""
     text = (value or "").strip()
-    if text.lower() in ("", "auto", "true"):
+    lower = text.lower()
+    if lower in ("", "auto", "true"):
         return "auto"
-    if text.lower() in ("off", "false", "none", "no"):
+    if lower in ("off", "false", "none", "no"):
         return "off"
+    if lower in ("ab", "dirty", "run", "date"):
+        return lower
     if not UNAME_TEXT.fullmatch(text):
-        die("uname_run_id must be auto, off, none, or 1 to 24 characters from letters, digits, dot, underscore and dash.")
+        die("uname_run_id must be auto, ab, dirty, run, date, off, or 1 to 24 characters from letters, digits, dot, underscore and dash.")
     return text
 
 

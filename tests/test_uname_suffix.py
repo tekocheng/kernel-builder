@@ -81,6 +81,8 @@ class UnameSuffixTests(unittest.TestCase):
         uname_hash: str,
         uname_run_id: str,
         github_run_id: str = "987654",
+        github_run_number: str = "42",
+        build_date: str = "20261209",
         aospa_suffix: str = "",
         build_config_common: str = "",
         kernel_name: str = "",
@@ -129,6 +131,8 @@ KERNEL_NAME="{kernel_name}"
 UNAME_HASH="{uname_hash}"
 UNAME_RUN_ID="{uname_run_id}"
 GITHUB_RUN_ID="{github_run_id}"
+GITHUB_RUN_NUMBER="{github_run_number}"
+BUILD_DATE="{build_date}"
 UNAME_SCM_SUFFIX=""
 UNAME_LOCALVERSION_SET="false"
 {HELPERS}
@@ -171,13 +175,49 @@ printf '%s\\n%s\\n%s\\n' "${{UNAME_SCM_SUFFIX}}" "${{UNAME_LOCALVERSION_SET}}" "
         self.assertEqual(rel, f"6.6.144-android15-8-g{sha12}-4k")
 
         # Explicit custom uname_run_id still appears before -4k
-        _, _, rel_custom, _, _ = self._run_configure(
+        sha_custom, _, rel_custom, _, _ = self._run_configure(
             SETLOCALVERSION_6_6,
             uname_hash="true",
             uname_run_id="r35",
             build_config_common=evox_cfg,
         )
-        self.assertEqual(rel_custom, f"6.6.144-android15-8-g{sha12}-r35-4k")
+        self.assertEqual(rel_custom, f"6.6.144-android15-8-g{sha_custom}-r35-4k")
+
+        # Explicit ab, dirty, run, and date presets on Evolution X GKI 6.6
+        sha_ab, _, rel_ab, _, _ = self._run_configure(
+            SETLOCALVERSION_6_6,
+            uname_hash="true",
+            uname_run_id="ab",
+            github_run_id="246810",
+            build_config_common=evox_cfg,
+        )
+        self.assertEqual(rel_ab, f"6.6.144-android15-8-g{sha_ab}-ab246810-4k")
+
+        sha_dirty, _, rel_dirty, _, _ = self._run_configure(
+            SETLOCALVERSION_6_6,
+            uname_hash="true",
+            uname_run_id="dirty",
+            build_config_common=evox_cfg,
+        )
+        self.assertEqual(rel_dirty, f"6.6.144-android15-8-g{sha_dirty}-4k-dirty")
+
+        sha_run, _, rel_run, _, _ = self._run_configure(
+            SETLOCALVERSION_6_6,
+            uname_hash="true",
+            uname_run_id="run",
+            github_run_number="19",
+            build_config_common=evox_cfg,
+        )
+        self.assertEqual(rel_run, f"6.6.144-android15-8-g{sha_run}-r19-4k")
+
+        sha_date, _, rel_date, _, _ = self._run_configure(
+            SETLOCALVERSION_6_6,
+            uname_hash="true",
+            uname_run_id="date",
+            build_date="20261209",
+            build_config_common=evox_cfg,
+        )
+        self.assertEqual(rel_date, f"6.6.144-android15-8-g{sha_date}-20261209-4k")
 
         # Both hash and run_id off still produces -android15-8-4k without "+" or "-dirty"
         _, _, rel_clean, _, _ = self._run_configure(
@@ -237,6 +277,21 @@ printf '%s\\n%s\\n%s\\n' "${{UNAME_SCM_SUFFIX}}" "${{UNAME_LOCALVERSION_SET}}" "
         self.assertTrue(has_scm_file)
         self.assertEqual(scm, f"-g{sha12}-ab13579")
         self.assertEqual(rel, f"-g{sha12}-ab13579")
+
+        sha_dirty, _, rel_dirty, _, _ = self._run_configure(
+            SETLOCALVERSION_5_10, uname_hash="true", uname_run_id="dirty"
+        )
+        self.assertEqual(rel_dirty, f"-g{sha_dirty}-dirty")
+
+        sha_run, _, rel_run, _, _ = self._run_configure(
+            SETLOCALVERSION_5_10, uname_hash="true", uname_run_id="run", github_run_number="8"
+        )
+        self.assertEqual(rel_run, f"-g{sha_run}-r8")
+
+        sha_date, _, rel_date, _, _ = self._run_configure(
+            SETLOCALVERSION_5_10, uname_hash="true", uname_run_id="date", build_date="20261209"
+        )
+        self.assertEqual(rel_date, f"-g{sha_date}-20261209")
 
 
 if __name__ == "__main__":
