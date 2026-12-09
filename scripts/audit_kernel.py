@@ -88,6 +88,7 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
         ("bpf_jit", cfg.get("BPF_JIT_ALWAYS_ON") == "y"),
         ("zram", cfg.get("ZRAM") in {"y", "m"}),
         ("overlayfs", cfg.get("OVERLAY_FS") in {"y", "m"}),
+        ("ntsync", cfg.get("NTSYNC") in {"y", "m"}),
     )
     enabled_features = [name for name, active in feature_checks if active]
 
@@ -115,6 +116,7 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
         "ZRAM",
         "ZRAM_DEF_COMP",
         "BPF_JIT_ALWAYS_ON",
+        "NTSYNC",
         "SYSVIPC",
         "POSIX_MQUEUE",
         "IPC_NS",

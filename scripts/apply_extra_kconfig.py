@@ -21,6 +21,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
 DEFAULT_PRESETS_JSON = ROOT / "config" / "kconfig-presets.json"
 
 DIRECTIVE_RE = re.compile(
@@ -162,6 +165,15 @@ def apply_extra_kconfig(
         raise ExtraKconfigError(f"Kernel scripts/config not found: {scripts_config}")
     if not config_file.is_file():
         raise ExtraKconfigError(f"Kernel config file not found: {config_file}")
+
+    if any(sym == "NTSYNC" and val in {"y", "m"} for sym, val in directives):
+        import apply_ntsync
+
+        try:
+            ntsync_status = apply_ntsync.apply_ntsync(kernel_dir)
+        except apply_ntsync.NtsyncPatchError as exc:
+            raise ExtraKconfigError(f"Failed to prepare ntsync driver patch: {exc}") from exc
+        print(f"NTSYNC driver patch: {ntsync_status}")
 
     cmd = [str(scripts_config), "--file", str(config_file), *build_config_args(directives)]
     proc = subprocess.run(cmd, cwd=kernel_dir, capture_output=True, text=True, check=False)

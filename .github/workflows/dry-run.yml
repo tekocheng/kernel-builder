@@ -63,7 +63,7 @@ on:
         type: boolean
         default: false
       extra_kconfig:
-        description: "Optional Kconfig presets or directives to verify (e.g. bbr, docker_lxc, CONFIG_FOO=y)"
+        description: "Optional Kconfig presets or directives to verify (e.g. bbr, ntsync, docker_lxc, CONFIG_FOO=y)"
         type: string
         default: ""
       toolchain:

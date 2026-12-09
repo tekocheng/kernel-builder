@@ -445,6 +445,7 @@ def validate() -> list[str]:
         "scripts/apply_susfs_compat.py",
         "scripts/apply_droidspaces.py",
         "scripts/apply_extra_kconfig.py",
+        "scripts/apply_ntsync.py",
         "scripts/apply_custom_patches.py",
         "scripts/apply_kcfi_full_lto.py",
         "scripts/audit_kernel.py",
@@ -458,6 +459,7 @@ def validate() -> list[str]:
         "scripts/render_ak3.py",
     ):
         require((ROOT / script).is_file(), f"Missing required script: {script}")
+    require((ROOT / "patches" / "optional" / "ntsync.patch").is_file(), "Missing optional ntsync patch: patches/optional/ntsync.patch")
     build_script = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
     require("trap redact_plan_artifact EXIT" in build_script, "build.sh must redact plan.env on every exit")
 

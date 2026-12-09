@@ -164,5 +164,11 @@
       "USB_SERIAL_FTDI_SIO": "y",
       "USB_SERIAL_PL2303": "y"
     }
+  },
+  "ntsync": {
+    "description": "Windows NT synchronization primitive driver (/dev/ntsync, auto-patches 5.10/6.6 trees for Wine/Proton/Winlator)",
+    "options": {
+      "NTSYNC": "y"
+    }
   }
 }

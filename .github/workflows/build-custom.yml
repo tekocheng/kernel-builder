@@ -72,7 +72,7 @@ on:
         type: boolean
         default: false
       extra_kconfig:
-        description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntfs3, lz4, CONFIG_FOO=y)"
+        description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntsync, ntfs3, lz4, CONFIG_FOO=y)"
         type: string
         default: ""
       toolchain:
