@@ -215,7 +215,3 @@ This repository automates and connects the work of the developers and projects b
   - [nekoshirro/Alchemist-LLVM](https://github.com/nekoshirro/Alchemist-LLVM)
   - [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) & [Pzqqt/AnyKernel3](https://github.com/Pzqqt/AnyKernel3)
   - [sisong/HDiffPatch](https://github.com/sisong/HDiffPatch)
-- **Builder references**:
-  - [mohdakil2426/marble-kernel-builder](https://github.com/mohdakil2426/marble-kernel-builder)
-  - [bryanyee33/aospa-gki-kernel-build](https://github.com/bryanyee33/aospa-gki-kernel-build)
-  - [aosp-pablo/KernelSU-Next-marble](https://github.com/aosp-pablo/KernelSU-Next-marble)
