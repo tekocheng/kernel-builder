@@ -37,10 +37,10 @@ You can fork this repository and build your own branded kernels **without editin
 
 | Goal | Workflow | File | Highlights |
 | --- | --- | --- | --- |
-| Quick Paranoid Android build | **Build Kernel AOSPA** | `build-aospa.yml` | Single-job standalone preset for `aospa-shadedark` with official AOSPA `uname` formatting. |
+| Quick Paranoid Android build | **Build Kernel AOSPA** | `build-aospa.yml` | Single-job standalone preset for `aospa-shadedark` with official AOSPA `uname` formatting (plus `uname_hash` toggle for clean `5.10.xxx-<branch>`). |
 | Evolution X 6.6, LineageOS, InfinityX, Shinkai, Lunaris, or multi-manager menu | **Build Kernel Advanced** | `build-advanced.yml` | Full control over presets, multi-manager `image-menu`, `full` techpack modules, toolchains, LTO, `uname_run_id`, and `boot.img`. |
 | Any external Git kernel or repo manifest | **Build Kernel Custom** | `build-custom.yml` | Point at `owner/repo#branch` with the full patch, Kconfig, menu, and OTA pipeline. |
-| Pzqqt `Bouquet` (AOSP) or `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified Pzqqt builder with Stock + KernelSU + SUSFS menu, `melt-seed` auto-discovery, and selectable toolchains. |
+| Pzqqt `Bouquet` (AOSP) or `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified Pzqqt builder with Stock + KernelSU + SUSFS menu, `melt-seed` auto-discovery, selectable toolchains, and `uname_hash` toggle. |
 | Hands-free daily updates only when upstream changes | **Smart Auto-Build** | `auto-build.yml` | Zero-clone `git ls-remote` fingerprint check; skips in ~15 s when unchanged, builds + publishes `ota.json` when updated. |
 | Fast patch & defconfig check (~2–3 min, no compile) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Applies manager, SUSFS, NoMount, Droidspaces, `patches/`, and `extra_kconfig`, runs `make olddefconfig` + audit, stops before compiling. |
 | Rebuild an older release or run with 1 click | **Reproduce Build** | `reproduce.yml` | Give a Release tag or Run ID (plus optional overrides) to automatically dispatch the exact matching workflow via `reproduce.json`. |
@@ -63,7 +63,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 5. **Build Kernel**: compiles `Image` (plus DTBs and 17 SM8450 techpack modules in `full` mode), packs AnyKernel3 ZIP (and optional GKI v4 `boot.img` when `build_boot_img=true`), writes `build-manifest.json` + `reproduce.json` + `kernel-audit.json` + `build-stats.json`, and posts the GitHub Step Summary table.
 
 ### `image-menu` (Advanced & Custom)
-1. **Prepare & Fetch** → **Patch NoMount (Menu)** → **Build Kernel (Stock)** (`CONFIG_KSU=n` baseline `Image`).
+1. **Prepare & Fetch** → **Patch NoMount** → **Patch Droidspaces** → **Build Kernel (Stock)** (`CONFIG_KSU=n` baseline `Image`).
 2. **Per-Manager Builds** *(only for checked managers)*: builds plain `<Manager>` and `<Manager> + SUSFS` variants sequentially and computes SHA-1-verified HDiffPatch binary diffs (`bs_patches/*.p`).
 3. **Package Menu ZIP & Metadata**: bundles Stock `Image` + `bs_patches/*.p` + `anykernel-patch.sh` (Vol+ / Vol- selector in recovery or kernel flasher) into one compact ZIP.
 
@@ -171,6 +171,7 @@ Optional repository variables:
 ```bash
 python3 scripts/validate.py
 python3 -m unittest discover -s tests -v
+bash -n scripts/*.sh scripts/lib/*.sh
 shellcheck -x -S warning -e SC2154 scripts/*.sh
 ```
 
