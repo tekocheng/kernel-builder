@@ -197,7 +197,7 @@ jobs:
       LTO: ${{ inputs.lto }}
       BUILD_SCOPE: ${{ inputs.build_scope }}
       USE_CCACHE: ${{ inputs.ccache }}
-      CCACHE_MAXSIZE: "2G"
+      CCACHE_MAXSIZE: "4G"
       MANIFEST_FETCH_JOBS: "4"
       USE_UNAME_HASH: ${{ inputs.uname_hash }}
       USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
@@ -228,9 +228,9 @@ jobs:
           path: |
             /home/runner/.ccache
             /home/runner/.cache/thinlto
-          key: ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ github.run_id }}-${{ strategy.job-index }}
+          key: ccache-v2-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ matrix.toolchain }}-${{ github.run_id }}-${{ strategy.job-index }}
           restore-keys: |
-            ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-
+            ccache-v2-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ matrix.toolchain }}-
 
       - name: Prepare & Fetch
         env:
@@ -330,7 +330,7 @@ jobs:
       LTO: ${{ inputs.lto }}
       BUILD_SCOPE: ${{ inputs.build_scope }}
       USE_CCACHE: ${{ inputs.ccache }}
-      CCACHE_MAXSIZE: "2G"
+      CCACHE_MAXSIZE: "4G"
       MANIFEST_FETCH_JOBS: "4"
       USE_UNAME_HASH: ${{ inputs.uname_hash }}
       USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
@@ -361,9 +361,9 @@ jobs:
           path: |
             /home/runner/.ccache
             /home/runner/.cache/thinlto
-          key: ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ github.run_id }}-${{ strategy.job-index }}
+          key: ccache-v2-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ matrix.toolchain }}-${{ github.run_id }}-${{ strategy.job-index }}
           restore-keys: |
-            ccache-v1-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-
+            ccache-v2-${{ runner.os }}-${{ inputs.device }}-${{ matrix.source }}-${{ matrix.toolchain }}-
 
       - name: Prepare & Fetch
         env:

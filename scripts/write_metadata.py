@@ -125,6 +125,31 @@ def format_reproduce_markdown(workflow_file: str, inputs: dict[str, str], notes:
     return payload, "\n".join(md_lines)
 
 
+def read_changelog(directory: Path, limit: int = 8) -> list[str]:
+    raw = read_text(directory, "kernel-changelog.txt", "")
+    if not raw:
+        return []
+    entries: list[str] = []
+    for line in raw.splitlines():
+        cleaned = " ".join(line.strip().split())
+        if cleaned:
+            entries.append(cleaned)
+        if len(entries) >= limit:
+            break
+    return entries
+
+
+def format_changelog_bullets(commits: list[str]) -> list[str]:
+    bullets: list[str] = []
+    for entry in commits:
+        sha, sep, subject = entry.partition(" ")
+        if sep and re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+            bullets.append(f"- `{sha}` {subject}")
+        else:
+            bullets.append(f"- {entry}")
+    return bullets
+
+
 def render_table_summary(
     title: str,
     rows: list[tuple[str, str]],
@@ -133,6 +158,7 @@ def render_table_summary(
     proc_version: str = "",
     build_info: str = "",
     reproduce_md: str = "",
+    changelog: list[str] | None = None,
 ) -> str:
     lines = [f"### {title}", ""]
     if subtitle:
@@ -140,6 +166,10 @@ def render_table_summary(
     lines.extend(["| Field | Value |", "| --- | --- |"])
     for field, value in rows:
         lines.append(f"| **{field}** | {md_escape(value)} |")
+    if changelog:
+        lines.extend(["", "<details>", f"<summary>Recent kernel commits ({len(changelog)})</summary>", ""])
+        lines.extend(format_changelog_bullets(changelog))
+        lines.append("</details>")
     if proc_version or build_info:
         lines.extend(["", "<details>", "<summary>Kernel version &amp; full provenance</summary>", ""])
         if proc_version:
@@ -227,6 +257,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
     ]
     extra_kconfig_status = read_text(release, "extra-kconfig-status.txt", "")
     custom_patches = [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line]
+    kernel_changelog = read_changelog(release)
     build_stats = read_json_file(release, "build-stats.json")
     kernel_audit = read_json_file(release, "kernel-audit.json")
 
@@ -289,6 +320,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
         "extra_kconfig_status": extra_kconfig_status,
         "custom_patches": custom_patches,
+        "kernel_changelog": kernel_changelog,
         "kernel_audit": kernel_audit,
         "build_stats": build_stats,
         "reproduce": reproduce_payload,
@@ -301,7 +333,13 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         encoding="utf-8",
     )
 
-    markdown = render_table_summary(zip_name, rows, proc_version=proc_version, reproduce_md=reproduce_md)
+    markdown = render_table_summary(
+        zip_name,
+        rows,
+        proc_version=proc_version,
+        reproduce_md=reproduce_md,
+        changelog=kernel_changelog,
+    )
     with summary_path.open("a", encoding="utf-8") as fh:
         fh.write(markdown)
 
@@ -354,6 +392,7 @@ def main() -> None:
         "manifest_commit": read_text(release, "manifest-commit.txt", ""),
         "kernel_path": env.get("KERNEL_PATH", ""),
         "commit": read_text(release, "kernel-commit.txt", "unknown"),
+        "changelog": read_changelog(release),
         "manifest_projects": project_commits(release),
     }
     manager = {
@@ -394,6 +433,7 @@ def main() -> None:
     }
     extra_kconfig_status = read_text(release, "extra-kconfig-status.txt", "")
     custom_patches = [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line]
+    kernel_changelog = read_changelog(release)
     build_stats = read_json_file(release, "build-stats.json")
     kernel_audit = read_json_file(release, "kernel-audit.json")
     build = {
@@ -636,6 +676,7 @@ def main() -> None:
             proc_version=proc_version,
             build_info=build_info_text,
             reproduce_md=std_repro_md,
+            changelog=source["changelog"],
         )
         with Path(args.step_summary).open("a", encoding="utf-8") as fh:
             fh.write(markdown)

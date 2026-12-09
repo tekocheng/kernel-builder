@@ -100,8 +100,11 @@ jobs:
     timeout-minutes: 300
     env:
       CCACHE_DIR: /home/runner/.ccache
+      CCACHE_MAXSIZE: "4G"
+      CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_COMPILERCHECK: content
       CCACHE_NOHASHDIR: "true"
+      CCACHE_SLOPPINESS: "file_macro,time_macros,include_file_mtime,include_file_ctime"
       CCACHE_COMPRESS: "true"
       DIST_DIR: /home/runner/dist
 
@@ -389,7 +392,7 @@ jobs:
           repository: Pzqqt/android_kernel_xiaomi_marble
           ref: ${{ steps.resolve.outputs.kernel_ref }}
           path: pzqqt-kernel
-          fetch-depth: 1
+          fetch-depth: 10
           persist-credentials: false
 
       - name: Record kernel revision and apply optional custom uname
@@ -397,6 +400,8 @@ jobs:
           set -euo pipefail
           echo "BUILD_START_EPOCH=$(date +%s)" >> "${GITHUB_ENV}"
           git -C pzqqt-kernel rev-parse HEAD > release/kernel-commit.txt
+          git -C pzqqt-kernel log --no-merges -n 8 --pretty=format:'%h %s' > release/kernel-changelog.txt 2>/dev/null || true
+          [[ -s release/kernel-changelog.txt ]] || git -C pzqqt-kernel log -n 8 --pretty=format:'%h %s' > release/kernel-changelog.txt 2>/dev/null || true
           echo "SHORT_SHA=$(git -C pzqqt-kernel rev-parse --short=12 HEAD)" >> "${GITHUB_ENV}"
           echo "BUILD_DATE=$(date -u +'%Y%m%d')" >> "${GITHUB_ENV}"
           python3 scripts/apply_custom_patches.py \
@@ -422,9 +427,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /home/runner/.ccache
-          key: ccache-v1-${{ runner.os }}-marble-${{ inputs.variant }}-${{ github.run_id }}
+          key: ccache-v2-${{ runner.os }}-marble-${{ inputs.variant }}-${{ steps.resolve.outputs.toolchain }}-${{ github.run_id }}
           restore-keys: |
-            ccache-v1-${{ runner.os }}-marble-${{ inputs.variant }}-
+            ccache-v2-${{ runner.os }}-marble-${{ inputs.variant }}-${{ steps.resolve.outputs.toolchain }}-
 
       - name: Build stock Image and modules
         env:

@@ -186,22 +186,34 @@ install_deps() {
     unzip xz-utils zip zstd device-tree-compiler
 }
 clone_ref() {
-  local url="$1" dest="$2" ref="$3"
+  local url="$1" dest="$2" ref="$3" depth="${4:-1}"
   local branch="${ref#refs/heads/}"
   [[ -n "${url}" && -n "${ref}" ]] || die "clone_ref needs both a URL and a revision"
   rm -rf "${dest}"
   mkdir -p "$(dirname "${dest}")"
   git init -q "${dest}"
   git -C "${dest}" remote add origin "${url}"
-  if git -C "${dest}" fetch --depth 1 -q origin "${branch}"; then
+  if git -C "${dest}" fetch --depth "${depth}" -q origin "${branch}"; then
     git -C "${dest}" checkout -q --detach FETCH_HEAD
     return
   fi
-  if [[ "${branch}" != "${ref}" ]] && git -C "${dest}" fetch --depth 1 -q origin "${ref}"; then
+  if [[ "${branch}" != "${ref}" ]] && git -C "${dest}" fetch --depth "${depth}" -q origin "${ref}"; then
     git -C "${dest}" checkout -q --detach FETCH_HEAD
     return
   fi
   die "Unable to fetch ${url} @ ${ref}"
+}
+
+record_kernel_changelog() {
+  local repo_dir="$1" out_file="$2" limit="${3:-8}"
+  local log_lines=""
+  log_lines="$(git -C "${repo_dir}" log --no-merges -n "${limit}" --pretty=format:'%h %s' 2>/dev/null || true)"
+  if [[ -z "${log_lines}" ]]; then
+    log_lines="$(git -C "${repo_dir}" log -n "${limit}" --pretty=format:'%h %s' 2>/dev/null || true)"
+  fi
+  if [[ -n "${log_lines}" ]]; then
+    printf '%s\n' "${log_lines}" > "${out_file}"
+  fi
 }
 
 safe_join() {
@@ -280,13 +292,14 @@ fetch_tree() {
       --kernel-ref "${SOURCE_REF_OVERRIDE}" \
       > "${RELEASE}/projects.tsv"
     clone_manifest_project_row() {
-      local url="$1" rev="$2" path="$3" project_dir
+      local url="$1" rev="$2" path="$3" project_dir depth="1"
       project_dir="$(safe_join "${SRC}/tree" "${path}")"
+      [[ "${path}" == "${KERNEL_PATH}" ]] && depth="10"
       log "Clone ${url} @ ${rev} -> ${path}"
-      clone_ref "${url}" "${project_dir}" "${rev}"
+      clone_ref "${url}" "${project_dir}" "${rev}" "${depth}"
     }
     export -f clone_manifest_project_row clone_ref safe_join log die
-    export SRC ROOT
+    export SRC ROOT KERNEL_PATH
     xargs -P "${MANIFEST_FETCH_JOBS}" -I {} bash -c '
       IFS=$'"'"'\t'"'"' read -r u r p <<< "$1"
       [[ -n "${u}" ]] || exit 0
@@ -303,7 +316,7 @@ fetch_tree() {
     local kernel_url
     kernel_url="$(github_url "${KERNEL_REPO}")"
     log "Kernel ${kernel_url} @ ${KERNEL_REF}"
-    clone_ref "${kernel_url}" "${SRC}/kernel" "${KERNEL_REF}"
+    clone_ref "${kernel_url}" "${SRC}/kernel" "${KERNEL_REF}" "10"
     KERNEL_DIR="$(safe_join "${SRC}/kernel" "${KERNEL_PATH}")"
     record_project_commit "${kernel_url}" "${KERNEL_REF}" "${KERNEL_PATH}" "${SRC}/kernel"
     if [[ -s "${RELEASE}/extra.tsv" ]]; then
@@ -320,6 +333,7 @@ fetch_tree() {
   fi
   [[ -f "${KERNEL_DIR}/Makefile" ]] || die "Kernel Makefile not found at ${KERNEL_DIR}"
   git -C "${KERNEL_DIR}" rev-parse HEAD > "${RELEASE}/kernel-commit.txt"
+  record_kernel_changelog "${KERNEL_DIR}" "${RELEASE}/kernel-changelog.txt" 8
   log "Kernel tree: ${KERNEL_DIR}"
 }
 
@@ -771,11 +785,14 @@ make_kernel() {
   local cc="clang"
   if [[ "${USE_CCACHE}" == "true" ]] && command -v ccache >/dev/null 2>&1; then
     export CCACHE_DIR="${CCACHE_DIR:-${HOME}/.ccache}"
+    export CCACHE_BASEDIR="${KERNEL_DIR}"
     export CCACHE_COMPILERCHECK=content
     export CCACHE_NOHASHDIR=true
-    # Small enough that the rolling ccache of a source fits several times into the 10 GB cache limit of a repository.
-    ccache -M "${CCACHE_MAXSIZE:-2G}" >/dev/null
+    export CCACHE_SLOPPINESS="file_macro,time_macros,include_file_mtime,include_file_ctime"
+    export CCACHE_COMPRESS=true
+    ccache -M "${CCACHE_MAXSIZE:-4G}" >/dev/null
     ccache -o compression=true || true
+    ccache -o compression_level=6 || true
     ccache -z || true
     cc="ccache clang"
   fi

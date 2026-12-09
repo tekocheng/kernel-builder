@@ -75,6 +75,13 @@ fi
 
 make_flags=(ARCH=arm64 LLVM=1 LLVM_IAS=1 O=out)
 if ! $no_ccache && command -v ccache >/dev/null 2>&1; then
+  export CCACHE_BASEDIR="${CCACHE_BASEDIR:-$KDIR}"
+  export CCACHE_COMPILERCHECK="${CCACHE_COMPILERCHECK:-content}"
+  export CCACHE_NOHASHDIR="${CCACHE_NOHASHDIR:-true}"
+  export CCACHE_SLOPPINESS="${CCACHE_SLOPPINESS:-file_macro,time_macros,include_file_mtime,include_file_ctime}"
+  export CCACHE_COMPRESS="${CCACHE_COMPRESS:-true}"
+  ccache -M "${CCACHE_MAXSIZE:-4G}" >/dev/null 2>&1 || true
+  ccache -o compression=true >/dev/null 2>&1 || true
   make_flags+=(CC="ccache clang")
 fi
 make_kcflags="-D__ANDROID_COMMON_KERNEL__ -O3"

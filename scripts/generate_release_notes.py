@@ -49,6 +49,23 @@ def _md_escape(value: str) -> str:
     return (value or "").replace("|", "\\|").replace("\n", " ").strip()
 
 
+def _render_changelog_lines(raw_commits: object) -> list[str]:
+    if not isinstance(raw_commits, list):
+        return []
+    commits = [str(item).strip() for item in raw_commits if str(item).strip()]
+    if not commits:
+        return []
+    lines = ["<details>", f"<summary>Recent kernel commits ({len(commits)})</summary>", ""]
+    for entry in commits[:8]:
+        sha, sep, subject = entry.partition(" ")
+        if sep and re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+            lines.append(f"- `{sha}` {subject}")
+        else:
+            lines.append(f"- {entry}")
+    lines.extend(["", "</details>", ""])
+    return lines
+
+
 def _manager_apk_links(managers_cfg: dict, keys_raw: str) -> list[str]:
     links: list[str] = []
     seen: set[str] = set()
@@ -163,7 +180,12 @@ def _render_standard_section(manifest: dict, managers_cfg: dict) -> list[str]:
                 "**Flashing (`image-menu`):** Flash in recovery or a kernel flasher app. Press **Vol+** to pick the shown manager/SUSFS option, **Vol-** to skip to the next option, or wait 20 s to install the stock kernel.",
             ]
         )
-    lines.append("")
+    changelog_lines = _render_changelog_lines(source.get("changelog"))
+    if changelog_lines:
+        lines.append("")
+        lines.extend(changelog_lines)
+    else:
+        lines.append("")
     return lines
 
 
@@ -229,7 +251,12 @@ def _render_pzqqt_section(manifest: dict, managers_cfg: dict) -> list[str]:
     lines = [f"### `{zip_name}`", "", "| Field | Value |", "| --- | --- |"]
     for field, val in rows:
         lines.append(f"| **{field}** | {_md_escape(val)} |")
-    lines.append("")
+    changelog_lines = _render_changelog_lines(manifest.get("kernel_changelog"))
+    if changelog_lines:
+        lines.append("")
+        lines.extend(changelog_lines)
+    else:
+        lines.append("")
     return lines
 
 

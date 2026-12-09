@@ -35,6 +35,7 @@ class StepSummaryTests(unittest.TestCase):
             (release / "droidspaces-version.txt").write_text("gki-kabi\n", encoding="utf-8")
             (release / "extra-kconfig-status.txt").write_text("5/5 kept\n", encoding="utf-8")
             (release / "custom-patches.txt").write_text("common/01-fix.patch\n", encoding="utf-8")
+            (release / "kernel-changelog.txt").write_text("1234567 arm64: test commit one\n89abcde mm: test commit two\n", encoding="utf-8")
             (release / "build-stats.json").write_text(
                 json.dumps({"duration_seconds": 425, "duration_human": "7m 05s", "summary": "duration `7m 05s` · ccache `85.0%` (170/200 hits)"}),
                 encoding="utf-8",
@@ -98,6 +99,8 @@ class StepSummaryTests(unittest.TestCase):
             self.assertIn("NoMount (`dev`) · Droidspaces (`gki-kabi`)", md)
             self.assertIn("Extra Kconfig (`bbr`, 5/5 kept)", md)
             self.assertIn("Patches (`common/01-fix.patch`)", md)
+            self.assertIn("Recent kernel commits (2)", md)
+            self.assertIn("- `1234567` arm64: test commit one", md)
             self.assertIn("| **Build Stats** | duration `7m 05s` · ccache `85.0%` (170/200 hits) |", md)
             self.assertIn("SHA-256", md)
             manifest = json.loads((release / "build-manifest.json").read_text(encoding="utf-8"))
@@ -105,6 +108,7 @@ class StepSummaryTests(unittest.TestCase):
             self.assertEqual(manifest["build"]["extra_kconfig_status"], "5/5 kept")
             self.assertEqual(manifest["build"]["custom_patches"], ["common/01-fix.patch"])
             self.assertEqual(manifest["build"]["stats"]["duration_seconds"], 425)
+            self.assertEqual(manifest["source"]["changelog"], ["1234567 arm64: test commit one", "89abcde mm: test commit two"])
             self.assertNotIn("susfs_ref", manifest["reproduce"]["inputs"])
 
     def test_standalone_aospa_reproduce_uses_build_aospa_inputs(self) -> None:

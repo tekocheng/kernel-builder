@@ -131,7 +131,14 @@ class ReleaseNotesTests(unittest.TestCase):
 
             std_manifest = {
                 "device": {"key": "marble", "name1": "marble", "name2": "marblein"},
-                "source": {"display": "AOSPA", "rom": "PA", "repository": "o/r", "requested_revision": "17", "commit": "a" * 40},
+                "source": {
+                    "display": "AOSPA",
+                    "rom": "PA",
+                    "repository": "o/r",
+                    "requested_revision": "17",
+                    "commit": "a" * 40,
+                    "changelog": ["abc1234 arm64: test change"],
+                },
                 "manager": {"key": "none", "display": "None"},
                 "features": {"susfs": False},
                 "toolchain": {"name": "android-r596125"},
@@ -155,6 +162,7 @@ class ReleaseNotesTests(unittest.TestCase):
                 "kernel_repository": "Pzqqt/android_kernel_xiaomi_marble",
                 "kernel_ref": "bouquet",
                 "short_sha": "deadbeef1234",
+                "kernel_changelog": ["deadbee marble: pzqqt change"],
                 "kernel_release": "5.10.240-Bouquet",
                 "ksu_repo": "tiann/KernelSU",
                 "ksu_ref": "main",
@@ -190,6 +198,8 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn("`bouquet/001-fix.patch`", md)
             self.assertIn("Image 39.10 MiB · 14 .ko · LTO=thin", md)
             self.assertIn("7m 05s · ccache 75.0% hit", md)
+            self.assertIn("- `abc1234` arm64: test change", md)
+            self.assertIn("- `deadbee` marble: pzqqt change", md)
 
 
 if __name__ == "__main__":

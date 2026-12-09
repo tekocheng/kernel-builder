@@ -110,7 +110,7 @@ jobs:
       LTO: ${{ inputs.lto }}
       BUILD_SCOPE: image-only
       USE_CCACHE: "true"
-      CCACHE_MAXSIZE: "2G"
+      CCACHE_MAXSIZE: "4G"
       MANIFEST_FETCH_JOBS: "4"
       USE_UNAME_HASH: "true"
       USE_UNAME_RUN_ID: "auto"
@@ -147,9 +147,9 @@ jobs:
           path: |
             /home/runner/.ccache
             /home/runner/.cache/thinlto
-          key: ccache-v1-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ github.run_id }}
+          key: ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ steps.plan.outputs.toolchain }}-${{ github.run_id }}
           restore-keys: |
-            ccache-v1-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-
+            ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ steps.plan.outputs.toolchain }}-
 
       - name: Prepare & Fetch
         env:

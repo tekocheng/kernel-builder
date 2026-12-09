@@ -172,6 +172,22 @@ PY
 )"
     [[ -n "${patches_summary}" ]] && text+=$'\n'"Patches: ${patches_summary}"
   fi
+  if [[ -s "${release}/kernel-audit.json" ]]; then
+    audit_summary="$(python3 - "${release}/kernel-audit.json" 2>/dev/null <<'PY' || true
+import json
+import sys
+
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+summary = str(data.get("summary") or "").replace("`", "").strip()
+if summary:
+    print(summary)
+PY
+)"
+    [[ -n "${audit_summary}" ]] && text+=$'\n'"Audit: ${audit_summary}"
+  fi
   if [[ -s "${release}/build-stats.json" ]]; then
     build_stats_summary="$(python3 - "${release}/build-stats.json" 2>/dev/null <<'PY' || true
 import json
@@ -181,7 +197,7 @@ try:
     data = json.load(open(sys.argv[1], encoding="utf-8"))
 except Exception:
     sys.exit(0)
-summary = str(data.get("summary") or "").strip()
+summary = str(data.get("summary") or "").replace("`", "").strip()
 if summary:
     print(summary)
 PY
@@ -192,6 +208,32 @@ PY
   # An image-menu ZIP asks for the manager when it is flashed, so say how it works.
   if [[ "${BUILD_SCOPE:-}" == "image-menu" ]]; then
     text+=$'\n\n'"Install: flash this ZIP in recovery or a flasher app. Vol+ picks the manager shown, Vol- moves to the next, and if SUSFS is offered Vol+ adds it. No key within 20 s, or No to all, installs the plain kernel. The current boot image is backed up to /sdcard on first flash."
+  fi
+
+  # Append up to 3 recent kernel commits only if there is room below Telegram's 1000-char caption
+  # cap (leaving 90 chars reserved for the trailing sha256 line so the checksum is never truncated).
+  if [[ -s "${release}/kernel-changelog.txt" ]]; then
+    changelog_block="$(python3 - "${release}/kernel-changelog.txt" 2>/dev/null <<'PY' || true
+import sys
+from pathlib import Path
+
+items = []
+for raw in Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines():
+    cleaned = " ".join(raw.strip().split())
+    if not cleaned:
+        continue
+    if len(cleaned) > 76:
+        cleaned = cleaned[:73].rstrip() + "..."
+    items.append(f"- {cleaned}")
+    if len(items) >= 3:
+        break
+if items:
+    print("Changes:\n" + "\n".join(items))
+PY
+)"
+    if [[ -n "${changelog_block}" && $(( ${#text} + ${#changelog_block} + 90 )) -le 1000 ]]; then
+      text+=$'\n'"${changelog_block}"
+    fi
   fi
 fi
 
