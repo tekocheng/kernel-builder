@@ -149,7 +149,7 @@
       "vendor/marble_GKI.config"
     ],
     "susfs_branch": "gki-android15-6.6",
-    "toolchain": "android-r596125",
+    "toolchain": "android-r510928",
     "modules_src": "../sm8450-modules/qcom/opensource",
     "modules_list": "config/techpack-sm8450.txt",
     "extra": [

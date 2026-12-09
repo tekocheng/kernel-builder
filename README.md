@@ -61,7 +61,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 | `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | `git` | Official LineageOS | `android-r596125` | Includes `lineage-24.0` modules & devicetrees. |
 | `shinkai` | `nekoshirro/platform_kernel_xiaomi_marble` (`17`) | `git` | AOSP / Shinkai Project | `alchemist-llvm-23` | `builtin_nomount: true`; modules/DTs on branch `16`. |
 | `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `android-r596125` | Backported 5.10.276 (`apply_susfs_compat.py` handles SUSFS context). |
-| `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (WIP Linux 6.6) | `android-r596125` | `susfs_branch: gki-android15-6.6`; auto KCFI fixup under Full LTO. |
+| `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (WIP Linux 6.6) | `android-r510928` | `susfs_branch: gki-android15-6.6`; auto KCFI fixup under Full LTO. |
 
 ### Pzqqt Sources (`build-pzqqt.yml`)
 
@@ -78,7 +78,8 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 
 | Key | Source | Verification | `max_jobs` | Notes |
 | --- | --- | --- | --- | --- |
-| `android-r596125` *(default)* | Google AOSP `main-kernel` (`clang-r596125`) | Sparse Git checkout | `auto` | Default for AOSP, LineageOS, InfinityX, Lunaris, and Evolution X. |
+| `android-r510928` | Google AOSP `android15-release` (`clang-r510928`, Clang 18.0.0) | Sparse Git checkout | `auto` | Official Android 15 GKI 6.6 compiler; default for `evolutionx`. |
+| `android-r596125` *(default)* | Google AOSP `main-kernel` (`clang-r596125`) | Sparse Git checkout | `auto` | Default for AOSP, LineageOS, InfinityX, and Lunaris. |
 | `android-r614150` | Google AOSP `main-kernel` (`clang-r614150`, Clang 23.0.1) | Sparse Git checkout | `auto` | Newer AOSP Clang 23 toolchain; opt-in via dropdown. |
 | `llvm-23.1.7` | GitHub `llvm/llvm-project` release (`23.1.7`) | Pinned SHA-256 | `2` | Capped make jobs to stay inside 16 GB runner RAM. |
 | `llvm-slim-23.1.7` | `mirrors.edge.kernel.org` slim LLVM `23.1.7` | Pinned SHA-256 | `2` | Smaller kernel-focused archive; default for Bouquet & Melt. |
