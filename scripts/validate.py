@@ -152,6 +152,12 @@ def validate() -> list[str]:
                 isinstance(source["susfs_branch"], str) and bool(re.fullmatch(r"\S+", source["susfs_branch"])),
                 f"Source '{key}' susfs_branch must be a non-empty single word",
             )
+        for field in ("build_user", "build_host"):
+            if field in source:
+                require(
+                    isinstance(source[field], str) and bool(re.fullmatch(r"\S+", source[field])),
+                    f"Source '{key}' {field} must be a non-empty single word",
+                )
         if source["fetch"] == "git":
             require(bool(source.get("repo")) and bool(source.get("ref")), f"Git source '{key}' needs repo and ref")
         else:

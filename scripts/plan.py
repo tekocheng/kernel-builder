@@ -442,8 +442,8 @@ def write_plan(args: argparse.Namespace) -> None:
         "EXTRA_KCONFIG": extra_kconfig,
         "ANYKERNEL_REPO": device.get("ANYKERNEL_REPO", "https://github.com/osm0sis/AnyKernel3.git"),
         "ANYKERNEL_REF": device.get("ANYKERNEL_REF", "master"),
-        "KBUILD_BUILD_USER": device.get("KBUILD_BUILD_USER", args.device),
-        "KBUILD_BUILD_HOST": device.get("KBUILD_BUILD_HOST", "github-actions"),
+        "KBUILD_BUILD_USER": entry.get("build_user") or device.get("KBUILD_BUILD_USER", args.device),
+        "KBUILD_BUILD_HOST": entry.get("build_host") or device.get("KBUILD_BUILD_HOST", "github-actions"),
         "USE_CCACHE": "true" if truthy(args.ccache) else "false",
     }
     values.update(manager)

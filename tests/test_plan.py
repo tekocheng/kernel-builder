@@ -58,6 +58,31 @@ class PlanResolutionTests(unittest.TestCase):
         )
         susfs = plan.resolve_patch("susfs", "latest", device, evox)
         self.assertEqual((susfs["enabled"], susfs["branch"]), (True, "gki-android15-6.6"))
+        self.assertEqual(evox.get("build_user"), "kleaf")
+        self.assertEqual(evox.get("build_host"), "build-host")
+
+    def test_source_build_user_and_host_override_device_defaults(self) -> None:
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            evox_plan = Path(tmp) / "evox.env"
+            aospa_plan = Path(tmp) / "aospa.env"
+            for src, out in (("evolutionx", evox_plan), ("aospa-shadedark", aospa_plan)):
+                res = subprocess.run(
+                    [
+                        "python3", str(Path(plan.__file__)), "write-plan",
+                        "--device", "marble", "--kernel-source", src,
+                        "--manager", "kernelsu", "--lto", "thin",
+                        "--build-scope", "image-only", "--out", str(out),
+                    ],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+            evox_text = evox_plan.read_text(encoding="utf-8")
+            aospa_text = aospa_plan.read_text(encoding="utf-8")
+            self.assertIn("KBUILD_BUILD_USER=kleaf\n", evox_text)
+            self.assertIn("KBUILD_BUILD_HOST=build-host\n", evox_text)
+            self.assertIn("KBUILD_BUILD_USER=github\n", aospa_text)
+            self.assertIn("KBUILD_BUILD_HOST=ubuntu\n", aospa_text)
 
     def test_auto_toolchain_defaults_per_source(self) -> None:
         expected = {

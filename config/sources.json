@@ -150,6 +150,8 @@
     ],
     "susfs_branch": "gki-android15-6.6",
     "toolchain": "android-r510928",
+    "build_user": "kleaf",
+    "build_host": "build-host",
     "modules_src": "../sm8450-modules/qcom/opensource",
     "modules_list": "config/techpack-sm8450.txt",
     "extra": [
