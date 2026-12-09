@@ -126,7 +126,7 @@
     }
   },
   "docker_lxc": {
-    "description": "Linux container, Docker, and LXC networking/namespace essentials",
+    "description": "GKI kABI-safe Linux container, Docker, and LXC networking/namespace essentials",
     "options": {
       "NAMESPACES": "y",
       "UTS_NS": "y",
@@ -136,7 +136,6 @@
       "NET_NS": "y",
       "CGROUPS": "y",
       "CGROUP_DEVICE": "y",
-      "CGROUP_PIDS": "y",
       "MEMCG": "y",
       "OVERLAY_FS": "y",
       "BRIDGE": "y",

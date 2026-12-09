@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -102,6 +103,71 @@ def fetch_last_release_fingerprint(repository: str, tag_prefix: str, token: str 
     return "", ""
 
 
+def resolve_manifest_kernel_target(source: dict) -> tuple[str, str]:
+    """Resolve the underlying kernel project's (url, revision) from a manifest repo."""
+    manifest_repo = str(source.get("manifest_repo", "")).strip()
+    manifest_ref = str(source.get("manifest_ref", "")).strip()
+    manifest_file = str(source.get("manifest_file") or "default.xml").strip()
+    kernel_path = str(source.get("kernel_path", "")).strip()
+    if not (manifest_repo and manifest_ref and kernel_path):
+        return "", ""
+
+    with tempfile.TemporaryDirectory(prefix="autobuild-manifest-") as tmp:
+        mdir = Path(tmp) / "manifest"
+        xml_path = mdir / manifest_file
+        fetched_raw = False
+
+        # Fast path: fetch raw XML directly for simple single-file GitHub manifests.
+        if "/" in manifest_repo and not manifest_repo.startswith(("https://", "http://", "git@", "ssh://", "/")):
+            raw_url = f"https://raw.githubusercontent.com/{manifest_repo}/{manifest_ref}/{manifest_file}"
+            try:
+                req = urllib.request.Request(raw_url, headers={"User-Agent": "kernel-builder-autobuild"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    xml_text = resp.read().decode("utf-8", errors="replace")
+                if "<include" not in xml_text:
+                    xml_path.parent.mkdir(parents=True, exist_ok=True)
+                    xml_path.write_text(xml_text, encoding="utf-8")
+                    fetched_raw = True
+            except (urllib.error.URLError, OSError):
+                fetched_raw = False
+
+        if not fetched_raw:
+            clone = subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "--depth=1",
+                    "--single-branch",
+                    "--branch",
+                    manifest_ref,
+                    _to_git_url(manifest_repo),
+                    str(mdir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            if clone.returncode != 0 or not xml_path.is_file():
+                return "", ""
+
+        try:
+            rows = plan_mod.manifest_project_rows(
+                xml_path,
+                list(source.get("manifest_skip") or []),
+                kernel_path,
+                "",
+                manifest_root=mdir,
+            )
+        except SystemExit:
+            return "", ""
+
+        for url, rev, path in rows:
+            if path == kernel_path:
+                return url, rev
+    return "", ""
+
+
 def resolve_upstream_state(
     *,
     device_key: str,
@@ -109,6 +175,7 @@ def resolve_upstream_state(
     manager_key: str,
     susfs_choice: str,
     resolver=ls_remote_sha,
+    manifest_resolver=resolve_manifest_kernel_target,
 ) -> dict[str, str]:
     device = plan_mod.load_device(device_key)
     if source_key not in plan_mod.SOURCES or source_key == "custom":
@@ -123,8 +190,14 @@ def resolve_upstream_state(
         str(susfs_patch.get("ksu_ref", "")),
     )
 
+    manifest_sha = ""
     if source.get("fetch") == "manifest":
-        kernel_sha = resolver(str(source.get("manifest_repo", "")), str(source.get("manifest_ref", "")))
+        manifest_sha = resolver(str(source.get("manifest_repo", "")), str(source.get("manifest_ref", "")))
+        k_url, k_rev = manifest_resolver(source)
+        if k_url and k_rev:
+            kernel_sha = resolver(k_url, k_rev)
+        else:
+            kernel_sha = manifest_sha
     else:
         kernel_sha = resolver(str(source.get("repo", "")), str(source.get("ref", "")))
 
@@ -148,6 +221,8 @@ def resolve_upstream_state(
         "susfs": str(susfs_choice).strip().lower(),
         "susfs_sha": susfs_sha,
     }
+    if manifest_sha:
+        components["manifest_sha"] = manifest_sha
     components["fingerprint"] = compute_fingerprint(components)
     return components
 

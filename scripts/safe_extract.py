@@ -6,9 +6,10 @@ from __future__ import annotations
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
+from typing import NoReturn
 
 
-def fail(message: str) -> "NoReturn":
+def fail(message: str) -> NoReturn:
     print(f"::error::{message}", file=sys.stderr)
     raise SystemExit(1)
 

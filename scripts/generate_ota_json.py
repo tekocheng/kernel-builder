@@ -36,12 +36,12 @@ def _find_manifest_for_zip(zip_path: Path) -> tuple[str, dict]:
 
 def _find_boot_img_for_zip(zip_path: Path) -> Path | None:
     stem = zip_path.stem
-    for candidate in (
-        zip_path.parent / f"boot-{stem}.img",
-        zip_path.parent / f"boot-{stem}-stock.img",
-    ):
-        if candidate.is_file():
-            return candidate
+    exact = zip_path.parent / f"boot-{stem}.img"
+    if exact.is_file():
+        return exact
+    prefixed = sorted(zip_path.parent.glob(f"boot-{stem}-*.img"))
+    if prefixed:
+        return prefixed[0]
     imgs = sorted(zip_path.parent.glob("*.img"))
     return imgs[0] if imgs else None
 

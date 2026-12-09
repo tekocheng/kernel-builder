@@ -115,10 +115,12 @@ def check_toolchains(
     gh_release_cache: dict[str, dict[str, str]] = {}
 
     for key, entry in toolchains.items():
+        is_pinned = bool(entry.get("pinned", False))
         row: dict[str, Any] = {
             "key": key,
             "current": "",
             "latest": "",
+            "pinned": is_pinned,
             "has_update": False,
             "error": "",
         }
@@ -167,6 +169,8 @@ def check_toolchains(
                     row["latest"] = "manual"
         except Exception as exc:  # noqa: BLE001 - report upstream errors per row without failing the whole run
             row["error"] = str(exc)
+        if is_pinned:
+            row["has_update"] = False
         results.append(row)
     return results
 
@@ -216,7 +220,7 @@ def check_pzqqt(
         out["latest_release"] = fetch_github_latest_release(PZQQT_REPO, token=token, getter=getter)
     except Exception as exc:  # noqa: BLE001
         out["error"] = str(exc)
-    for branch in ("melt-rebase-4LazyGoogle", "bouquet"):
+    for branch in ("melt-rebase-4LazyGoogle", "bouquet_ci"):
         b_row: dict[str, str] = {"branch": branch, "sha": "", "date": "", "subject": "", "error": ""}
         try:
             b_row.update(fetch_github_branch_head(PZQQT_REPO, branch, token=token, getter=getter))
@@ -241,6 +245,8 @@ def render_markdown_summary(
     for row in toolchain_rows:
         if row["error"]:
             status = f"⚠️ error ({_md_escape(row['error'][:60])})"
+        elif row.get("pinned"):
+            status = "📌 Pinned"
         elif row["has_update"]:
             status = "⬆️ Update available"
         else:
@@ -266,9 +272,9 @@ def render_markdown_summary(
     lines.append("### Pzqqt Bouquet / Melt")
     lines.append("")
     if rel.get("tag"):
-        lines.append(f"- Latest Melt GitHub release: `{rel['tag']}` ({rel.get('published_at', 'n/a')})")
+        lines.append(f"- Latest Pzqqt GitHub release: `{rel['tag']}` ({rel.get('published_at', 'n/a')})")
     elif pzqqt_info.get("error"):
-        lines.append(f"- Latest Melt GitHub release: ⚠️ {pzqqt_info['error']}")
+        lines.append(f"- Latest Pzqqt GitHub release: ⚠️ {pzqqt_info['error']}")
     lines.extend(["", "| Branch | HEAD | Date | Latest Commit |", "| --- | --- | --- | --- |"])
     for b in pzqqt_info.get("branches", []):
         if b["error"]:
@@ -294,7 +300,7 @@ def render_telegram_message(
         lines = ["✅ All tracked toolchains are up to date."]
     rel_tag = (pzqqt_info.get("latest_release") or {}).get("tag")
     if rel_tag:
-        lines.append(f"Latest Melt release: {rel_tag}")
+        lines.append(f"Latest Pzqqt release: {rel_tag}")
     if run_url:
         lines.append(run_url)
     return "\n".join(lines)

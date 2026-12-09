@@ -19,7 +19,7 @@ from pathlib import Path
 
 CFI_CONFIG_RE = re.compile(r"^CONFIG_CFI(?:_CLANG)?=y$", re.MULTILINE)
 INLINE_DEF_RE = re.compile(
-    r"^static inline void cpu_replace_ttbr1\(([^)]*)\)\n\{.*?\n\}",
+    r"^static inline void cpu_replace_ttbr1\(([^)]*)\)\s*\{.*?\n\}",
     re.MULTILINE | re.DOTALL,
 )
 OUT_OF_LINE_RE = re.compile(r"^void cpu_replace_ttbr1\(", re.MULTILINE)

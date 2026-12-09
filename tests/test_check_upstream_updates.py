@@ -101,17 +101,22 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
 
         pzqqt_info = cuu.check_pzqqt(getter=fake_getter)
         self.assertEqual(pzqqt_info["latest_release"]["tag"], "v2026.12.08")
-        self.assertEqual(len(pzqqt_info["branches"]), 2)
+        self.assertEqual([b["branch"] for b in pzqqt_info["branches"]], ["melt-rebase-4LazyGoogle", "bouquet_ci"])
 
-        tc_rows = [{"key": "llvm-23.1.7", "current": "llvmorg-23.1.7", "latest": "llvmorg-23.1.8", "has_update": True, "error": ""}]
+        tc_rows = [
+            {"key": "android-r510928", "current": "clang-r510928", "latest": "clang-r522817", "pinned": True, "has_update": False, "error": ""},
+            {"key": "llvm-23.1.7", "current": "llvmorg-23.1.7", "latest": "llvmorg-23.1.8", "pinned": False, "has_update": True, "error": ""},
+        ]
         md = cuu.render_markdown_summary(tc_rows, src_rows, pzqqt_info)
         self.assertIn("Upstream Toolchain & Source Monitor", md)
+        self.assertIn("📌 Pinned", md)
         self.assertIn("⬆️ Update available", md)
         self.assertIn("v2026.12.08", md)
 
         tg = cuu.render_telegram_message(tc_rows, pzqqt_info, run_url="https://example.invalid/run/1")
         self.assertIn("llvm-23.1.7: llvmorg-23.1.7 -> llvmorg-23.1.8", tg)
-        self.assertIn("Latest Melt release: v2026.12.08", tg)
+        self.assertNotIn("android-r510928", tg)
+        self.assertIn("Latest Pzqqt release: v2026.12.08", tg)
         self.assertIn("https://example.invalid/run/1", tg)
 
     def test_handles_network_errors_gracefully_per_row(self) -> None:
@@ -124,6 +129,24 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
         )
         self.assertEqual(len(rows), 1)
         self.assertIn("API rate limit", rows[0]["error"])
+        self.assertFalse(rows[0]["has_update"])
+
+    def test_pinned_toolchain_suppresses_has_update(self) -> None:
+        toolchains = {
+            "android-r510928": {
+                "git": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",
+                "branch": "android15-release",
+                "dir": "clang-r510928",
+                "pinned": True,
+            },
+        }
+
+        def fake_getter(_url: str, **_kwargs: object) -> str:
+            return ")]}'\n" + json.dumps({"entries": [{"name": "clang-r510928"}, {"name": "clang-r522817"}]})
+
+        rows = cuu.check_toolchains(toolchains, getter=fake_getter)
+        self.assertEqual(rows[0]["latest"], "clang-r522817")
+        self.assertTrue(rows[0]["pinned"])
         self.assertFalse(rows[0]["has_update"])
 
 

@@ -199,6 +199,8 @@ def validate() -> list[str]:
             require(bool(toolchain.get("sha256")), f"Toolchain '{key}' needs a sha256 checksum pin")
         if "max_jobs" in toolchain:
             require(isinstance(toolchain["max_jobs"], int) and toolchain["max_jobs"] > 0, f"Toolchain '{key}' max_jobs must be a positive integer")
+        if "pinned" in toolchain:
+            require(isinstance(toolchain["pinned"], bool), f"Toolchain '{key}' pinned must be true or false")
         if toolchain.get("sha256"):
             require(bool(re.fullmatch(r"[0-9a-fA-F]{64}", toolchain["sha256"])), f"Toolchain '{key}' sha256 must contain 64 hex characters")
 

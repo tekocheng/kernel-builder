@@ -479,7 +479,7 @@ setup_manager_from() {
   log "Manager setup ${repo} @ ${ref}"
   rm -rf "${KERNEL_DIR}/KernelSU" "${KERNEL_DIR}/KernelSU-Next" \
     "${KERNEL_DIR}/drivers/kernelsu" "${KERNEL_DIR}/common/drivers/kernelsu"
-  curl -fsSL "${url}" -o "${SRC}/manager-setup.sh"
+  curl -fsSL --retry 3 --retry-all-errors "${url}" -o "${SRC}/manager-setup.sh"
   if [[ "${MANAGER}" == "sukisu-nova" ]] && grep -qF 'https://git.zako.shirkneko.top:20004/shirkneko/SukiSU' "${SRC}/manager-setup.sh"; then
     sed -i 's#https://git.zako.shirkneko.top:20004/shirkneko/SukiSU#https://github.com/SukiSU-Nova/SukiSU-Nova#g' "${SRC}/manager-setup.sh"
     log "SukiSU Nova setup: replaced legacy clone URL with the official GitHub repository"
@@ -619,7 +619,7 @@ apply_nomount() {
     raw="${repo_base}/raw/${NOMOUNT_REF}/kernel/setup.sh"
   fi
   log "NoMount setup @ ${NOMOUNT_REF}"
-  curl -fsSL "${raw}" -o "${SRC}/nomount-setup.sh"
+  curl -fsSL --retry 3 --retry-all-errors "${raw}" -o "${SRC}/nomount-setup.sh"
   sha256sum "${SRC}/nomount-setup.sh" | awk '{print $1}' > "${RELEASE}/nomount-setup.sha256"
   (
     cd "${KERNEL_DIR}"
@@ -1190,9 +1190,11 @@ reset_kernel_tree() {
   # Back to a plain checkout, so the next manager does not stack on top of the last one.
   # out/ stays, so the build remains incremental.
   git -C "${KERNEL_DIR}" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "The kernel tree is not a git checkout; cannot switch managers"
-  rm -rf "${KERNEL_DIR}/KernelSU" "${KERNEL_DIR}/KernelSU-Next" "${KERNEL_DIR}/out/drivers/kernelsu"
+  rm -rf "${KERNEL_DIR}/KernelSU" "${KERNEL_DIR}/KernelSU-Next" \
+    "${KERNEL_DIR}/drivers/kernelsu" "${KERNEL_DIR}/common/drivers/kernelsu" \
+    "${KERNEL_DIR}/out/drivers/kernelsu" "${KERNEL_DIR}/out/common/drivers/kernelsu"
   git -C "${KERNEL_DIR}" checkout -q -- .
-  git -C "${KERNEL_DIR}" clean -fdq -e out
+  git -C "${KERNEL_DIR}" clean -ffdq -e out
 }
 
 load_manager() {

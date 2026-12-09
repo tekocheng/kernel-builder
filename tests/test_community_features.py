@@ -74,13 +74,15 @@ class CommunityFeaturesTests(unittest.TestCase):
             "CONFIG_JOYSTICK_XPAD=y",
             "CONFIG_HID_PLAYSTATION=y",
             "CONFIG_HID_NINTENDO=y",
-            "CONFIG_CGROUP_PIDS=y",
+            "CONFIG_CGROUP_DEVICE=y",
             "CONFIG_VETH=y",
             "CONFIG_CIFS=y",
             "CONFIG_USB_SERIAL_CP210X=y",
             "CONFIG_USB_SERIAL_FTDI_SIO=y",
         ):
             self.assertIn(expected, directives)
+        # GKI kABI-breaking options must stay out of curated presets
+        self.assertNotIn("CONFIG_CGROUP_PIDS=y", directives)
 
     def test_make_boot_img_v4_round_trip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -303,6 +305,52 @@ class CommunityFeaturesTests(unittest.TestCase):
         # 8. build_melt.sh sets compression_level=6
         melt_sh = (ROOT / "scripts" / "build_melt.sh").read_text(encoding="utf-8")
         self.assertIn("compression_level=6", melt_sh)
+
+    def test_second_audit_fixes(self) -> None:
+        # Manifest source in check_autobuild tracks underlying kernel repo SHA, not only manifest SHA
+        manifest_calls: list[tuple[str, str]] = []
+
+        def fake_resolver(repo: str, ref: str) -> str:
+            manifest_calls.append((repo, ref))
+            if "kernel_manifest" in repo:
+                return "1" * 40
+            if "kernel_xiaomi_sm8450" in repo:
+                return "2" * 40
+            return "3" * 40
+
+        state = check_autobuild.resolve_upstream_state(
+            device_key="marble",
+            source_key="aospa-shadedark",
+            manager_key="kernelsu",
+            susfs_choice="none",
+            resolver=fake_resolver,
+            manifest_resolver=lambda _src: ("https://github.com/aospa-shadedark/kernel_xiaomi_sm8450.git", "calcite"),
+        )
+        self.assertEqual(state["manifest_sha"], "1" * 40)
+        self.assertEqual(state["kernel_sha"], "2" * 40)
+
+        # build.sh uses --retry for manager/nomount curl and hardens reset_kernel_tree
+        build_sh = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn('curl -fsSL --retry 3 --retry-all-errors "${url}" -o "${SRC}/manager-setup.sh"', build_sh)
+        self.assertIn('curl -fsSL --retry 3 --retry-all-errors "${raw}" -o "${SRC}/nomount-setup.sh"', build_sh)
+        self.assertIn('git -C "${KERNEL_DIR}" clean -ffdq -e out', build_sh)
+        self.assertIn("${KERNEL_DIR}/out/common/drivers/kernelsu", build_sh)
+
+        # generate_ota_json matches Pzqqt suffixed boot.img names (boot-<stem>-ksu-susfs.img)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            zp = d / "Melt-marble-20261209-multi.zip"
+            zp.write_bytes(b"zip")
+            other = d / "boot-aaa-other.img"
+            other.write_bytes(b"other")
+            matched = d / "boot-Melt-marble-20261209-multi-ksu-susfs.img"
+            matched.write_bytes(b"melt")
+            self.assertEqual(generate_ota_json._find_boot_img_for_zip(zp), matched)
+
+        # apply_kcfi_full_lto handles same-line opening brace
+        import apply_kcfi_full_lto
+        sample = "static inline void cpu_replace_ttbr1(pgd_t *pgdp) {\n\tfoo();\n}\n"
+        self.assertIsNotNone(apply_kcfi_full_lto.INLINE_DEF_RE.search(sample))
 
 
 if __name__ == "__main__":
