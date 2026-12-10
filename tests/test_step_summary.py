@@ -226,7 +226,7 @@ class StepSummaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             release = Path(tmp) / "release"
             release.mkdir()
-            zip_name = "Melt-marble-ci-20261208-abc123def456-multi.zip"
+            zip_name = "Melt-marble-ci-20261208-abc123def456.zip"
             (release / zip_name).write_bytes(b"PK\x05\x06" + b"\x00" * 2048)
             (release / "kernel-release.txt").write_text("5.10.240-Melt\n", encoding="utf-8")
             (release / "manager-commit.txt").write_text("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n", encoding="utf-8")

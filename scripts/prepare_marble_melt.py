@@ -48,6 +48,7 @@ REQUIRED_LOAD_FILES = (
     ("_vendor_dlkm_modules", "modules.load"),
 )
 SYMVERS_LINE_RE = re.compile(r"(?m)^VMLINUX_SYMVERS_FILE\s*=\s*.*$")
+PACKAGE_NAME_MULTI_RE = re.compile(r'(?m)^(PACKAGE_NAME_MULTI\s*=\s*["\'])(.*?)-multi(\.zip["\']\s*)$')
 MIN_BINARY_BYTES = 64
 MIN_ARCHIVE_BYTES = 32
 
@@ -405,6 +406,8 @@ def _patch_make_package_symvers(make_package_py: Path, symvers_path: Path) -> No
         raise PrepareError(
             f"Expected exactly 1 VMLINUX_SYMVERS_FILE assignment in {make_package_py}, found {count}"
         )
+    # Strip the '-multi' suffix from PACKAGE_NAME_MULTI (e.g. Melt-marble-%s-multi.zip -> Melt-marble-%s.zip)
+    updated, _ = PACKAGE_NAME_MULTI_RE.subn(r"\1\2\3", updated)
     make_package_py.write_text(updated, encoding="utf-8")
 
 

@@ -80,7 +80,7 @@ class ReleaseNotesTests(unittest.TestCase):
                 "ak3_repo": "Pzqqt/AnyKernel3",
                 "ak3_ref": "Marble-Melt",
                 "melt_ak3_mode": "marble-melt",
-                "zip_name": "Melt-marble-ci-20261208-abc123def456-multi.zip",
+                "zip_name": "Melt-marble-ci-20261208-abc123def456.zip",
                 "zip_size_bytes": 42 * 1024 * 1024,
                 "zip_sha256": "e" * 64,
             }
@@ -110,7 +110,7 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn("https://t.me/KernelSU_group/3234", md)
             self.assertIn("Vol+", md)
             self.assertIn("Extra Kconfig (`bbr, ntfs3`)", md)
-            self.assertIn("Melt-marble-ci-20261208-abc123def456-multi.zip", md)
+            self.assertIn("Melt-marble-ci-20261208-abc123def456.zip", md)
             self.assertIn("`Melt` (**HyperOS**)", md)
             self.assertIn("`Pzqqt/AnyKernel3@Marble-Melt` (full modules + DTB)", md)
             self.assertIn("+SUSFS pin `019a3c0103a8`", md)

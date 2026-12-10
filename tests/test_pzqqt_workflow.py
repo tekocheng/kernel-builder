@@ -288,6 +288,20 @@ class PzqqtWorkflowTests(unittest.TestCase):
             self.assertIn("USER=tekocheng HOST=build-host LV=", res.stdout)
             self.assertIn("MAKE=-j1", res.stdout)
 
+    def test_bouquet_and_melt_zip_names_omit_multi_suffix(self) -> None:
+        ci_text = PZQQT_CI.read_text(encoding="utf-8")
+        assigned = re.findall(r'^\s*zip_name="([^"]+)"', ci_text, flags=re.MULTILINE)
+        self.assertEqual(
+            assigned,
+            [
+                "Bouquet-Kernel-${build_ver}.zip",
+                "Melt-marble-${build_ver}.zip",
+                "Melt-marble-${build_ver}.zip",
+            ],
+        )
+        for name in assigned:
+            self.assertNotIn("multi", name)
+
 
 if __name__ == "__main__":
     unittest.main()

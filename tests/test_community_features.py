@@ -342,11 +342,11 @@ class CommunityFeaturesTests(unittest.TestCase):
         # generate_ota_json matches Pzqqt suffixed boot.img names (boot-<stem>-ksu-susfs.img)
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            zp = d / "Melt-marble-20261209-multi.zip"
+            zp = d / "Melt-marble-20261209.zip"
             zp.write_bytes(b"zip")
             other = d / "boot-aaa-other.img"
             other.write_bytes(b"other")
-            matched = d / "boot-Melt-marble-20261209-multi-ksu-susfs.img"
+            matched = d / "boot-Melt-marble-20261209-ksu-susfs.img"
             matched.write_bytes(b"melt")
             self.assertEqual(generate_ota_json._find_boot_img_for_zip(zp), matched)
 
