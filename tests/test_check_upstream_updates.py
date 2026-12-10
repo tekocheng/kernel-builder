@@ -149,6 +149,53 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
         self.assertTrue(rows[0]["pinned"])
         self.assertFalse(rows[0]["has_update"])
 
+    def test_checks_managers_including_susfs_branch_and_renders_section(self) -> None:
+        managers = {
+            "none": {"display": "No manager", "repo": "", "ref": ""},
+            "kernelsu": {"display": "KernelSU", "repo": "tiann/KernelSU", "ref": "main"},
+            "sukisu-nova": {
+                "display": "SukiSU Nova",
+                "repo": "SukiSU-Nova/SukiSU-Nova",
+                "ref": "main",
+                "susfs_ref": "builtin",
+            },
+        }
+
+        def fake_getter(url: str, **_kwargs: object) -> str:
+            if "tiann/KernelSU/releases/latest" in url:
+                return json.dumps({"tag_name": "v1.0.5", "published_at": "2026-12-01T00:00:00Z"})
+            if "SukiSU-Nova/releases/latest" in url:
+                raise RuntimeError("HTTP 404")
+            if "commits/builtin" in url:
+                return json.dumps(
+                    {
+                        "sha": "9999888877776666",
+                        "commit": {"committer": {"date": "2026-12-09T00:00:00Z"}, "message": "susfs: sync builtin"},
+                    }
+                )
+            if "commits/main" in url:
+                return json.dumps(
+                    {
+                        "sha": "1111222233334444",
+                        "commit": {"committer": {"date": "2026-12-10T00:00:00Z"}, "message": "manager: bump version"},
+                    }
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        mgr_rows = cuu.check_managers(managers, getter=fake_getter)
+        self.assertEqual([r["key"] for r in mgr_rows], ["kernelsu", "sukisu-nova", "sukisu-nova (susfs)"])
+        self.assertEqual(mgr_rows[0]["release_tag"], "v1.0.5")
+        self.assertEqual(mgr_rows[1]["release_tag"], "")
+        self.assertEqual(mgr_rows[2]["sha"], "999988887777")
+
+        md = cuu.render_markdown_summary([], [], {"latest_release": {}, "branches": []}, manager_rows=mgr_rows)
+        self.assertIn("### Root Managers (HEAD & Release Snapshot)", md)
+        self.assertIn("`v1.0.5`", md)
+        self.assertIn("sukisu-nova (susfs)", md)
+
+        tg = cuu.render_telegram_message([], {"latest_release": {}}, manager_rows=mgr_rows)
+        self.assertIn("Managers: kernelsu=11112222/v1.0.5, sukisu-nova=11112222", tg)
+
 
 if __name__ == "__main__":
     unittest.main()

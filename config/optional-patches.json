@@ -1,0 +1,14 @@
+{
+  "ntsync": {
+    "description": "Mainline Linux /dev/ntsync driver backport (Windows NT synchronization primitives for Wine/Proton/Winlator)",
+    "triggers": [
+      "NTSYNC"
+    ],
+    "patch": "patches/optional/ntsync.patch",
+    "detect_files": [
+      "drivers/misc/ntsync.c",
+      "include/uapi/linux/ntsync.h"
+    ],
+    "handler": "ntsync"
+  }
+}

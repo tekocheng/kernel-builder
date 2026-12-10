@@ -133,6 +133,7 @@ jobs:
           python3 scripts/check_upstream_updates.py \
             --toolchains config/toolchains.json \
             --sources config/sources.json \
+            --managers config/managers.json \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
             --send-telegram \
             --run-url "${RUN_URL}" \

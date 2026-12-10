@@ -166,14 +166,17 @@ def apply_extra_kconfig(
     if not config_file.is_file():
         raise ExtraKconfigError(f"Kernel config file not found: {config_file}")
 
-    if any(sym == "NTSYNC" and val in {"y", "m"} for sym, val in directives):
-        import apply_ntsync
+    import apply_optional_patches
 
-        try:
-            ntsync_status = apply_ntsync.apply_ntsync(kernel_dir)
-        except apply_ntsync.NtsyncPatchError as exc:
-            raise ExtraKconfigError(f"Failed to prepare ntsync driver patch: {exc}") from exc
-        print(f"NTSYNC driver patch: {ntsync_status}")
+    try:
+        patch_outcomes = apply_optional_patches.apply_requested_optional_patches(kernel_dir, directives)
+    except apply_optional_patches.OptionalPatchError as exc:
+        raise ExtraKconfigError(f"Failed to prepare optional driver patch: {exc}") from exc
+    for patch_key, patch_status in patch_outcomes:
+        if patch_key == "ntsync":
+            print(f"NTSYNC driver patch: {patch_status}")
+        else:
+            print(f"Optional patch {patch_key}: {patch_status}")
 
     cmd = [str(scripts_config), "--file", str(config_file), *build_config_args(directives)]
     proc = subprocess.run(cmd, cwd=kernel_dir, capture_output=True, text=True, check=False)

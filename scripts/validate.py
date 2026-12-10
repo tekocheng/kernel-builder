@@ -445,6 +445,7 @@ def validate() -> list[str]:
         "scripts/apply_susfs_compat.py",
         "scripts/apply_droidspaces.py",
         "scripts/apply_extra_kconfig.py",
+        "scripts/apply_optional_patches.py",
         "scripts/apply_ntsync.py",
         "scripts/apply_custom_patches.py",
         "scripts/apply_kcfi_full_lto.py",
@@ -460,6 +461,14 @@ def validate() -> list[str]:
     ):
         require((ROOT / script).is_file(), f"Missing required script: {script}")
     require((ROOT / "patches" / "optional" / "ntsync.patch").is_file(), "Missing optional ntsync patch: patches/optional/ntsync.patch")
+    optional_registry = ROOT / "config" / "optional-patches.json"
+    require(optional_registry.is_file(), "Missing optional patch registry: config/optional-patches.json")
+    try:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import apply_optional_patches
+        apply_optional_patches.load_optional_patches(optional_registry, root=ROOT, check_files=True)
+    except Exception as exc:
+        raise ValidationError(f"Invalid config/optional-patches.json: {exc}") from exc
     build_script = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
     require("trap redact_plan_artifact EXIT" in build_script, "build.sh must redact plan.env on every exit")
 

@@ -16,6 +16,7 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TOOLCHAINS_JSON = ROOT / "config" / "toolchains.json"
 DEFAULT_SOURCES_JSON = ROOT / "config" / "sources.json"
+DEFAULT_MANAGERS_JSON = ROOT / "config" / "managers.json"
 PZQQT_REPO = "Pzqqt/android_kernel_xiaomi_marble"
 
 try:
@@ -212,6 +213,55 @@ def check_sources(
     return results
 
 
+def check_managers(
+    managers: dict[str, dict[str, Any]],
+    *,
+    token: str = "",
+    getter: Callable[..., str] = _http_get_text,
+) -> list[dict[str, Any]]:
+    """Query latest commit HEAD and optional GitHub Release tag for each configured root manager."""
+    results: list[dict[str, Any]] = []
+    release_cache: dict[str, dict[str, str]] = {}
+    for key, entry in managers.items():
+        if key == "none":
+            continue
+        repo = str(entry.get("repo") or "").strip()
+        ref = str(entry.get("ref") or "").strip()
+        susfs_ref = str(entry.get("susfs_ref") or "").strip()
+        if not repo or not ref or "/" not in repo or repo.startswith(("http://", "https://")):
+            continue
+        refs_to_check = [ref]
+        if susfs_ref and susfs_ref != ref:
+            refs_to_check.append(susfs_ref)
+
+        if repo not in release_cache:
+            try:
+                release_cache[repo] = fetch_github_latest_release(repo, token=token, getter=getter)
+            except Exception:  # noqa: BLE001 - many manager forks only ship CI builds, not GitHub releases
+                release_cache[repo] = {}
+
+        latest_tag = release_cache[repo].get("tag", "")
+        for idx, branch_ref in enumerate(refs_to_check):
+            row: dict[str, Any] = {
+                "key": key if idx == 0 else f"{key} (susfs)",
+                "display": str(entry.get("display", key)),
+                "repo": repo,
+                "ref": branch_ref,
+                "sha": "",
+                "date": "",
+                "subject": "",
+                "release_tag": latest_tag if idx == 0 else "",
+                "error": "",
+            }
+            try:
+                head = fetch_github_branch_head(repo, branch_ref, token=token, getter=getter)
+                row.update(head)
+            except Exception as exc:  # noqa: BLE001
+                row["error"] = str(exc)
+            results.append(row)
+    return results
+
+
 def check_pzqqt(
     *,
     token: str = "",
@@ -240,6 +290,8 @@ def render_markdown_summary(
     toolchain_rows: list[dict[str, Any]],
     source_rows: list[dict[str, Any]],
     pzqqt_info: dict[str, Any],
+    *,
+    manager_rows: list[dict[str, Any]] | None = None,
 ) -> str:
     lines = ["## Upstream Toolchain & Source Monitor", ""]
 
@@ -284,6 +336,27 @@ def render_markdown_summary(
         else:
             lines.append(f"| `{b['branch']}` | `{b['sha']}` | `{b['date']}` | {_md_escape(b['subject'])} |")
     lines.append("")
+
+    if manager_rows:
+        lines.extend(
+            [
+                "### Root Managers (HEAD & Release Snapshot)",
+                "",
+                "| Manager | Repo & Branch | HEAD | Date | Release | Latest Commit |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for row in manager_rows:
+            rel_cell = f"`{_md_escape(row['release_tag'])}`" if row.get("release_tag") else "—"
+            if row["error"]:
+                lines.append(
+                    f"| `{row['key']}` | `{_md_escape(row['repo'])}@{_md_escape(row['ref'])}` | n/a | n/a | {rel_cell} | ⚠️ {_md_escape(row['error'][:60])} |"
+                )
+            else:
+                lines.append(
+                    f"| `{row['key']}` | `{_md_escape(row['repo'])}@{_md_escape(row['ref'])}` | `{row['sha']}` | `{row['date']}` | {rel_cell} | {_md_escape(row['subject'])} |"
+                )
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -291,6 +364,7 @@ def render_telegram_message(
     toolchain_rows: list[dict[str, Any]],
     pzqqt_info: dict[str, Any],
     *,
+    manager_rows: list[dict[str, Any]] | None = None,
     run_url: str = "",
 ) -> str:
     updates = [r for r in toolchain_rows if r.get("has_update")]
@@ -303,6 +377,15 @@ def render_telegram_message(
     rel_tag = (pzqqt_info.get("latest_release") or {}).get("tag")
     if rel_tag:
         lines.append(f"Latest Pzqqt release: {rel_tag}")
+    if manager_rows:
+        mgr_bits = []
+        for row in manager_rows:
+            if row.get("error") or not row.get("sha") or "(susfs)" in str(row.get("key", "")):
+                continue
+            tag = f"/{row['release_tag']}" if row.get("release_tag") else ""
+            mgr_bits.append(f"{row['key']}={row['sha'][:8]}{tag}")
+        if mgr_bits:
+            lines.append("Managers: " + ", ".join(mgr_bits))
     if run_url:
         lines.append(run_url)
     return "\n".join(lines)
@@ -322,6 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--toolchains", type=Path, default=DEFAULT_TOOLCHAINS_JSON)
     parser.add_argument("--sources", type=Path, default=DEFAULT_SOURCES_JSON)
+    parser.add_argument("--managers", type=Path, default=DEFAULT_MANAGERS_JSON)
     parser.add_argument("--step-summary", type=Path, default=None)
     parser.add_argument("--github-output", type=Path, default=None)
     parser.add_argument("--send-telegram", action="store_true")
@@ -332,13 +416,15 @@ def main(argv: list[str] | None = None) -> int:
     gh_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
     toolchains = json.loads(args.toolchains.read_text(encoding="utf-8"))
     sources = json.loads(args.sources.read_text(encoding="utf-8"))
+    managers = json.loads(args.managers.read_text(encoding="utf-8")) if args.managers and args.managers.is_file() else {}
 
     tc_rows = check_toolchains(toolchains, token=gh_token)
     src_rows = check_sources(sources, token=gh_token)
     pzqqt_info = check_pzqqt(token=gh_token)
+    mgr_rows = check_managers(managers, token=gh_token) if managers else []
 
     has_tc_update = any(r.get("has_update") for r in tc_rows)
-    md = render_markdown_summary(tc_rows, src_rows, pzqqt_info)
+    md = render_markdown_summary(tc_rows, src_rows, pzqqt_info, manager_rows=mgr_rows)
     print(md)
 
     if args.step_summary is not None:
@@ -352,7 +438,7 @@ def main(argv: list[str] | None = None) -> int:
             fh.write(f"has_toolchain_update={'true' if has_tc_update else 'false'}\n")
 
     if args.send_telegram and (has_tc_update or args.notify_always):
-        msg = render_telegram_message(tc_rows, pzqqt_info, run_url=args.run_url)
+        msg = render_telegram_message(tc_rows, pzqqt_info, manager_rows=mgr_rows, run_url=args.run_url)
         send_telegram_message(
             msg,
             token=os.environ.get("TELEGRAM_BOT_TOKEN", ""),
