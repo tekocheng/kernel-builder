@@ -411,6 +411,7 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
         self.assertIn('src="qr.js"', html_text)
         self.assertIn('src="app.js"', html_text)
         self.assertIn("latest-strip", html_text)
+        self.assertIn("tab-stats", html_text)
         self.assertIn("tab-composer", html_text)
         self.assertIn("tab-catalog", html_text)
         self.assertIn("share-filter-btn", html_text)
@@ -419,6 +420,7 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
         self.assertIn("openQrModal", app_text)
         self.assertIn("buildGhWorkflowCommand", app_text)
         self.assertIn("parseFeatureBadges", app_text)
+        self.assertIn("parseBuildMetrics", app_text)
 
         node = shutil.which("node")
         if node:
@@ -464,6 +466,14 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
                 "if (!cmdAdvNone.includes('build_kernelsu_next=true') || !cmdAdvNone.includes('draft_release=true')) process.exit(24);"
                 "const cmdDryNone = app.buildGhWorkflowCommand({ workflow: 'dry-run.yml', manager: 'none' });"
                 "if (!cmdDryNone.includes('manager=none')) process.exit(25);"
+                # Build Stats parser & chart math (both Markdown fallback and release-audit marker)
+                "if (app.parseDurationText('1h 02m 15s') !== 3735 || app.parseDurationText('12m 34s') !== 754) process.exit(26);"
+                "const mdMetrics = app.parseBuildMetrics({ tag_name: 'marble-r50', published_at: '2026-12-10T00:00:00Z', name: 'Evolution X', assets: [], body: '| **Kernel Audit** | Image 41.25 MiB · LTO=thin |\\n| **Build Stats** | duration `12m 34s` · ccache `82.3%` (100/121 hits) |' });"
+                "if (mdMetrics.source !== 'Evolution X' || mdMetrics.durationSeconds !== 754 || mdMetrics.imageMiB !== 41.25 || mdMetrics.ccachePct !== 82.3) process.exit(27);"
+                "const markerMetrics = app.parseBuildMetrics({ tag_name: 'marble-aospa-r30', published_at: '2026-12-10T00:00:00Z', name: 'AOSPA', assets: [], body: '<!-- release-audit:{\"v\":1,\"entries\":[{\"image_size_bytes\":41943040,\"duration_seconds\":600,\"ccache_hit_rate_pct\":91.5}]} -->' });"
+                "if (markerMetrics.durationSeconds !== 600 || markerMetrics.imageMiB !== 40 || markerMetrics.ccachePct !== 91.5) process.exit(28);"
+                "const chart = app.computeChartPoints([10, 20, 30], 440, 180, {top:14, right:16, bottom:26, left:48}, 0, 100);"
+                "if (chart.points.length !== 3 || chart.points[0].y <= chart.points[2].y) process.exit(29);"
             )
             proc = subprocess.run([node, "-e", js_check], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)

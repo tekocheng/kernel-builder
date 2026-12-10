@@ -22,6 +22,7 @@
 
     <nav class="tabs" aria-label="Hub sections">
       <button id="tab-releases" class="tab-btn active" type="button">Releases</button>
+      <button id="tab-stats" class="tab-btn" type="button">Build Stats</button>
       <button id="tab-composer" class="tab-btn" type="button">Build Composer</button>
       <button id="tab-catalog" class="tab-btn" type="button">Trees &amp; Presets</button>
     </nav>
@@ -47,6 +48,14 @@
       </div>
 
       <main id="releases-grid" class="grid"></main>
+    </div>
+
+    <div id="panel-stats" class="hidden">
+      <section class="controls" aria-label="Filter build stats">
+        <div id="stats-source-filters" class="filter-row"></div>
+      </section>
+      <section id="stats-kpis" class="kpi-grid" aria-label="Build stats summary"></section>
+      <section id="stats-charts" class="charts-grid" aria-label="Build stats trend charts"></section>
     </div>
 
     <div id="panel-composer" class="hidden">

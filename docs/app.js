@@ -256,11 +256,116 @@
     return parts.join(" · ");
   }
 
+  function parseDurationText(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return null;
+    const h = s.match(/(\d+)\s*h\b/i);
+    const m = s.match(/(\d+)\s*m\b/i);
+    const sec = s.match(/(\d+)\s*s\b/i);
+    if (!h && !m && !sec) return null;
+    return (h ? Number(h[1]) * 3600 : 0) + (m ? Number(m[1]) * 60 : 0) + (sec ? Number(sec[1]) : 0);
+  }
+
+  function fmtDuration(seconds) {
+    if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return "n/a";
+    const total = Math.round(seconds);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+    if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
+    return `${s}s`;
+  }
+
+  function parseAuditMarker(body) {
+    const m = String(body || "").match(/<!--\s*release-audit:(\{.*?\})\s*-->/);
+    if (!m) return null;
+    try {
+      const parsed = JSON.parse(m[1]);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function detectReleaseSourceLabel(rel) {
+    const hay = classifySourceText(rel || {});
+    for (const src of SOURCES) {
+      if (src !== "All" && matchSource(hay, src)) return src;
+    }
+    return "Other";
+  }
+
+  function parseBuildMetrics(rel) {
+    const body = String((rel && rel.body) || "");
+    const bodyNoDetails = stripMarkers(body).replace(/<details>[\s\S]*?<\/details>/gi, " ");
+    const marker = parseAuditMarker(body);
+    const firstEntry = marker && Array.isArray(marker.entries) && marker.entries.length ? marker.entries[0] : null;
+
+    let durationSeconds =
+      firstEntry && typeof firstEntry.duration_seconds === "number" ? firstEntry.duration_seconds : null;
+    if (durationSeconds == null) {
+      const durM = bodyNoDetails.match(/duration\s+`([^`]+)`/i);
+      if (durM) durationSeconds = parseDurationText(durM[1]);
+    }
+
+    let imageMiB =
+      firstEntry && typeof firstEntry.image_size_bytes === "number" && firstEntry.image_size_bytes > 0
+        ? Number((firstEntry.image_size_bytes / (1024 * 1024)).toFixed(2))
+        : null;
+    if (imageMiB == null) {
+      const imgM = bodyNoDetails.match(/\bImage\s+([0-9]+(?:\.[0-9]+)?)\s*MiB\b/i);
+      if (imgM) imageMiB = Number(imgM[1]);
+    }
+
+    let ccachePct =
+      firstEntry && typeof firstEntry.ccache_hit_rate_pct === "number" ? firstEntry.ccache_hit_rate_pct : null;
+    if (ccachePct == null) {
+      const ccM = bodyNoDetails.match(/ccache\s+`([0-9]+(?:\.[0-9]+)?)%`/i);
+      if (ccM) ccachePct = Number(ccM[1]);
+    }
+
+    return {
+      tag: String((rel && rel.tag_name) || ""),
+      name: String((rel && (rel.name || rel.tag_name)) || ""),
+      date: String((rel && (rel.published_at || rel.created_at)) || "").slice(0, 10),
+      source: detectReleaseSourceLabel(rel),
+      durationSeconds,
+      imageMiB,
+      ccachePct,
+    };
+  }
+
+  function computeChartPoints(values, width, height, pad, fixedMin, fixedMax) {
+    if (!values.length) return { points: [], minVal: 0, maxVal: 0 };
+    let minVal = fixedMin != null ? fixedMin : Math.min(...values);
+    let maxVal = fixedMax != null ? fixedMax : Math.max(...values);
+    if (minVal === maxVal) {
+      const bump = minVal === 0 ? 1 : Math.abs(minVal) * 0.15;
+      minVal = Math.max(0, minVal - bump);
+      maxVal = maxVal + bump;
+    }
+    const innerW = Math.max(1, width - pad.left - pad.right);
+    const innerH = Math.max(1, height - pad.top - pad.bottom);
+    const span = maxVal - minVal || 1;
+    const points = values.map((v, idx) => {
+      const x = values.length === 1 ? pad.left + innerW / 2 : pad.left + (innerW * idx) / (values.length - 1);
+      const y = pad.top + innerH - ((v - minVal) / span) * innerH;
+      return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), value: v };
+    });
+    return { points, minVal, maxVal };
+  }
+
   const helpers = {
     SOURCES,
     MANAGERS,
     IGNORED_TAGS,
     fmtMiB,
+    fmtDuration,
+    parseDurationText,
+    parseAuditMarker,
+    parseBuildMetrics,
+    computeChartPoints,
     parseUname,
     parseShaMap,
     stripMarkers,
@@ -359,6 +464,7 @@
   let allReleases = [];
   let activeSource = "All";
   let activeManager = "All";
+  let activeStatsSource = "All";
   let activeTab = "releases";
   let catalogLoaded = false;
   let catalogLoading = false;
@@ -400,7 +506,7 @@
     const q = params.get("q");
     if (q) document.getElementById("search-input").value = q;
     const tab = (params.get("tab") || "").trim().toLowerCase();
-    if (tab === "composer" || tab === "catalog") activeTab = tab;
+    if (tab === "stats" || tab === "composer" || tab === "catalog") activeTab = tab;
   }
 
   function createButton(label, onClick, primary = false) {
@@ -478,7 +584,7 @@
     }
   }
 
-  function buildPills(containerId, label, items, getActive, onSelect) {
+  function buildPills(containerId, label, items, getActive, onSelect, afterSelect) {
     const rootEl = document.getElementById(containerId);
     rootEl.textContent = "";
     const lbl = document.createElement("span");
@@ -492,9 +598,13 @@
       btn.textContent = item;
       btn.addEventListener("click", () => {
         onSelect(item);
-        syncUrlState();
-        renderFilters();
-        renderReleases();
+        if (typeof afterSelect === "function") {
+          afterSelect();
+        } else {
+          syncUrlState();
+          renderFilters();
+          renderReleases();
+        }
       });
       rootEl.appendChild(btn);
     }
@@ -666,6 +776,170 @@
 
       grid.appendChild(card);
     });
+  }
+
+  // ---- Pure-SVG Build Stats Dashboard (XSS-safe DOM/SVG nodes only) ----
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function svgEl(tag, attrs, text) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      el.setAttribute(k, String(v));
+    }
+    if (text != null) el.textContent = String(text);
+    return el;
+  }
+
+  function buildLineChartCard(title, rows, valueGetter, fmtVal, colorVar, fixedMin, fixedMax) {
+    const card = document.createElement("div");
+    card.className = "chart-card";
+
+    const valid = rows
+      .map((r) => ({ row: r, val: valueGetter(r) }))
+      .filter((item) => item.val != null && Number.isFinite(item.val));
+
+    const head = document.createElement("div");
+    head.className = "chart-head";
+    const h3 = document.createElement("h3");
+    h3.className = "chart-title";
+    h3.textContent = title;
+    const meta = document.createElement("span");
+    meta.className = "chart-meta";
+    meta.textContent = valid.length ? `${valid.length} release(s) · latest ${fmtVal(valid[valid.length - 1].val)}` : "no data";
+    head.appendChild(h3);
+    head.appendChild(meta);
+    card.appendChild(head);
+
+    if (!valid.length) {
+      const emp = document.createElement("div");
+      emp.className = "asset-size";
+      emp.textContent = "No build stats recorded yet for this filter.";
+      card.appendChild(emp);
+      return card;
+    }
+
+    const W = 440;
+    const H = 180;
+    const pad = { top: 14, right: 16, bottom: 26, left: 48 };
+    const values = valid.map((item) => item.val);
+    const { points, minVal, maxVal } = computeChartPoints(values, W, H, pad, fixedMin, fixedMax);
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart-svg", role: "img", "aria-label": title });
+
+    const gridSteps = 3;
+    for (let i = 0; i <= gridSteps; i += 1) {
+      const frac = i / gridSteps;
+      const y = Number((pad.top + (H - pad.top - pad.bottom) * frac).toFixed(1));
+      const tickVal = maxVal - (maxVal - minVal) * frac;
+      svg.appendChild(svgEl("line", { x1: pad.left, y1: y, x2: W - pad.right, y2: y, class: "chart-grid-line" }));
+      svg.appendChild(svgEl("text", { x: pad.left - 6, y: y + 3, "text-anchor": "end", class: "chart-axis-label" }, fmtVal(tickVal)));
+    }
+
+    const baseY = H - pad.bottom;
+    if (points.length >= 2) {
+      const linePath = points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
+      const areaPath = `${linePath} L${points[points.length - 1].x},${baseY} L${points[0].x},${baseY} Z`;
+      svg.appendChild(svgEl("path", { d: areaPath, fill: `var(${colorVar})`, "fill-opacity": "0.14" }));
+      svg.appendChild(svgEl("path", { d: linePath, fill: "none", stroke: `var(${colorVar})`, "stroke-width": "2.2", "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    }
+
+    points.forEach((p, idx) => {
+      const item = valid[idx];
+      const dot = svgEl("circle", { cx: p.x, cy: p.y, r: points.length > 12 ? 3.5 : 4.5, fill: `var(${colorVar})`, class: "chart-dot" });
+      dot.appendChild(svgEl("title", {}, `${item.row.tag} (${item.row.source} · ${item.row.date}): ${fmtVal(item.val)}`));
+      svg.appendChild(dot);
+    });
+
+    const firstRow = valid[0].row;
+    const lastRow = valid[valid.length - 1].row;
+    svg.appendChild(svgEl("text", { x: pad.left, y: H - 6, "text-anchor": "start", class: "chart-axis-label" }, firstRow.date || firstRow.tag));
+    if (valid.length > 1) {
+      svg.appendChild(svgEl("text", { x: W - pad.right, y: H - 6, "text-anchor": "end", class: "chart-axis-label" }, lastRow.date || lastRow.tag));
+    }
+
+    card.appendChild(svg);
+    return card;
+  }
+
+  function renderBuildStats() {
+    const filterWrap = document.getElementById("stats-source-filters");
+    const kpiWrap = document.getElementById("stats-kpis");
+    const chartsWrap = document.getElementById("stats-charts");
+    filterWrap.textContent = "";
+    kpiWrap.textContent = "";
+    chartsWrap.textContent = "";
+
+    const metrics = allReleases
+      .map(parseBuildMetrics)
+      .filter((m) => m.durationSeconds != null || m.imageMiB != null || m.ccachePct != null);
+
+    const availableSources = ["All"];
+    for (const s of SOURCES) {
+      if (s !== "All" && metrics.some((m) => m.source === s)) availableSources.push(s);
+    }
+    if (!availableSources.includes(activeStatsSource)) activeStatsSource = "All";
+
+    buildPills(
+      "stats-source-filters",
+      "Source",
+      availableSources,
+      () => activeStatsSource,
+      (v) => {
+        activeStatsSource = v;
+      },
+      renderBuildStats
+    );
+
+    const filtered = (activeStatsSource === "All" ? metrics : metrics.filter((m) => m.source === activeStatsSource))
+      .slice(0, 20)
+      .reverse();
+
+    if (!filtered.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "No build statistics found in recent releases yet.";
+      chartsWrap.appendChild(empty);
+      return;
+    }
+
+    const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
+    const durs = filtered.map((m) => m.durationSeconds).filter((v) => v != null);
+    const imgs = filtered.map((m) => m.imageMiB).filter((v) => v != null);
+    const ccs = filtered.map((m) => m.ccachePct).filter((v) => v != null);
+
+    const kpis = [
+      ["Avg Duration", fmtDuration(avg(durs)), durs.length ? `latest ${fmtDuration(durs[durs.length - 1])}` : "no samples"],
+      ["Latest Image Size", imgs.length ? `${imgs[imgs.length - 1].toFixed(2)} MiB` : "n/a", imgs.length ? `avg ${avg(imgs).toFixed(2)} MiB` : "no samples"],
+      ["Avg ccache Hit Rate", ccs.length ? `${avg(ccs).toFixed(1)}%` : "n/a", ccs.length ? `latest ${ccs[ccs.length - 1].toFixed(1)}%` : "no samples"],
+      ["Sampled Releases", String(filtered.length), activeStatsSource === "All" ? "across all sources" : activeStatsSource],
+    ];
+    for (const [label, value, sub] of kpis) {
+      const c = document.createElement("div");
+      c.className = "kpi-card";
+      const l = document.createElement("span");
+      l.className = "kpi-label";
+      l.textContent = label;
+      const v = document.createElement("span");
+      v.className = "kpi-value";
+      v.textContent = value;
+      const s = document.createElement("span");
+      s.className = "kpi-sub";
+      s.textContent = sub;
+      c.appendChild(l);
+      c.appendChild(v);
+      c.appendChild(s);
+      kpiWrap.appendChild(c);
+    }
+
+    chartsWrap.appendChild(
+      buildLineChartCard("Build Duration (minutes)", filtered, (r) => (r.durationSeconds != null ? Number((r.durationSeconds / 60).toFixed(1)) : null), (v) => `${v.toFixed(1)}m`, "--accent", 0, null)
+    );
+    chartsWrap.appendChild(
+      buildLineChartCard("Kernel Image Size (MiB)", filtered, (r) => r.imageMiB, (v) => `${v.toFixed(1)}M`, "--green", null, null)
+    );
+    chartsWrap.appendChild(
+      buildLineChartCard("ccache Hit Rate (%)", filtered, (r) => r.ccachePct, (v) => `${v.toFixed(0)}%`, "--amber", 0, 100)
+    );
   }
 
   // ---- Interactive Build Composer ----
@@ -956,15 +1230,17 @@
 
   function switchTab(tab, updateUrl = true) {
     activeTab = tab;
-    for (const key of ["releases", "composer", "catalog"]) {
+    for (const key of ["releases", "stats", "composer", "catalog"]) {
       document.getElementById(`tab-${key}`).classList.toggle("active", tab === key);
       document.getElementById(`panel-${key}`).classList.toggle("hidden", tab !== key);
     }
-    if (tab !== "releases") loadCatalog();
+    if (tab === "composer" || tab === "catalog") loadCatalog();
+    if (tab === "stats") renderBuildStats();
     if (updateUrl) syncUrlState();
   }
 
   document.getElementById("tab-releases").addEventListener("click", () => switchTab("releases"));
+  document.getElementById("tab-stats").addEventListener("click", () => switchTab("stats"));
   document.getElementById("tab-composer").addEventListener("click", () => switchTab("composer"));
   document.getElementById("tab-catalog").addEventListener("click", () => switchTab("catalog"));
 
@@ -986,6 +1262,7 @@
       );
       renderLatestStrip();
       renderReleases();
+      renderBuildStats();
     } catch (err) {
       status.textContent = `Could not load releases (${err.message}).`;
       const grid = document.getElementById("releases-grid");
