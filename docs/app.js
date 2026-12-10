@@ -41,8 +41,10 @@
 
   function parseUname(body) {
     if (!body) return "";
-    const m = body.match(/Kernel\s+`uname`\s*\|\s*`([^`]+)`/i);
-    return m ? m[1] : "";
+    const m = body.match(/\*?\*?Kernel\s+`uname`\*?\*?\s*\|\s*`([^`]+)`/i);
+    if (!m) return "";
+    const val = m[1].trim();
+    return val.toLowerCase() === "n/a" ? "" : val;
   }
 
   function parseShaMap(body) {
@@ -133,17 +135,34 @@
     const ltoMatch = bodyNoDetails.match(/\blto=(thin|full|none)\b/i);
     if (ltoMatch) push(`LTO=${ltoMatch[1].toLowerCase()}`);
 
-    const susfsRow = bodyNoDetails.match(/\|\s*SUSFS\s*\|\s*([^\n|]+)/i);
+    const susfsRow = bodyNoDetails.match(/\|\s*\*?\*?SUSFS\*?\*?\s*\|\s*([^\n|]+)/i);
     if ((susfsRow && !/\b(disabled|none)\b/i.test(susfsRow[1])) || /\bSUSFS=y\b/.test(bodyNoDetails)) {
       push("SUSFS", "accent");
     }
-    if (/\bNoMount\b/i.test(bodyNoDetails) && !/NoMount\s*\|\s*disabled/i.test(bodyNoDetails)) {
+
+    const extraPatchesRow = bodyNoDetails.match(/\|\s*\*?\*?Extra Patches\*?\*?\s*\|\s*([^\n|]+)/i);
+    const extraPatchesVal = extraPatchesRow ? extraPatchesRow[1] : "";
+    const extraKconfigRow = bodyNoDetails.match(/\|\s*\*?\*?Extra Kconfig\*?\*?\s*\|\s*([^\n|]+)/i);
+    const extraKconfigVal = extraKconfigRow ? extraKconfigRow[1] : "";
+    const kconfigContext = `${extraPatchesVal} ${extraKconfigVal}`;
+
+    const nomountRow = bodyNoDetails.match(/\|\s*\*?\*?NoMount\*?\*?\s*\|\s*([^\n|]+)/i);
+    if (
+      /\bNoMount=y\b/.test(bodyNoDetails) ||
+      /\bNoMount\s*\(/i.test(extraPatchesVal) ||
+      (nomountRow && !/\b(disabled|none)\b/i.test(nomountRow[1]))
+    ) {
       push("NoMount");
     }
-    if (/\bNTSYNC=y\b/i.test(bodyNoDetails) || /\bntsync\b/i.test(bodyNoDetails)) {
+
+    const ntsyncDropped = /dropped:[^)]*\bCONFIG_NTSYNC\b/i.test(kconfigContext);
+    const ntsyncDisabled = /\bCONFIG_NTSYNC=n\b/i.test(kconfigContext);
+    const ntsyncInKconfig = /\b(?:ntsync|CONFIG_NTSYNC=[ym])\b/i.test(kconfigContext);
+    if (/\bNTSYNC=y\b/.test(bodyNoDetails) || (ntsyncInKconfig && !ntsyncDropped && !ntsyncDisabled)) {
       push("NTSYNC", "accent");
     }
-    if (/\bDroidspaces\b/i.test(bodyNoDetails)) {
+
+    if (/\bDroidspaces\b/i.test(extraPatchesVal) || /\bDroidspaces=y\b/i.test(bodyNoDetails)) {
       push("Droidspaces");
     }
     if (/\bMGLRU=y\b/i.test(bodyNoDetails)) {
@@ -172,8 +191,9 @@
     };
 
     if (wf === "build-aospa.yml") {
+      const mgr = !opts.manager || opts.manager === "none" ? "kernelsu-next" : opts.manager;
       add("device", opts.device || "marble");
-      add("manager", opts.manager || "kernelsu-next");
+      add("manager", mgr);
       add("susfs", opts.susfs || "latest");
       add("nomount", opts.nomount || "none");
       if (opts.droidspaces) add("droidspaces", "true");
@@ -182,11 +202,11 @@
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
       if (opts.buildBootImg) add("build_boot_img", "true");
-      if (opts.draftRelease === false) add("draft_release", "false");
+      if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "build-advanced.yml") {
       add("device", opts.device || "marble");
       add("kernel_source", opts.source || "evolutionx");
-      const mgr = opts.manager || "kernelsu-next";
+      const mgr = !opts.manager || opts.manager === "none" ? "kernelsu-next" : opts.manager;
       add("build_kernelsu", mgr === "kernelsu" ? "true" : "false");
       add("build_kernelsu_next", mgr === "kernelsu-next" ? "true" : "false");
       add("build_sukisu_nova", mgr === "sukisu-nova" ? "true" : "false");
@@ -200,7 +220,7 @@
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
       if (opts.buildBootImg) add("build_boot_img", "true");
-      if (opts.draftRelease === false) add("draft_release", "false");
+      if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "build-pzqqt.yml") {
       add("variant", opts.source === "melt" ? "melt" : "bouquet");
       add("susfs", opts.susfs || "latest");
@@ -208,7 +228,7 @@
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
       if (opts.buildBootImg) add("build_boot_img", "true");
-      if (opts.draftRelease === false) add("draft_release", "false");
+      if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "dry-run.yml") {
       add("device", opts.device || "marble");
       add("kernel_source", opts.source || "all");
@@ -731,6 +751,16 @@
     show("wrap-boot-img", wf !== "dry-run.yml");
     show("wrap-draft", wf !== "dry-run.yml");
     show("wrap-send-tg", wf === "dry-run.yml");
+    const mgrSel = document.getElementById("cmp-manager");
+    const noneOpt = mgrSel.querySelector('option[value="none"]');
+    const allowNone = wf === "dry-run.yml";
+    if (noneOpt) {
+      noneOpt.disabled = !allowNone;
+      noneOpt.hidden = !allowNone;
+    }
+    if (!allowNone && mgrSel.value === "none") {
+      mgrSel.value = "kernelsu-next";
+    }
     document.getElementById("composer-open-wf").href = `${repoUrl}/actions/workflows/${wf}`;
   }
 
@@ -795,7 +825,7 @@
       document.getElementById("cmp-uname-hash").checked = true;
       document.getElementById("cmp-droidspaces").checked = false;
       document.getElementById("cmp-boot-img").checked = false;
-      document.getElementById("cmp-draft").checked = true;
+      document.getElementById("cmp-draft").checked = false;
       document.getElementById("cmp-send-tg").checked = false;
       populateComposerSources();
       updateComposerVisibility();

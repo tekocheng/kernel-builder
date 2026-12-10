@@ -447,9 +447,63 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
                 "if (!cmd.includes('gh workflow run dry-run.yml') || !cmd.includes('kernel_source=all') || !cmd.includes(\"'extra_kconfig=gaming, bbr'\") || !cmd.includes('send_telegram=true')) process.exit(15);"
                 "const sum = app.formatPresetSummary({ includes: ['bbr', 'ntsync'] });"
                 "if (!sum.includes('bbr + ntsync')) process.exit(16);"
+                # Bold Markdown keys produced by generate_release_notes.py must match parseUname & parseFeatureBadges
+                "const boldBody = '| **Kernel `uname`** | `5.10.275-Glow-v5.3-1` |\\n| **SUSFS** | `latest` · `gki-android12-5.10` |\\n| **Extra Patches** | NoMount (`v2.3.1`) · Droidspaces (`v1.0`) · Extra Kconfig (`ntsync`, 0/1 kept (dropped: CONFIG_NTSYNC)) |\\n| **Kernel Audit** | Image 40.00 MiB · LTO=thin |';"
+                "if (app.parseUname(boldBody) !== '5.10.275-Glow-v5.3-1') process.exit(17);"
+                "if (app.parseUname('| **Kernel `uname`** | `n/a` |') !== '') process.exit(18);"
+                "const boldBadges = app.parseFeatureBadges({ assets: [], body: boldBody }).map(b => b.label);"
+                "for (const want of ['Linux 5.10', 'LTO=thin', 'SUSFS', 'NoMount', 'Droidspaces']) { if (!boldBadges.includes(want)) process.exit(19); }"
+                "if (boldBadges.includes('NTSYNC')) process.exit(20);"
+                # draft_release defaults to false in workflows; only emit true when requested
+                "const cmdDraft = app.buildGhWorkflowCommand({ workflow: 'build-aospa.yml', manager: 'none', draftRelease: true });"
+                "if (!cmdDraft.includes('draft_release=true')) process.exit(21);"
+                "if (cmdDraft.includes('manager=none') || !cmdDraft.includes('manager=kernelsu-next')) process.exit(22);"
+                "const cmdNoDraft = app.buildGhWorkflowCommand({ workflow: 'build-pzqqt.yml', source: 'melt', draftRelease: false });"
+                "if (cmdNoDraft.includes('draft_release=')) process.exit(23);"
+                "const cmdAdvNone = app.buildGhWorkflowCommand({ workflow: 'build-advanced.yml', manager: 'none', draftRelease: true });"
+                "if (!cmdAdvNone.includes('build_kernelsu_next=true') || !cmdAdvNone.includes('draft_release=true')) process.exit(24);"
+                "const cmdDryNone = app.buildGhWorkflowCommand({ workflow: 'dry-run.yml', manager: 'none' });"
+                "if (!cmdDryNone.includes('manager=none')) process.exit(25);"
             )
             proc = subprocess.run([node, "-e", js_check], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            # End-to-end verification: real generate_release_notes.py output parsed by docs/app.js
+            with tempfile.TemporaryDirectory() as td:
+                art = Path(td)
+                (art / "build-manifest.json").write_text(
+                    json.dumps(
+                        {
+                            "device": {"key": "marble", "name1": "marble", "name2": "marblein"},
+                            "source": {"key": "evolutionx", "display": "Evolution X", "rom": "EvoX", "commit": "abcdef123456"},
+                            "manager": {"key": "kernelsu-next", "display": "KernelSU-Next", "commit": "1234567890ab"},
+                            "features": {"susfs": True, "susfs_branch": "gki-android15-6.6", "nomount": True, "nomount_revision": "v2.3.1", "droidspaces": True},
+                            "toolchain": {"name": "android-r510928"},
+                            "build": {
+                                "scope": "image-only",
+                                "lto": "thin",
+                                "kernel_release": "6.6.144-android15-8-g1234-4k",
+                                "extra_kconfig": "gaming",
+                                "extra_kconfig_status": "5/5 kept",
+                                "audit": {"summary": "Image 40.00 MiB · LTO=thin · KSU=y · SUSFS=y · NoMount=y · NTSYNC=y"},
+                            },
+                            "artifacts": [{"name": "marble-evox.zip", "size_bytes": 18_000_000, "sha256": "a" * 64}],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                real_notes = generate_release_notes.generate_release_notes(art, repository="tekocheng/kernel-builder")
+                e2e_check = (
+                    "const app = require('./docs/app.js');"
+                    "const notes = process.argv[1];"
+                    "if (app.parseUname(notes) !== '6.6.144-android15-8-g1234-4k') process.exit(31);"
+                    "const badges = app.parseFeatureBadges({ assets: [], body: notes }).map(b => b.label);"
+                    "for (const w of ['Linux 6.6', 'LTO=thin', 'SUSFS', 'NoMount', 'NTSYNC', 'Droidspaces']) {"
+                    "  if (!badges.includes(w)) { console.error('Missing badge:', w, badges); process.exit(32); }"
+                    "}"
+                )
+                e2e = subprocess.run([node, "-e", e2e_check, real_notes], cwd=ROOT, capture_output=True, text=True)
+                self.assertEqual(e2e.returncode, 0, e2e.stderr)
 
     def test_all_release_workflows_wire_publish_release_slsa_and_diff(self) -> None:
         for name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
