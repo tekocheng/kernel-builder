@@ -1,4 +1,7 @@
-name: Build Kernel Advanced
+name: Build Kernel AOSP
+
+# Standalone workflow dedicated to AOSP / LineageOS kernel sources (config/sources.json, excluding AOSPA).
+# For Paranoid Android (aospa-shadedark), use Build Kernel AOSPA (build-aospa.yml).
 
 on:
   workflow_dispatch:
@@ -10,18 +13,17 @@ on:
         options:
           - marble
       kernel_source:
-        description: "Kernel source preset from config/sources.json"
+        description: "AOSP / LineageOS kernel source preset from config/sources.json"
         type: choice
-        default: aospa-shadedark
+        default: evolutionx
         options:
-          - aospa-shadedark
+          - evolutionx
+          - pixelos
           - lineage
           - crdroid
           - infinityx
           - shinkai
           - lunaris
-          - evolutionx
-          - pixelos
       source_ref:
         description: "Kernel branch, tag, or commit (leave blank for preset default)"
         type: string
@@ -99,20 +101,13 @@ on:
         type: string
         default: ""
       uname_hash:
-        description: "Append commit hash to kernel uname (-g<commit>, or AOSPA -<k>-m<m>-d<d> when uname_style=aospa)"
+        description: "Append commit hash to kernel uname (-g<commit>)"
         type: boolean
         default: true
       uname_run_id:
         description: "Uname suffix: auto (source default), ab (-ab<id>), dirty (-dirty), run (-r<num>), date (-YYYYMMDD), off, or custom text"
         type: string
         default: "auto"
-      uname_style:
-        description: "AOSPA only: pick aospa for official AOSPA uname formatting (ignored by other sources)"
-        type: choice
-        options:
-          - default
-          - aospa
-        default: default
       build_scope:
         description: "Build scope (image-menu packs stock + all picked variants into one volume-key menu ZIP)"
         type: choice
@@ -188,7 +183,7 @@ jobs:
       max-parallel: 2
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
     env:
-      WORKFLOW_FILE: "build-advanced.yml"
+      WORKFLOW_FILE: "build-aosp.yml"
       DEVICE: ${{ inputs.device }}
       KERNEL_NAME: ${{ inputs.kernel_name }}
       KERNEL_SOURCE: ${{ matrix.source }}
@@ -207,7 +202,7 @@ jobs:
       MANIFEST_FETCH_JOBS: "4"
       USE_UNAME_HASH: ${{ inputs.uname_hash }}
       USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-      USE_UNAME_STYLE: ${{ inputs.uname_style }}
+      USE_UNAME_STYLE: "default"
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
       BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
@@ -279,7 +274,7 @@ jobs:
       max-parallel: 2
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
     env:
-      WORKFLOW_FILE: "build-advanced.yml"
+      WORKFLOW_FILE: "build-aosp.yml"
       DEVICE: ${{ inputs.device }}
       KERNEL_NAME: ${{ inputs.kernel_name }}
       KERNEL_SOURCE: ${{ matrix.source }}
@@ -298,7 +293,7 @@ jobs:
       MANIFEST_FETCH_JOBS: "4"
       USE_UNAME_HASH: ${{ inputs.uname_hash }}
       USE_UNAME_RUN_ID: ${{ inputs.uname_run_id }}
-      USE_UNAME_STYLE: ${{ inputs.uname_style }}
+      USE_UNAME_STYLE: "default"
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
       BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}

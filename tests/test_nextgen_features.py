@@ -143,7 +143,7 @@ class TestReleaseDiffAndAudit(unittest.TestCase):
                 encoding="utf-8",
             )
             (art / "reproduce.json").write_text(
-                json.dumps({"workflow": "build-advanced.yml", "inputs": {"device": "marble", "kernel_source": "evolutionx"}}),
+                json.dumps({"workflow": "build-aosp.yml", "inputs": {"device": "marble", "kernel_source": "evolutionx"}}),
                 encoding="utf-8",
             )
             notes = generate_release_notes.generate_release_notes(
@@ -157,7 +157,7 @@ class TestReleaseDiffAndAudit(unittest.TestCase):
             repro = diff_release_audit.parse_reproduce_marker(notes)
             self.assertIsNotNone(repro)
             assert repro is not None
-            self.assertEqual(repro["items"][0]["workflow"], "build-advanced.yml")
+            self.assertEqual(repro["items"][0]["workflow"], "build-aosp.yml")
 
 
 class TestDispatchReproduce(unittest.TestCase):
@@ -213,6 +213,19 @@ class TestDispatchReproduce(unittest.TestCase):
         self.assertEqual(items[0]["inputs"]["manager"], "bakasu")
 
     def test_filter_and_apply_overrides_across_workflows(self) -> None:
+        # Legacy build-advanced.yml auto-maps to build-aosp.yml (or build-aospa.yml for aospa-shadedark)
+        wf_aosp, _, map_notices = dispatch_reproduce.resolve_workflow_target(
+            "build-advanced.yml", {"device": "marble", "kernel_source": "evolutionx", "uname_style": "default"}
+        )
+        self.assertEqual(wf_aosp, "build-aosp.yml")
+        self.assertTrue(any("build-aosp.yml" in n for n in map_notices))
+
+        wf_aospa, mapped_aospa_in, _ = dispatch_reproduce.resolve_workflow_target(
+            "build-advanced.yml", {"device": "marble", "kernel_source": "aospa-shadedark", "build_kernelsu": "true"}
+        )
+        self.assertEqual(wf_aospa, "build-aospa.yml")
+        self.assertNotIn("kernel_source", mapped_aospa_in)
+
         resolved, warnings = dispatch_reproduce.filter_and_apply_overrides(
             "build-advanced.yml",
             {
@@ -236,13 +249,17 @@ class TestDispatchReproduce(unittest.TestCase):
         self.assertNotIn("bogus_key", resolved)
         self.assertTrue(any("bogus_key" in w for w in warnings))
 
-        resolved_aospa, _ = dispatch_reproduce.filter_and_apply_overrides(
+        # Legacy single-manager build-aospa.yml inputs convert to checkboxes cleanly
+        resolved_aospa, aospa_warnings = dispatch_reproduce.filter_and_apply_overrides(
             "build-aospa.yml",
             {"device": "marble", "manager": "kernelsu", "manager_ref": "abcdef1234567890"},
             override_manager="sukisu",
         )
-        self.assertEqual(resolved_aospa["manager"], "sukisu-nova")
+        self.assertEqual(resolved_aospa["build_sukisu_nova"], "true")
+        self.assertEqual(resolved_aospa["build_kernelsu"], "false")
+        self.assertNotIn("manager", resolved_aospa)
         self.assertNotIn("manager_ref", resolved_aospa)
+        self.assertTrue(any("checkbox" in w for w in aospa_warnings))
 
         resolved_pzqqt, pzqqt_warnings = dispatch_reproduce.filter_and_apply_overrides(
             "build-pzqqt.yml",
@@ -257,7 +274,7 @@ class TestDispatchReproduce(unittest.TestCase):
         with self.assertRaises(SystemExit) as ctx:
             dispatch_reproduce.filter_and_apply_overrides(
                 "build-aospa.yml",
-                {"device": "marble", "manager": "kernelsu"},
+                {"device": "marble", "build_kernelsu": "true"},
                 override_manager="none",
             )
         self.assertIn("Invalid value 'none'", str(ctx.exception))
@@ -459,11 +476,11 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
                 # draft_release defaults to false in workflows; only emit true when requested
                 "const cmdDraft = app.buildGhWorkflowCommand({ workflow: 'build-aospa.yml', manager: 'none', draftRelease: true });"
                 "if (!cmdDraft.includes('draft_release=true')) process.exit(21);"
-                "if (cmdDraft.includes('manager=none') || !cmdDraft.includes('manager=kernelsu-next')) process.exit(22);"
+                "if (cmdDraft.includes('manager=') || !cmdDraft.includes('build_kernelsu_next=true')) process.exit(22);"
                 "const cmdNoDraft = app.buildGhWorkflowCommand({ workflow: 'build-pzqqt.yml', source: 'melt', draftRelease: false });"
                 "if (cmdNoDraft.includes('draft_release=')) process.exit(23);"
-                "const cmdAdvNone = app.buildGhWorkflowCommand({ workflow: 'build-advanced.yml', manager: 'none', draftRelease: true });"
-                "if (!cmdAdvNone.includes('build_kernelsu_next=true') || !cmdAdvNone.includes('draft_release=true')) process.exit(24);"
+                "const cmdAospNone = app.buildGhWorkflowCommand({ workflow: 'build-aosp.yml', source: 'aospa-shadedark', manager: 'none', draftRelease: true });"
+                "if (!cmdAospNone.includes('build_kernelsu_next=true') || !cmdAospNone.includes('draft_release=true') || !cmdAospNone.includes('kernel_source=evolutionx')) process.exit(24);"
                 "const cmdDryNone = app.buildGhWorkflowCommand({ workflow: 'dry-run.yml', manager: 'none' });"
                 "if (!cmdDryNone.includes('manager=none')) process.exit(25);"
                 # Build Stats parser & chart math (both Markdown fallback and release-audit marker)
@@ -518,7 +535,7 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
                 self.assertEqual(e2e.returncode, 0, e2e.stderr)
 
     def test_all_release_workflows_wire_publish_release_slsa_and_diff(self) -> None:
-        for name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
+        for name in ("build-aospa.yml", "build-aosp.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
             text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
             self.assertIn("id-token: write", text, name)
             self.assertIn("attestations: write", text, name)

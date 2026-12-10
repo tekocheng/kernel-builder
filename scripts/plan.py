@@ -6,7 +6,7 @@ config/devices/<name>.conf (or .env). This file does not need a workflow edit.
 
 kernel_source=custom is a template entry in config/sources.json whose location
 (a repo manifest or a plain kernel Git repository) is replaced at run time by the
-custom_* inputs of Build Kernel Advanced.
+custom_* inputs of Build Kernel Custom.
 """
 
 from __future__ import annotations

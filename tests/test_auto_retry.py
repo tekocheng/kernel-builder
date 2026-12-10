@@ -159,7 +159,7 @@ class AutoRetryTests(unittest.TestCase):
         self.assertIn("workflow_run:", wf)
         for name in (
             "Build Kernel AOSPA",
-            "Build Kernel Advanced",
+            "Build Kernel AOSP",
             "Build Kernel Custom",
             "Build Kernel Bouquet / Melt",
             "Smart Auto-Build",
@@ -181,7 +181,7 @@ class AutoRetryTests(unittest.TestCase):
                 "reproduce.json",
                 json.dumps(
                     {
-                        "workflow": "build-advanced.yml",
+                        "workflow": "build-aosp.yml",
                         "inputs": {"device": "marble", "kernel_source": "evolutionx", "build_kernelsu": "true", "lto": "full"},
                     }
                 ),
@@ -204,8 +204,8 @@ class AutoRetryTests(unittest.TestCase):
             "/actions/runs/9004": {
                 "id": 9004,
                 "run_number": 70,
-                "name": "Build Kernel Advanced",
-                "path": ".github/workflows/build-advanced.yml",
+                "name": "Build Kernel AOSP",
+                "path": ".github/workflows/build-aosp.yml",
                 "conclusion": "failure",
                 "run_attempt": 1,
                 "head_branch": "main",

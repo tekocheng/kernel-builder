@@ -142,6 +142,58 @@ def load_from_run_id(
     return items
 
 
+MGR_CHECKBOX_MAP = {
+    "kernelsu": "build_kernelsu",
+    "kernelsu-next": "build_kernelsu_next",
+    "sukisu-nova": "build_sukisu_nova",
+    "bakasu": "build_bakasu",
+}
+MGR_ALIASES = {
+    "ksu": "kernelsu",
+    "ksunext": "kernelsu-next",
+    "next": "kernelsu-next",
+    "sukisu": "sukisu-nova",
+    "suki": "sukisu-nova",
+    "nova": "sukisu-nova",
+    "baka": "bakasu",
+}
+
+
+def resolve_workflow_target(
+    workflow: str,
+    raw_inputs: dict[str, str],
+) -> tuple[str, dict[str, str], list[str]]:
+    """Map retired workflow filenames and legacy single-manager AOSPA specs to current workflows."""
+    target = str(workflow or "").strip()
+    inputs = dict(raw_inputs)
+    notices: list[str] = []
+
+    if target == "build-advanced.yml":
+        src = str(inputs.get("kernel_source") or "").strip().lower()
+        if src == "aospa-shadedark":
+            target = "build-aospa.yml"
+            inputs.pop("kernel_source", None)
+            inputs.pop("uname_style", None)
+            inputs.pop("uname_run_id", None)
+            notices.append("Mapped legacy workflow 'build-advanced.yml' (aospa-shadedark) -> 'build-aospa.yml'")
+        else:
+            target = "build-aosp.yml"
+            inputs.pop("uname_style", None)
+            notices.append("Mapped legacy workflow 'build-advanced.yml' -> 'build-aosp.yml'")
+
+    if target == "build-aospa.yml" and "manager" in inputs and not any(cb in inputs for cb in MGR_CHECKBOX_MAP.values()):
+        legacy_mgr = str(inputs.pop("manager") or "").strip().lower()
+        legacy_mgr = MGR_ALIASES.get(legacy_mgr, legacy_mgr)
+        if legacy_mgr in MGR_CHECKBOX_MAP:
+            for mk, cb in MGR_CHECKBOX_MAP.items():
+                inputs[cb] = "true" if mk == legacy_mgr else "false"
+            notices.append(f"Converted legacy build-aospa.yml manager='{legacy_mgr}' to checkbox inputs")
+        else:
+            inputs["manager"] = legacy_mgr
+
+    return target, inputs, notices
+
+
 def filter_and_apply_overrides(
     workflow: str,
     raw_inputs: dict[str, str],
@@ -152,6 +204,7 @@ def filter_and_apply_overrides(
     workflows_dir: Path = WORKFLOWS_DIR,
 ) -> tuple[dict[str, str], list[str]]:
     """Validate target workflow inputs, apply optional overrides, and drop unknown keys."""
+    workflow, normalized_raw, warnings = resolve_workflow_target(workflow, raw_inputs)
     if "/" in workflow or "\\" in workflow or not workflow.endswith(".yml"):
         raise SystemExit(f"Refusing invalid workflow filename: {workflow}")
     wf_path = workflows_dir / workflow
@@ -161,41 +214,27 @@ def filter_and_apply_overrides(
     wf_text = wf_path.read_text(encoding="utf-8")
     allowed = set(section_inputs(wf_text, "workflow_dispatch", workflow))
     resolved: dict[str, str] = {}
-    warnings: list[str] = []
 
-    for key, val in raw_inputs.items():
+    for key, val in normalized_raw.items():
         if key in allowed:
             resolved[key] = str(val)
         else:
             warnings.append(f"Dropped undeclared input '{key}' for {workflow}")
 
     if override_manager:
-        mgr_checkbox_map = {
-            "kernelsu": "build_kernelsu",
-            "kernelsu-next": "build_kernelsu_next",
-            "sukisu-nova": "build_sukisu_nova",
-            "bakasu": "build_bakasu",
-        }
-        mgr_aliases = {
-            "ksu": "kernelsu",
-            "ksunext": "kernelsu-next",
-            "next": "kernelsu-next",
-            "sukisu": "sukisu-nova",
-            "suki": "sukisu-nova",
-            "nova": "sukisu-nova",
-            "baka": "bakasu",
-        }
         raw_tokens = [t.strip().lower() for t in re.split(r"[,\s]+", override_manager) if t.strip()]
-        normalized = [mgr_aliases.get(t, t) for t in raw_tokens]
+        normalized = [MGR_ALIASES.get(t, t) for t in raw_tokens]
         if "manager" in allowed:
             resolved["manager"] = normalized[0] if normalized else override_manager
             resolved.pop("manager_ref", None)
-        elif any(cb in allowed for cb in mgr_checkbox_map.values()):
-            picked = set(mgr_checkbox_map.keys()) if "all" in normalized else set(normalized)
-            unknown_mgrs = sorted(m for m in picked if m not in mgr_checkbox_map and m != "none")
+        elif any(cb in allowed for cb in MGR_CHECKBOX_MAP.values()):
+            picked = set(MGR_CHECKBOX_MAP.keys()) if "all" in normalized else set(normalized)
+            if "none" in picked:
+                raise SystemExit(f"Invalid value 'none' for {workflow} manager checkboxes; pick at least one root manager")
+            unknown_mgrs = sorted(m for m in picked if m not in MGR_CHECKBOX_MAP)
             if unknown_mgrs:
                 warnings.append(f"Unknown override_manager key(s) ignored: {', '.join(unknown_mgrs)}")
-            for mk, cb in mgr_checkbox_map.items():
+            for mk, cb in MGR_CHECKBOX_MAP.items():
                 if cb in allowed:
                     resolved[cb] = "true" if mk in picked else "false"
             resolved.pop("manager_ref", None)
@@ -312,14 +351,15 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"artifact_index={args.artifact_index} is out of range (found {len(items)} reproduce item(s))")
 
     chosen = items[idx]
-    workflow = str(chosen["workflow"])
+    workflow, raw_in, legacy_notices = resolve_workflow_target(str(chosen["workflow"]), dict(chosen.get("inputs") or {}))
     resolved_inputs, warnings = filter_and_apply_overrides(
         workflow,
-        dict(chosen.get("inputs") or {}),
+        raw_in,
         override_manager=args.override_manager.strip(),
         override_susfs=args.override_susfs.strip(),
         override_extra_kconfig=args.override_extra_kconfig.strip(),
     )
+    warnings = [*legacy_notices, *warnings]
     cmd = build_dispatch_command(workflow, resolved_inputs, ref=args.ref.strip())
     summary_md = render_summary(
         source_label=source_label,

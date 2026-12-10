@@ -1,7 +1,7 @@
 name: Build Kernel AOSPA
 
-# Standalone workflow dedicated to Paranoid Android (aospa-shadedark) single-image builds
-# with official AOSPA uname formatting — runs directly without depending on build-advanced.yml.
+# Standalone workflow dedicated exclusively to Paranoid Android (aospa-shadedark) builds
+# with official AOSPA uname formatting, multi-manager menu, and full techpack support.
 
 on:
   workflow_dispatch:
@@ -16,17 +16,24 @@ on:
         description: "AOSPA kernel branch, tag, or commit (leave blank for preset default)"
         type: string
         default: ""
-      manager:
-        description: "Root manager (kernelsu = official tiann/KernelSU)"
-        type: choice
-        default: kernelsu
-        options:
-          - kernelsu
-          - kernelsu-next
-          - sukisu-nova
-          - bakasu
+      build_kernelsu:
+        description: "Build official KernelSU (tiann)"
+        type: boolean
+        default: true
+      build_kernelsu_next:
+        description: "Build KernelSU-Next"
+        type: boolean
+        default: false
+      build_sukisu_nova:
+        description: "Build SukiSU Nova"
+        type: boolean
+        default: false
+      build_bakasu:
+        description: "Build BakaSU"
+        type: boolean
+        default: false
       manager_ref:
-        description: "Manager branch, tag, or commit (leave blank for preset default)"
+        description: "Manager branch, tag, or commit for all picked managers (leave blank for preset default)"
         type: string
         default: ""
       susfs:
@@ -50,7 +57,7 @@ on:
         type: boolean
         default: false
       extra_kconfig:
-        description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntsync, ntfs3, gamepads, hid_gadget, docker_lxc, CONFIG_FOO=y)"
+        description: "Optional custom Kconfig tweaks or presets (e.g. bbr, ntsync, mglru, ntfs3, gamepads, CONFIG_FOO=y)"
         type: string
         default: ""
       toolchain:
@@ -73,20 +80,32 @@ on:
           - thin
           - none
           - full
+      ccache:
+        description: "Keep ccache between runs to speed up rebuilds"
+        type: boolean
+        default: true
       kernel_name:
-        description: "Custom kernel name in uname (leave blank for source default)"
+        description: "Custom kernel name in uname (leave blank for AOSPA branch default)"
         type: string
         default: ""
       uname_hash:
         description: "Append AOSPA commit hashes (-<kernel>-m<modules>-d<dtbs>) to uname (uncheck for clean 5.10.xxx-<branch>)"
         type: boolean
         default: true
+      build_scope:
+        description: "Build scope (image-only = single ZIP, full = image + techpack modules + DTBs, image-menu = multi-manager menu ZIP)"
+        type: choice
+        default: image-only
+        options:
+          - image-only
+          - full
+          - image-menu
       build_boot_img:
         description: "Also package an opt-in GKI v4 fastboot boot.img (header-only, no ramdisk; AK3 ZIP is still recommended for daily flashing)"
         type: boolean
         default: false
       draft_release:
-        description: "Upload finished ZIP as a draft GitHub release"
+        description: "Upload finished ZIPs as a draft GitHub release"
         type: boolean
         default: false
 
@@ -98,17 +117,62 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  matrix:
+    name: Plan AOSPA
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate builder configuration and tests
+        run: |
+          python3 scripts/validate.py
+          python3 -m unittest discover -s tests -v
+          bash -n scripts/build.sh
+
+      - name: Normalize manager selections
+        env:
+          BUILD_KERNELSU: ${{ inputs.build_kernelsu }}
+          BUILD_KERNELSU_NEXT: ${{ inputs.build_kernelsu_next }}
+          BUILD_SUKISU_NOVA: ${{ inputs.build_sukisu_nova }}
+          BUILD_BAKASU: ${{ inputs.build_bakasu }}
+        run: python3 scripts/plan.py normalize-managers --github-env "${GITHUB_ENV}"
+
+      - name: Warn on full LTO in image-menu mode
+        if: ${{ inputs.build_scope == 'image-menu' && inputs.lto == 'full' }}
+        run: echo "::warning::lto=full in image-menu mode runs several full-LTO links in one job; stick to lto=thin if the runner hits RAM or time limits."
+
+      - name: Expand AOSPA manager matrix
+        id: gen
+        env:
+          MATRIX_ONLY: "1"
+          DEVICE: ${{ inputs.device }}
+          KERNEL_SOURCE: aospa-shadedark
+          SOURCE_REF: ${{ inputs.source_ref }}
+          MANAGER_REF: ${{ inputs.manager_ref }}
+          TOOLCHAIN: ${{ inputs.toolchain }}
+          BUILD_SCOPE: ${{ inputs.build_scope }}
+        run: bash scripts/build.sh
+
   build:
-    name: Build AOSPA (${{ inputs.manager }})
+    name: Build AOSPA (${{ matrix.manager }})
+    needs: matrix
+    if: ${{ inputs.build_scope != 'image-menu' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
     env:
       WORKFLOW_FILE: "build-aospa.yml"
       DEVICE: ${{ inputs.device }}
       KERNEL_NAME: ${{ inputs.kernel_name }}
       KERNEL_SOURCE: aospa-shadedark
       SOURCE_REF: ${{ inputs.source_ref }}
-      MANAGER: ${{ inputs.manager }}
+      MANAGER: ${{ matrix.manager }}
       MANAGER_REF: ${{ inputs.manager_ref }}
       SUSFS_CHOICE: ${{ inputs.susfs }}
       NOMOUNT_CHOICE: ${{ inputs.nomount }}
@@ -116,8 +180,8 @@ jobs:
       EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
       TOOLCHAIN: ${{ inputs.toolchain }}
       LTO: ${{ inputs.lto }}
-      BUILD_SCOPE: image-only
-      USE_CCACHE: "true"
+      BUILD_SCOPE: ${{ inputs.build_scope }}
+      USE_CCACHE: ${{ inputs.ccache }}
       CCACHE_MAXSIZE: "4G"
       MANIFEST_FETCH_JOBS: "4"
       USE_UNAME_HASH: ${{ inputs.uname_hash }}
@@ -130,37 +194,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Validate & resolve toolchain
-        id: plan
-        env:
-          MATRIX_ONLY: "1"
-        run: |
-          python3 scripts/validate.py
-          bash -n scripts/build.sh
-          bash scripts/build.sh
-
       - name: Configure runner resources
         uses: ./.github/actions/runner-setup
         with:
           lto: ${{ inputs.lto }}
-          build_scope: image-only
+          build_scope: ${{ inputs.build_scope }}
           config: config/runner.json
 
       - name: Restore toolchain
         uses: actions/cache@v6
         with:
-          path: toolchains/${{ steps.plan.outputs.toolchain }}
-          key: toolchain-v1-${{ runner.os }}-${{ steps.plan.outputs.toolchain }}-${{ steps.plan.outputs.toolchain_id }}
+          path: toolchains/${{ matrix.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ matrix.toolchain }}-${{ matrix.toolchain_id }}
 
       - name: Restore ccache
+        if: ${{ inputs.ccache }}
         uses: actions/cache@v6
         with:
           path: |
             /home/runner/.ccache
             /home/runner/.cache/thinlto
-          key: ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ steps.plan.outputs.toolchain }}-${{ github.run_id }}
+          key: ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ matrix.toolchain }}-${{ github.run_id }}-${{ strategy.job-index }}
           restore-keys: |
-            ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ steps.plan.outputs.toolchain }}-
+            ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ matrix.toolchain }}-
 
       - name: Build AOSPA kernel
         uses: ./.github/actions/build-single-kernel
@@ -168,19 +224,108 @@ jobs:
           nomount: ${{ inputs.nomount }}
           droidspaces: ${{ inputs.droidspaces }}
           susfs: ${{ inputs.susfs }}
-          manager: ${{ inputs.manager }}
+          manager: ${{ matrix.manager }}
 
       - name: Finalize build (diagnostics, artifacts, Telegram)
         if: always()
         uses: ./.github/actions/finalize-build
         with:
           job_status: ${{ job.status }}
-          artifact_name: ${{ inputs.device }}-aospa-shadedark-${{ inputs.manager }}-r${{ github.run_number }}
+          artifact_name: ${{ inputs.device }}-aospa-shadedark-${{ matrix.manager }}-r${{ github.run_number }}
           device: ${{ inputs.device }}
           source: aospa-shadedark
-          manager: ${{ inputs.manager }}
-          build_scope: image-only
-          diag_title: "Failure diagnostics (aospa-shadedark / ${{ inputs.manager }})"
+          manager: ${{ matrix.manager }}
+          build_scope: ${{ inputs.build_scope }}
+          diag_title: "Failure diagnostics (aospa-shadedark / ${{ matrix.manager }})"
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
+          telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
+          telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
+          kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
+          send_zip: ${{ vars.TELEGRAM_SEND_ZIP }}
+
+  build_menu:
+    name: Build AOSPA (${{ matrix.manager }} menu)
+    needs: matrix
+    if: ${{ inputs.build_scope == 'image-menu' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    env:
+      WORKFLOW_FILE: "build-aospa.yml"
+      DEVICE: ${{ inputs.device }}
+      KERNEL_NAME: ${{ inputs.kernel_name }}
+      KERNEL_SOURCE: aospa-shadedark
+      SOURCE_REF: ${{ inputs.source_ref }}
+      MANAGER: ${{ matrix.manager }}
+      MANAGER_REF: ${{ inputs.manager_ref }}
+      SUSFS_CHOICE: ${{ inputs.susfs }}
+      NOMOUNT_CHOICE: ${{ inputs.nomount }}
+      ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}
+      EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      LTO: ${{ inputs.lto }}
+      BUILD_SCOPE: ${{ inputs.build_scope }}
+      USE_CCACHE: ${{ inputs.ccache }}
+      CCACHE_MAXSIZE: "4G"
+      MANIFEST_FETCH_JOBS: "4"
+      USE_UNAME_HASH: ${{ inputs.uname_hash }}
+      USE_UNAME_RUN_ID: "auto"
+      USE_UNAME_STYLE: "aospa"
+      KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
+      KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
+      BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Configure runner resources
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: ${{ inputs.lto }}
+          build_scope: ${{ inputs.build_scope }}
+          config: config/runner.json
+
+      - name: Restore toolchain
+        uses: actions/cache@v6
+        with:
+          path: toolchains/${{ matrix.toolchain }}
+          key: toolchain-v1-${{ runner.os }}-${{ matrix.toolchain }}-${{ matrix.toolchain_id }}
+
+      - name: Restore ccache
+        if: ${{ inputs.ccache }}
+        uses: actions/cache@v6
+        with:
+          path: |
+            /home/runner/.ccache
+            /home/runner/.cache/thinlto
+          key: ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ matrix.toolchain }}-${{ github.run_id }}-${{ strategy.job-index }}
+          restore-keys: |
+            ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ matrix.toolchain }}-
+
+      - name: Build AOSPA menu kernel
+        uses: ./.github/actions/build-menu-kernel
+        with:
+          nomount: ${{ inputs.nomount }}
+          droidspaces: ${{ inputs.droidspaces }}
+          susfs: ${{ inputs.susfs }}
+          managers: ${{ matrix.manager }}
+
+      - name: Finalize build (diagnostics, artifacts, Telegram)
+        if: always()
+        uses: ./.github/actions/finalize-build
+        with:
+          job_status: ${{ job.status }}
+          artifact_name: ${{ inputs.device }}-aospa-shadedark-${{ matrix.manager }}-r${{ github.run_number }}
+          device: ${{ inputs.device }}
+          source: aospa-shadedark
+          manager: ${{ matrix.manager }}
+          build_scope: ${{ inputs.build_scope }}
+          diag_title: "Failure diagnostics (aospa-shadedark / ${{ matrix.manager }} menu)"
           telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
           telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
@@ -191,8 +336,8 @@ jobs:
 
   release:
     name: Draft release
-    needs: [build]
-    if: ${{ inputs.draft_release && !failure() && !cancelled() && needs.build.result == 'success' }}
+    needs: [build, build_menu]
+    if: ${{ inputs.draft_release && !failure() && !cancelled() && (needs.build.result == 'success' || needs.build_menu.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

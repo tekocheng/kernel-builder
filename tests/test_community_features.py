@@ -358,7 +358,7 @@ class CommunityFeaturesTests(unittest.TestCase):
     def test_third_audit_fixes(self) -> None:
         # 1. All release workflows use the shared publish-release action, which restricts
         #    checksum uploads to *.zip.sha256 / *.img.sha256 (never internal *.sha256 files)
-        for wf_name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
+        for wf_name in ("build-aospa.yml", "build-aosp.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
             text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
             self.assertNotIn("-o -name '*.sha256'", text, f"{wf_name} should not upload internal *.sha256 files")
             self.assertIn("./.github/actions/publish-release", text)

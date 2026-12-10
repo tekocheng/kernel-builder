@@ -193,19 +193,24 @@
     if (wf === "build-aospa.yml") {
       const mgr = !opts.manager || opts.manager === "none" ? "kernelsu-next" : opts.manager;
       add("device", opts.device || "marble");
-      add("manager", mgr);
+      add("build_kernelsu", mgr === "kernelsu" ? "true" : "false");
+      add("build_kernelsu_next", mgr === "kernelsu-next" ? "true" : "false");
+      add("build_sukisu_nova", mgr === "sukisu-nova" ? "true" : "false");
+      add("build_bakasu", mgr === "bakasu" ? "true" : "false");
       add("susfs", opts.susfs || "latest");
       add("nomount", opts.nomount || "none");
       if (opts.droidspaces) add("droidspaces", "true");
       if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
       add("lto", opts.lto || "thin");
+      add("build_scope", opts.buildScope || "image-only");
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
       if (opts.buildBootImg) add("build_boot_img", "true");
       if (opts.draftRelease) add("draft_release", "true");
-    } else if (wf === "build-advanced.yml") {
+    } else if (wf === "build-aosp.yml") {
       add("device", opts.device || "marble");
-      add("kernel_source", opts.source || "evolutionx");
+      const src = !opts.source || opts.source === "aospa-shadedark" ? "evolutionx" : opts.source;
+      add("kernel_source", src);
       const mgr = !opts.manager || opts.manager === "none" ? "kernelsu-next" : opts.manager;
       add("build_kernelsu", mgr === "kernelsu" ? "true" : "false");
       add("build_kernelsu_next", mgr === "kernelsu-next" ? "true" : "false");
@@ -1005,9 +1010,10 @@
         ["melt", "Melt (HyperOS, modules + DTB / menu)"],
       ];
     } else {
-      const keys = loadedSourcesData
-        ? Object.keys(loadedSourcesData).filter((k) => k !== "custom").sort()
-        : FALLBACK_SOURCES;
+      const excluded = wf === "build-aosp.yml" ? new Set(["custom", "aospa-shadedark"]) : new Set(["custom"]);
+      const keys = (loadedSourcesData ? Object.keys(loadedSourcesData) : FALLBACK_SOURCES)
+        .filter((k) => !excluded.has(k))
+        .sort();
       if (wf === "dry-run.yml") {
         items.push(["all", "all (Parallel Compatibility Matrix)"]);
       }
@@ -1051,7 +1057,7 @@
     show("wrap-manager", wf !== "build-pzqqt.yml");
     show("wrap-nomount", wf !== "build-pzqqt.yml");
     show("wrap-lto", wf !== "build-pzqqt.yml");
-    show("wrap-scope", wf === "build-advanced.yml");
+    show("wrap-scope", wf === "build-aospa.yml" || wf === "build-aosp.yml");
     show("wrap-kname", wf !== "dry-run.yml");
     show("wrap-uname-hash", wf !== "dry-run.yml");
     show("wrap-droidspaces", wf !== "build-pzqqt.yml");

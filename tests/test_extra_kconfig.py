@@ -111,7 +111,7 @@ class ExtraKconfigTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
 
     def test_all_build_workflows_expose_extra_kconfig(self) -> None:
-        for wf_name in ("build-advanced.yml", "build-aospa.yml", "build-custom.yml", "build-pzqqt.yml"):
+        for wf_name in ("build-aosp.yml", "build-aospa.yml", "build-custom.yml", "build-pzqqt.yml"):
             text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
             self.assertIn("extra_kconfig:", text, f"{wf_name} missing extra_kconfig input")
 

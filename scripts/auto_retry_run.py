@@ -40,7 +40,7 @@ RUNNER_CRASH_PATTERNS: tuple[re.Pattern[str], ...] = (
 WATCHED_WORKFLOW_FILES = frozenset(
     {
         "build-aospa.yml",
-        "build-advanced.yml",
+        "build-aosp.yml",
         "build-custom.yml",
         "build-pzqqt.yml",
         "auto-build.yml",
@@ -209,7 +209,7 @@ def evaluate_and_retry(
         and j.get("conclusion") == "success"
         and "plan" not in str(j.get("name") or "").lower()
     ]
-    if fallback_lto_thin and not succeeded_build_jobs and wf_file in {"build-aospa.yml", "build-advanced.yml", "build-custom.yml"}:
+    if fallback_lto_thin and not succeeded_build_jobs and wf_file in {"build-aospa.yml", "build-aosp.yml", "build-custom.yml"}:
         try:
             load_kw: dict[str, Any] = {"token": token}
             if getter is not None:
@@ -217,16 +217,18 @@ def evaluate_and_retry(
             repro_items = dispatch_reproduce.load_from_run_id(repository, clean_id, **load_kw)
         except (Exception, SystemExit):  # noqa: BLE001
             repro_items = []
-        full_lto_items = [
-            it
-            for it in repro_items
-            if it.get("workflow") == wf_file and str((it.get("inputs") or {}).get("lto") or "").lower() == "full"
-        ]
+        full_lto_items: list[tuple[str, dict[str, str]]] = []
+        for it in repro_items:
+            raw_in = dict(it.get("inputs") or {})
+            target_wf, norm_in, _ = dispatch_reproduce.resolve_workflow_target(str(it.get("workflow") or ""), raw_in)
+            if target_wf == wf_file and str(norm_in.get("lto") or "").lower() == "full":
+                full_lto_items.append((target_wf, norm_in))
         if len(full_lto_items) == 1:
-            inputs = dict(full_lto_items[0]["inputs"])
+            target_wf, inputs = full_lto_items[0]
+            inputs = dict(inputs)
             inputs["lto"] = "thin"
-            filtered, _ = dispatch_reproduce.filter_and_apply_overrides(wf_file, inputs)
-            dispatch_url = f"https://api.github.com/repos/{repository}/actions/workflows/{wf_file}/dispatches"
+            filtered, _ = dispatch_reproduce.filter_and_apply_overrides(target_wf, inputs)
+            dispatch_url = f"https://api.github.com/repos/{repository}/actions/workflows/{target_wf}/dispatches"
             if dry_run:
                 base_report["action"] = "dry-run-dispatch-thin"
                 base_report["reason"] = "would re-dispatch with lto=thin fallback"

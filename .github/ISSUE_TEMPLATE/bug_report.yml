@@ -14,7 +14,7 @@ body:
       label: Workflow used
       options:
         - Build Kernel AOSPA (build-aospa.yml)
-        - Build Kernel Advanced (build-advanced.yml)
+        - Build Kernel AOSP (build-aosp.yml)
         - Build Kernel Custom (build-custom.yml)
         - Build Kernel Bouquet / Melt (build-pzqqt.yml)
         - Smart Auto-Build (auto-build.yml)

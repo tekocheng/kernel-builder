@@ -62,10 +62,10 @@ class AospaUnameTests(unittest.TestCase):
         wf = (ROOT / ".github" / "workflows" / "build-aospa.yml").read_text(encoding="utf-8")
         kn_pos = wf.index("      kernel_name:\n")
         uh_pos = wf.index("      uname_hash:\n")
-        boot_pos = wf.index("      build_boot_img:\n")
+        scope_pos = wf.index("      build_scope:\n")
         self.assertLess(kn_pos, uh_pos)
-        self.assertLess(uh_pos, boot_pos)
-        block = wf[uh_pos:boot_pos]
+        self.assertLess(uh_pos, scope_pos)
+        block = wf[uh_pos:scope_pos]
         self.assertIn("type: boolean", block)
         self.assertIn("default: true", block)
         self.assertIn("USE_UNAME_HASH: ${{ inputs.uname_hash }}", wf)

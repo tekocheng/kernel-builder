@@ -200,13 +200,13 @@ class DroidspacesIntegrationTests(unittest.TestCase):
             self.assertIn("ENABLE_DROIDSPACES=true", text)
 
     def test_workflows_and_build_script_wire_droidspaces(self) -> None:
-        for name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml"):
+        for name in ("build-aospa.yml", "build-aosp.yml", "build-custom.yml"):
             text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
             self.assertIn("droidspaces:", text, name)
-        adv = (ROOT / ".github" / "workflows" / "build-advanced.yml").read_text(encoding="utf-8")
-        self.assertIn("ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}", adv)
-        self.assertIn("./.github/actions/build-single-kernel", adv)
-        self.assertIn("./.github/actions/build-menu-kernel", adv)
+        aosp = (ROOT / ".github" / "workflows" / "build-aosp.yml").read_text(encoding="utf-8")
+        self.assertIn("ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}", aosp)
+        self.assertIn("./.github/actions/build-single-kernel", aosp)
+        self.assertIn("./.github/actions/build-menu-kernel", aosp)
         for act in ("build-single-kernel", "build-menu-kernel"):
             act_text = (ROOT / ".github" / "actions" / act / "action.yml").read_text(encoding="utf-8")
             self.assertIn("BUILD_STAGE: patch-droidspaces", act_text, act)

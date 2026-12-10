@@ -26,7 +26,7 @@ esac
 BUILTIN_NOMOUNT="${BUILTIN_NOMOUNT:-false}"
 KERNEL_SOURCE="${KERNEL_SOURCE:-aosp}"
 SOURCE_REF="${SOURCE_REF:-}"
-# kernel_source=custom: where to fetch from (see Build Kernel Advanced)
+# kernel_source=custom: where to fetch from (see Build Kernel Custom)
 CUSTOM_TYPE="${CUSTOM_TYPE:-manifest}"
 CUSTOM_SOURCE="${CUSTOM_SOURCE:-}"
 CUSTOM_PATH="${CUSTOM_PATH:-}"

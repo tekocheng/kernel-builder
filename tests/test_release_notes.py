@@ -120,7 +120,7 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn("sha256sum -c", md)
 
     def test_workflows_use_generate_release_notes_notes_file(self) -> None:
-        for wf_name in ("build-aospa.yml", "build-advanced.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
+        for wf_name in ("build-aospa.yml", "build-aosp.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
             text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
             self.assertIn("./.github/actions/publish-release", text)
         action_text = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")

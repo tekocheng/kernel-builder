@@ -14,7 +14,7 @@ SPEC = importlib.util.spec_from_file_location("kernel_plan_cache", ROOT / "scrip
 assert SPEC and SPEC.loader
 plan = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(plan)
-WORKFLOW = (ROOT / ".github" / "workflows" / "build-advanced.yml").read_text(encoding="utf-8")
+WORKFLOW = (ROOT / ".github" / "workflows" / "build-aosp.yml").read_text(encoding="utf-8")
 
 
 def rows(**overrides: str) -> list[dict]:

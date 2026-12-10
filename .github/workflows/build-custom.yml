@@ -1,7 +1,7 @@
 name: Build Kernel Custom
 
 # Standalone workflow that builds a kernel from any repo manifest or Git URL you pass in,
-# running directly without depending on build-advanced.yml.
+# running directly without depending on build-aosp.yml.
 
 on:
   workflow_dispatch:

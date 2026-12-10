@@ -514,15 +514,16 @@ def build_reproduce_spec(
     }
     is_custom_source = source["key"] == "custom"
     is_aospa_wf = (
-        env.get("WORKFLOW_FILE") == "build-aospa.yml"
+        source["key"] == "aospa-shadedark"
+        or env.get("WORKFLOW_FILE") == "build-aospa.yml"
         or env.get("GITHUB_WORKFLOW") == "Build Kernel AOSPA"
-    ) and not is_custom_source and not menu_variants and len(mgr_keys) == 1
+    ) and not is_custom_source
     if is_custom_source:
         target_wf = "build-custom.yml"
     elif is_aospa_wf:
         target_wf = "build-aospa.yml"
     else:
-        target_wf = "build-advanced.yml"
+        target_wf = "build-aosp.yml"
 
     pinned_kernel_sha = source["commit"] if re.fullmatch(r"[0-9a-fA-F]{12,40}", source["commit"]) else ""
     repro_inputs: dict[str, str] = {"device": device["key"]}
@@ -543,11 +544,8 @@ def build_reproduce_spec(
         repro_inputs["kernel_source"] = source["key"]
     if pinned_kernel_sha:
         repro_inputs["source_ref"] = pinned_kernel_sha
-    if is_aospa_wf:
-        repro_inputs["manager"] = mgr_keys[0]
-    else:
-        for mk, cb_name in mgr_checkbox_map.items():
-            repro_inputs[cb_name] = "true" if mk in mgr_keys else "false"
+    for mk, cb_name in mgr_checkbox_map.items():
+        repro_inputs[cb_name] = "true" if mk in mgr_keys else "false"
     if len(mgr_keys) == 1 and re.fullmatch(r"[0-9a-fA-F]{12,40}", manager["commit"]):
         repro_inputs["manager_ref"] = manager["commit"]
 
@@ -562,10 +560,10 @@ def build_reproduce_spec(
     repro_inputs["droidspaces"] = "true" if features["droidspaces"] else "false"
     repro_inputs["toolchain"] = compiler["name"]
     repro_inputs["lto"] = build["lto"]
+    repro_inputs["build_scope"] = "image-menu" if menu_variants else build["scope"]
+    if is_custom_source and env.get("USE_UNAME_STYLE") == "aospa":
+        repro_inputs["uname_style"] = "aospa"
     if not is_aospa_wf:
-        repro_inputs["build_scope"] = "image-menu" if menu_variants else build["scope"]
-        if env.get("USE_UNAME_STYLE") == "aospa":
-            repro_inputs["uname_style"] = "aospa"
         run_id_val = (env.get("USE_UNAME_RUN_ID") or "").strip()
         if run_id_val and run_id_val.lower() != "auto":
             repro_inputs["uname_run_id"] = run_id_val

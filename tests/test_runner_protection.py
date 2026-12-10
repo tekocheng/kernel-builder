@@ -34,9 +34,11 @@ class RunnerProtectionTests(unittest.TestCase):
         self.assertIn("ionice -c 1 -n 4", action)
         self.assertIn("vm.vfs_cache_pressure=50", action)
 
-    def test_advanced_workflow_respects_toolchain_max_jobs(self) -> None:
-        adv = (ROOT / ".github" / "workflows" / "build-advanced.yml").read_text(encoding="utf-8")
-        self.assertNotIn("JOBS_FORCE", adv)
+    def test_aosp_workflow_respects_toolchain_max_jobs(self) -> None:
+        aosp = (ROOT / ".github" / "workflows" / "build-aosp.yml").read_text(encoding="utf-8")
+        self.assertNotIn("JOBS_FORCE", aosp)
+        aospa = (ROOT / ".github" / "workflows" / "build-aospa.yml").read_text(encoding="utf-8")
+        self.assertNotIn("JOBS_FORCE", aospa)
 
     def test_build_script_caps_thinlto_jobs_and_deprioritizes_make(self) -> None:
         from tests.helpers import BUILD_MODULES, read_build_sources

@@ -37,8 +37,8 @@ You can fork this repository and build your own branded kernels **without editin
 
 | Goal | Workflow | File | Highlights |
 | --- | --- | --- | --- |
-| Quick Paranoid Android build | **Build Kernel AOSPA** | `build-aospa.yml` | Single-job standalone preset for `aospa-shadedark` with official AOSPA `uname` formatting (plus `uname_hash` toggle for clean `5.10.xxx-<branch>`). |
-| Evolution X 6.6, PixelOS 6.6, LineageOS, crDroid, InfinityX, Shinkai, Lunaris, or multi-manager menu | **Build Kernel Advanced** | `build-advanced.yml` | Full control over presets, multi-manager `image-menu`, `full` techpack modules, toolchains, LTO, `uname_run_id`, and `boot.img`. |
+| Paranoid Android (`aospa-shadedark`) | **Build Kernel AOSPA** | `build-aospa.yml` | Dedicated standalone workflow for AOSPA with official AOSPA `uname` formatting (`uname_hash` toggle), multi-manager `image-menu`, `full` techpack modules, and `boot.img`. |
+| Evolution X 6.6, PixelOS 6.6, LineageOS, crDroid, InfinityX, Shinkai, Lunaris | **Build Kernel AOSP** | `build-aosp.yml` | Dedicated AOSP/LineageOS workflow with multi-manager `image-menu`, `full` techpack modules, toolchains, LTO, `uname_run_id`, and `boot.img`. |
 | Any external Git kernel or repo manifest | **Build Kernel Custom** | `build-custom.yml` | Point at `owner/repo#branch` with the full patch, Kconfig, menu, and OTA pipeline. |
 | Pzqqt `Bouquet` (AOSP) or `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified Pzqqt builder with Stock + KernelSU + SUSFS menu, `melt-seed` auto-discovery, selectable toolchains, and `uname_hash` toggle. |
 | Hands-free daily updates only when upstream changes | **Smart Auto-Build** | `auto-build.yml` | Zero-clone `git ls-remote` fingerprint check; skips in ~15 s when unchanged, builds + publishes `ota.json` when updated. |
@@ -56,14 +56,14 @@ You can fork this repository and build your own branded kernels **without editin
 
 Each workflow splits compilation into clear Actions steps so failures are immediately visible:
 
-### `image-only` and `full` (AOSPA, Advanced, Custom, Smart Auto-Build)
+### `image-only` and `full` (AOSPA, AOSP, Custom, Smart Auto-Build)
 1. **Prepare & Fetch**: generates `plan.env`, installs host packages, clones the kernel tree (shallow depth 10 for auto-changelog; parallel for repo manifests), and unpacks/verifies the toolchain.
 2. **Patch NoMount** *(skipped when `nomount=none` or `builtin_nomount=true`)*: runs the NoMount setup script and verifies `CONFIG_NOMOUNT=y` stays enabled.
 3. **Patch Droidspaces** *(skipped unless `droidspaces=true`)*: applies GKI kABI padding relocations (`scripts/apply_droidspaces.py`) and enables ABI-safe container options (`CONFIG_SYSVIPC`, `CONFIG_POSIX_MQUEUE`, `CONFIG_IPC_NS`, `CONFIG_PID_NS`, `CONFIG_DEVTMPFS`, `CONFIG_USER_NS`, NAT66/UFW/Fail2ban/tmpfs ACL). Bouquet and Melt already include Droidspaces upstream.
 4. **Patch SUSFS** *(skipped when `susfs=none`)*: fetches `susfs4ksu`, runs `scripts/apply_susfs_compat.py` if upstream backports drift, and applies kernel + manager SUSFS patches.
 5. **Build Kernel**: compiles `Image` (plus DTBs and 17 SM8450 techpack modules in `full` mode), packs AnyKernel3 ZIP (and optional GKI v4 `boot.img` when `build_boot_img=true`), writes `build-manifest.json` + `reproduce.json` + `kernel-audit.json` + `build-stats.json`, and posts the GitHub Step Summary table.
 
-### `image-menu` (Advanced & Custom)
+### `image-menu` (AOSPA, AOSP & Custom)
 1. **Prepare & Fetch** → **Patch NoMount** → **Patch Droidspaces** → **Build Kernel (Stock)** (`CONFIG_KSU=n` baseline `Image`).
 2. **Per-Manager Builds** *(only for checked managers)*: builds plain `<Manager>` and `<Manager> + SUSFS` variants sequentially and computes SHA-1-verified HDiffPatch binary diffs (`bs_patches/*.p`).
 3. **Package Menu ZIP & Metadata**: bundles Stock `Image` + `bs_patches/*.p` + `anykernel-patch.sh` (Vol+ / Vol- selector in recovery or kernel flasher) into one compact ZIP.
