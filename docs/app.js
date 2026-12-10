@@ -1,6 +1,6 @@
 // Kernel Hub frontend logic (zero-backend GitHub Pages portal).
 ((root) => {
-  const SOURCES = ["All", "AOSPA", "Evolution X", "LineageOS", "InfinityX", "Shinkai", "Lunaris", "Bouquet", "Melt", "Custom"];
+  const SOURCES = ["All", "AOSPA", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Shinkai", "Lunaris", "Bouquet", "Melt", "Custom"];
   const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "Menu"];
   const IGNORED_TAGS = new Set(["melt-seed"]);
 
@@ -52,7 +52,9 @@
     const map = {
       "AOSPA": ["aospa", "calcite"],
       "Evolution X": ["evolutionx", "evolution x", "evox"],
+      "PixelOS": ["pixelos", "pixel os"],
       "LineageOS": ["lineage"],
+      "crDroid": ["crdroid"],
       "InfinityX": ["infinityx"],
       "Shinkai": ["shinkai"],
       "Lunaris": ["lunaris"],

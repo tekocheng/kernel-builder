@@ -16,10 +16,12 @@ on:
         options:
           - aospa-shadedark
           - lineage
+          - crdroid
           - infinityx
           - shinkai
           - lunaris
           - evolutionx
+          - pixelos
       source_ref:
         description: "Kernel branch, tag, or commit (leave blank for preset default)"
         type: string

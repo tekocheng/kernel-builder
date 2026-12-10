@@ -4,7 +4,7 @@
     "branch": "android15-release",
     "dir": "clang-r510928",
     "pinned": true,
-    "notes": "Official Google AOSP clang-r510928 (Clang 18.0.0) from android.googlesource.com (branch android15-release), default for Android 15 GKI 6.6 trees such as Evolution X."
+    "notes": "Official Google AOSP clang-r510928 (Clang 18.0.0) from android.googlesource.com (branch android15-release), default for Android 15 GKI 6.6 trees such as Evolution X and PixelOS."
   },
   "android-r596125": {
     "git": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86",

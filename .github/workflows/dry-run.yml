@@ -19,10 +19,12 @@ on:
         default: evolutionx
         options:
           - aospa-shadedark
+          - crdroid
           - evolutionx
           - infinityx
           - lineage
           - lunaris
+          - pixelos
           - shinkai
       source_ref:
         description: "Optional branch, tag, or commit override (leave blank for preset default)"

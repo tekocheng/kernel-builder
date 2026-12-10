@@ -229,6 +229,16 @@ class ReleaseNotesTests(unittest.TestCase):
                 "marble-lineage-multi",
             ),
             (
+                "build-manifest.json",
+                {"device": {"key": "marble"}, "source": {"key": "crdroid", "display": "crDroid"}, "manager": {"key": "kernelsu"}},
+                "marble-crdroid-kernelsu",
+            ),
+            (
+                "build-manifest.json",
+                {"device": {"key": "marble"}, "source": {"key": "pixelos", "display": "PixelOS"}, "manager": {"key": "kernelsu-next"}},
+                "marble-pixelos-kernelsu-next",
+            ),
+            (
                 "pzqqt-manifest.json",
                 {"variant_label": "Melt", "kernel_release": "5.10.275-Glow-v5.3-1", "zip_name": "Melt-marble-ci-20261210-82fe665b8ee1.zip"},
                 "Melt-marble-v5.3-ci",

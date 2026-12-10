@@ -61,6 +61,27 @@ class PlanResolutionTests(unittest.TestCase):
         self.assertEqual(evox.get("build_user"), "kleaf")
         self.assertEqual(evox.get("build_host"), "build-host")
 
+    def test_crdroid_and_pixelos_presets_resolve_expected_branches_and_fragments(self) -> None:
+        device = plan.load_device("marble")
+        crdroid = plan.SOURCES["crdroid"]
+        self.assertEqual(crdroid["repo"], "crdroidandroid/android_kernel_xiaomi_sm8450")
+        self.assertEqual(crdroid["ref"], "17.0")
+        self.assertEqual(plan.fragments_for(crdroid, device), device["GKI_FRAGMENTS"])
+        susfs_cr = plan.resolve_patch("susfs", "stable", device, crdroid)
+        self.assertEqual((susfs_cr["enabled"], susfs_cr["branch"]), (True, "gki-android12-5.10"))
+
+        pixelos = plan.SOURCES["pixelos"]
+        self.assertEqual(pixelos["repo"], "tgiraud2007/android_kernel_xiaomi_sm8450-6.6")
+        self.assertEqual(pixelos["ref"], "seventeen")
+        self.assertEqual(
+            plan.fragments_for(pixelos, device).split(),
+            ["vendor/waipio_perf.config", "vendor/xiaomi_GKI.config", "vendor/marble_GKI.config"],
+        )
+        susfs_px = plan.resolve_patch("susfs", "stable", device, pixelos)
+        self.assertEqual((susfs_px["enabled"], susfs_px["branch"]), (True, "gki-android15-6.6"))
+        self.assertEqual(pixelos.get("build_user"), "kleaf")
+        self.assertEqual(pixelos.get("build_host"), "build-host")
+
     def test_source_build_user_and_host_override_device_defaults(self) -> None:
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,9 +110,11 @@ class PlanResolutionTests(unittest.TestCase):
             "aospa-shadedark": "android-r596125",
             "custom": "android-r596125",
             "lineage": "android-r596125",
+            "crdroid": "android-r596125",
             "infinityx": "android-r596125",
             "lunaris": "android-r596125",
             "evolutionx": "android-r510928",
+            "pixelos": "android-r510928",
             "shinkai": "alchemist-llvm-23",
         }
         for key, tc in expected.items():

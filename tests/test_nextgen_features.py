@@ -427,6 +427,8 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
                 "if (sha['k.zip'] !== 'a'.repeat(64) || sha['boot-k.img'] !== 'b'.repeat(64)) process.exit(3);"
                 "if (app.parseUname('| Kernel `uname` | `6.6.144-test` |') !== '6.6.144-test') process.exit(4);"
                 "if (!app.matchSource('marble-evolutionx-ksunext', 'Evolution X')) process.exit(5);"
+                "if (!app.matchSource('marble-crdroid-kernelsu', 'crDroid')) process.exit(11);"
+                "if (!app.matchSource('marble-pixelos-kernelsu-next', 'PixelOS')) process.exit(12);"
                 "if (!app.matchManager('marble-evolutionx-kernelsu-next', 'KernelSU-Next')) process.exit(6);"
                 "if (app.matchManager('marble-evolutionx-kernelsu-next', 'KernelSU')) process.exit(7);"
                 "if (!app.matchManager('marble-aospa-multi kernelsu, kernelsu-next', 'KernelSU')) process.exit(8);"

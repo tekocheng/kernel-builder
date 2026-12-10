@@ -167,5 +167,61 @@
       }
     ],
     "notes": "Experimental Linux 6.6 (cnb-6.6) kernel under active development. Uses susfs_branch=gki-android15-6.6 (works with susfs=latest, susfs=stable via per-branch refs in config/patch.json, or none)."
+  },
+  "crdroid": {
+    "display": "crDroid",
+    "rom": "crDroid AOSP",
+    "fetch": "git",
+    "repo": "crdroidandroid/android_kernel_xiaomi_sm8450",
+    "ref": "17.0",
+    "defconfig_mode": "gki_fragments",
+    "toolchain": "android-r596125",
+    "modules_src": "../sm8450-modules/qcom/opensource",
+    "modules_list": "config/techpack-sm8450.txt",
+    "extra": [
+      {
+        "repo": "crdroidandroid/android_kernel_xiaomi_sm8450-modules",
+        "ref": "16.0-marble",
+        "dest": "../sm8450-modules"
+      },
+      {
+        "repo": "crdroidandroid/android_kernel_xiaomi_sm8450-devicetrees",
+        "ref": "16.0-marble",
+        "dest": "../sm8450-devicetrees"
+      }
+    ],
+    "notes": "crDroid Android 17 (crDroid 13.x) Linux 5.10 kernel branch 17.0. The modules and devicetrees repos publish marble on branch 16.0-marble; use source_ref=16.0-marble to build the crDroid 12.x kernel branch as well."
+  },
+  "pixelos": {
+    "display": "PixelOS",
+    "rom": "PixelOS (Linux 6.6)",
+    "fetch": "git",
+    "repo": "tgiraud2007/android_kernel_xiaomi_sm8450-6.6",
+    "ref": "seventeen",
+    "defconfig_mode": "gki_fragments",
+    "config_fragments": [
+      "vendor/waipio_perf.config",
+      "vendor/xiaomi_GKI.config",
+      "vendor/marble_GKI.config"
+    ],
+    "susfs_branch": "gki-android15-6.6",
+    "toolchain": "android-r510928",
+    "build_user": "kleaf",
+    "build_host": "build-host",
+    "modules_src": "../sm8450-modules/qcom/opensource",
+    "modules_list": "config/techpack-sm8450.txt",
+    "extra": [
+      {
+        "repo": "tgiraud2007/android_kernel_xiaomi_sm8450-modules-6.6",
+        "ref": "seventeen",
+        "dest": "../sm8450-modules"
+      },
+      {
+        "repo": "tgiraud2007/android_kernel_xiaomi_sm8450-devicetrees-6.6",
+        "ref": "seventeen",
+        "dest": "../sm8450-devicetrees"
+      }
+    ],
+    "notes": "PixelOS Android 17 Linux 6.6 kernel (tgiraud2007, branch seventeen). Uses susfs_branch=gki-android15-6.6 and clang-r510928; upstream ships drivers/kernelsu in-tree which the builder replaces when a root manager is selected and disables for stock builds."
   }
 }
