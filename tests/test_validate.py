@@ -123,6 +123,7 @@ class WorkflowConsistencyTests(unittest.TestCase):
     def test_validate_workflow_runs_shellcheck_and_scripts_avoid_sc2155(self):
         validate_yml = (REPO / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
         self.assertIn("shellcheck -x -S warning", validate_yml)
+        self.assertRegex(validate_yml, r"(?m)^  push:\n    branches:\n      - main\s*$")
         for script in sorted((REPO / "scripts").glob("*.sh")):
             for lineno, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
                 stripped = line.strip()
