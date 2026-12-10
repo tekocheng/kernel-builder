@@ -147,7 +147,7 @@ jobs:
       WORKFLOW_FILE: "dry-run.yml"
       DEVICE: ${{ inputs.device }}
       KERNEL_SOURCE: ${{ matrix.kernel_source }}
-      SOURCE_REF: ${{ inputs.kernel_source == 'all' && '' || inputs.source_ref }}
+      SOURCE_REF: ${{ inputs.kernel_source != 'all' && inputs.source_ref || '' }}
       MANAGER: ${{ inputs.manager }}
       MANAGER_REF: ${{ inputs.manager_ref }}
       SUSFS_CHOICE: ${{ inputs.susfs }}

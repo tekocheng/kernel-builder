@@ -288,7 +288,24 @@
     }
   }
 
-  function detectReleaseSourceLabel(rel) {
+  const SOURCE_KEY_TO_LABEL = {
+    "aospa-shadedark": "AOSPA",
+    aospa: "AOSPA",
+    evolutionx: "Evolution X",
+    pixelos: "PixelOS",
+    lineage: "LineageOS",
+    crdroid: "crDroid",
+    infinityx: "InfinityX",
+    shinkai: "Shinkai",
+    lunaris: "Lunaris",
+    bouquet: "Bouquet",
+    melt: "Melt",
+    custom: "Custom",
+  };
+
+  function detectReleaseSourceLabel(rel, marker) {
+    const srcKey = marker && typeof marker.source === "string" ? marker.source.trim().toLowerCase() : "";
+    if (srcKey && SOURCE_KEY_TO_LABEL[srcKey]) return SOURCE_KEY_TO_LABEL[srcKey];
     const hay = classifySourceText(rel || {});
     for (const src of SOURCES) {
       if (src !== "All" && matchSource(hay, src)) return src;
@@ -314,7 +331,7 @@
         ? Number((firstEntry.image_size_bytes / (1024 * 1024)).toFixed(2))
         : null;
     if (imageMiB == null) {
-      const imgM = bodyNoDetails.match(/\bImage\s+([0-9]+(?:\.[0-9]+)?)\s*MiB\b/i);
+      const imgM = bodyNoDetails.match(/\bImage(?:\.gz(?:-dtb)?)?\s+([0-9]+(?:\.[0-9]+)?)\s*MiB\b/i);
       if (imgM) imageMiB = Number(imgM[1]);
     }
 
@@ -329,7 +346,7 @@
       tag: String((rel && rel.tag_name) || ""),
       name: String((rel && (rel.name || rel.tag_name)) || ""),
       date: String((rel && (rel.published_at || rel.created_at)) || "").slice(0, 10),
-      source: detectReleaseSourceLabel(rel),
+      source: detectReleaseSourceLabel(rel, marker),
       durationSeconds,
       imageMiB,
       ccachePct,
@@ -462,6 +479,8 @@
   });
 
   let allReleases = [];
+  let releasesLoaded = false;
+  let releasesError = "";
   let activeSource = "All";
   let activeManager = "All";
   let activeStatsSource = "All";
@@ -845,8 +864,12 @@
 
     points.forEach((p, idx) => {
       const item = valid[idx];
+      const detail = `${item.row.tag} (${item.row.source} · ${item.row.date}): ${fmtVal(item.val)}`;
       const dot = svgEl("circle", { cx: p.x, cy: p.y, r: points.length > 12 ? 3.5 : 4.5, fill: `var(${colorVar})`, class: "chart-dot" });
-      dot.appendChild(svgEl("title", {}, `${item.row.tag} (${item.row.source} · ${item.row.date}): ${fmtVal(item.val)}`));
+      dot.appendChild(svgEl("title", {}, detail));
+      dot.addEventListener("click", () => {
+        meta.textContent = detail;
+      });
       svg.appendChild(dot);
     });
 
@@ -868,6 +891,16 @@
     filterWrap.textContent = "";
     kpiWrap.textContent = "";
     chartsWrap.textContent = "";
+
+    if (!releasesLoaded) {
+      const msg = document.createElement("div");
+      msg.className = "empty";
+      msg.textContent = releasesError
+        ? `Could not load build statistics (${releasesError}).`
+        : "Loading build statistics...";
+      chartsWrap.appendChild(msg);
+      return;
+    }
 
     const metrics = allReleases
       .map(parseBuildMetrics)
@@ -1260,17 +1293,22 @@
       allReleases = (Array.isArray(data) ? data : []).filter(
         (rel) => !rel.draft && !IGNORED_TAGS.has(String(rel.tag_name || "").toLowerCase())
       );
+      releasesLoaded = true;
+      releasesError = "";
       renderLatestStrip();
       renderReleases();
       renderBuildStats();
     } catch (err) {
-      status.textContent = `Could not load releases (${err.message}).`;
+      releasesLoaded = false;
+      releasesError = err && err.message ? err.message : "network error";
+      status.textContent = `Could not load releases (${releasesError}).`;
       const grid = document.getElementById("releases-grid");
       grid.textContent = "";
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = "GitHub API rate limit or network error. Use the 'All Releases' button above to browse directly on GitHub.";
       grid.appendChild(empty);
+      renderBuildStats();
     }
   }
 

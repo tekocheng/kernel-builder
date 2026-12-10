@@ -169,6 +169,61 @@ class AutoRetryTests(unittest.TestCase):
         self.assertIn("checks: read", wf)
         self.assertIn("run_attempt < 2", wf)
         self.assertIn("scripts/auto_retry_run.py", wf)
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && inputs.fallback_lto_thin) || (github.event_name != 'workflow_dispatch' && vars.AUTO_RETRY_FALLBACK_THIN != 'false')",
+            wf,
+        )
+
+    def test_partial_matrix_crash_uses_rerun_failed_jobs_not_succeeded_reproduce(self) -> None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "reproduce.json",
+                json.dumps(
+                    {
+                        "workflow": "build-advanced.yml",
+                        "inputs": {"device": "marble", "kernel_source": "evolutionx", "build_kernelsu": "true", "lto": "full"},
+                    }
+                ),
+            )
+        responses = {
+            "/actions/runs/9004/jobs": {
+                "jobs": [
+                    {"id": 601, "name": "Plan", "conclusion": "success", "steps": []},
+                    {"id": 602, "name": "Build (kernelsu)", "conclusion": "success", "steps": []},
+                    {"id": 603, "name": "Build (kernelsu-next)", "conclusion": "failure", "steps": []},
+                ]
+            },
+            "/check-runs/603/annotations": [
+                {"message": "The hosted runner lost communication with the server | pipe\nline2"}
+            ],
+            "/actions/runs/9004/artifacts": {
+                "artifacts": [{"expired": False, "archive_download_url": "https://example.invalid/art.zip"}]
+            },
+            "example.invalid/art.zip": buf.getvalue(),
+            "/actions/runs/9004": {
+                "id": 9004,
+                "run_number": 70,
+                "name": "Build Kernel Advanced",
+                "path": ".github/workflows/build-advanced.yml",
+                "conclusion": "failure",
+                "run_attempt": 1,
+                "head_branch": "main",
+            },
+        }
+        posted: list[str] = []
+        rep = arr.evaluate_and_retry(
+            "o/r",
+            "9004",
+            fallback_lto_thin=True,
+            getter=self._make_getter(responses),
+            poster=lambda u, **kw: (posted.append(u) or (201, "")),
+        )
+        # Must call rerun-failed-jobs rather than re-dispatching the already-succeeded kernelsu job
+        self.assertEqual(rep["action"], "rerun-failed-jobs")
+        self.assertTrue(posted[0].endswith("/actions/runs/9004/rerun-failed-jobs"))
+        md = arr.render_step_summary(rep)
+        self.assertIn("\\| pipe", md)
 
 
 if __name__ == "__main__":

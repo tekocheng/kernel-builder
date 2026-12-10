@@ -199,7 +199,7 @@ def prune_releases(
             del_fn(f"https://api.github.com/repos/{repository}/releases/{rel_id}", token=token)
             deleted_releases.append(label)
             if delete_tags and tag and not rel.get("draft"):
-                quoted = urllib.parse.quote(tag, safe="")
+                quoted = urllib.parse.quote(tag, safe="/")
                 status = del_fn(f"https://api.github.com/repos/{repository}/git/refs/tags/{quoted}", token=token)
                 if 200 <= status < 300:
                     deleted_tags.append(tag)
@@ -280,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         f"pruned {len(report['deleted_releases'])} release(s)."
     )
     if args.step_summary is not None:
+        args.step_summary.parent.mkdir(parents=True, exist_ok=True)
         with args.step_summary.open("a", encoding="utf-8") as fh:
             fh.write(render_step_summary(report))
     if report["errors"]:

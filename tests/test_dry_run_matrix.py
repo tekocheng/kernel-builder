@@ -122,6 +122,8 @@ class DryRunMatrixTests(unittest.TestCase):
         self.assertIn("fromJson(needs.plan.outputs.sources)", wf)
         self.assertIn("scripts/summarize_dry_run.py", wf)
         self.assertIn("send_telegram:", wf)
+        self.assertIn("inputs.kernel_source != 'all' && inputs.source_ref || ''", wf)
+        self.assertNotIn("inputs.kernel_source == 'all' && '' ||", wf)
 
 
 if __name__ == "__main__":

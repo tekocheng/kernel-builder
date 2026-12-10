@@ -29,6 +29,7 @@ run_kmi_guard() {
   local -a kmi_args=(--base "${v}/symvers_stock" --output "${RELEASE}/kmi-check.json")
   [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && kmi_args+=(--step-summary "${GITHUB_STEP_SUMMARY}")
   for f in "${v}"/symvers_*; do
+    [[ -s "${f}" ]] || continue
     n="${f##*/symvers_}"
     [[ "${n}" == "stock" ]] && continue
     kmi_args+=(--variant "${n}=${f}")

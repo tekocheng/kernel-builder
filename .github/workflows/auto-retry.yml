@@ -55,14 +55,20 @@ jobs:
       - name: Inspect runner failure and retry once if crashed
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.run_id || github.event.workflow_run.id }}
-          FALLBACK_THIN: ${{ github.event_name == 'workflow_dispatch' && inputs.fallback_lto_thin || (vars.AUTO_RETRY_FALLBACK_THIN != 'false') }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          FALLBACK_THIN: ${{ (github.event_name == 'workflow_dispatch' && inputs.fallback_lto_thin) || (github.event_name != 'workflow_dispatch' && vars.AUTO_RETRY_FALLBACK_THIN != 'false') }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
         run: |
           set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TARGET_RUN_ID="${INPUT_RUN_ID}"
+          else
+            TARGET_RUN_ID="${EVENT_RUN_ID}"
+          fi
           args=(
             --repository "${GITHUB_REPOSITORY}"
             --run-id "${TARGET_RUN_ID}"

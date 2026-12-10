@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 MAX_LISTED = 10
+HEX_CRC_RE = re.compile(r"^0x[0-9a-fA-F]+$")
 
 
 def parse_symvers(path: Path) -> dict[str, str]:
@@ -23,14 +25,17 @@ def parse_symvers(path: Path) -> dict[str, str]:
         return symbols
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
         cols = raw.split("\t")
-        if len(cols) < 2 or not cols[0].startswith("0x"):
+        if len(cols) < 2:
             continue
-        symbols[cols[1].strip()] = cols[0].strip().lower()
+        crc = cols[0].strip().lower()
+        sym = cols[1].strip()
+        if sym and HEX_CRC_RE.fullmatch(crc):
+            symbols[sym] = crc
     return symbols
 
 
 def modversions_enabled(symbols: dict[str, str]) -> bool:
-    return any(int(crc, 16) != 0 for crc in symbols.values() if crc.startswith("0x"))
+    return any(int(crc, 16) != 0 for crc in symbols.values() if HEX_CRC_RE.fullmatch(crc))
 
 
 def compare_symvers(base: dict[str, str], variant: dict[str, str]) -> dict[str, Any]:
@@ -139,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if args.step_summary is not None:
+        args.step_summary.parent.mkdir(parents=True, exist_ok=True)
         with args.step_summary.open("a", encoding="utf-8") as fh:
             fh.write(render_markdown(result) + "\n")
     print(f"KMI check: {result['summary']}")

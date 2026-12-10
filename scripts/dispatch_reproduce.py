@@ -121,7 +121,8 @@ def load_from_run_id(
         dl_url = str(art.get("archive_download_url") or "")
         if not dl_url:
             continue
-        blob = getter(dl_url, headers=_github_headers(token))
+        fetch_bytes = getter or _http_get_bytes
+        blob = fetch_bytes(dl_url, headers=_github_headers(token))
         with zipfile.ZipFile(io.BytesIO(blob)) as zf:
             for member in zf.infolist():
                 if Path(member.filename).name != "reproduce.json":

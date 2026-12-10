@@ -199,10 +199,22 @@ def evaluate_and_retry(
         base_report["reason"] = "failure does not match a runner-loss / infrastructure crash"
         return base_report
 
-    # Optional lto=full -> lto=thin fallback if reproduce.json was already uploaded by a sibling job.
-    if fallback_lto_thin and wf_file in {"build-aospa.yml", "build-advanced.yml", "build-custom.yml"}:
+    # Optional lto=full -> lto=thin fallback if reproduce.json was uploaded and no other build job succeeded.
+    # On partial matrix runs (where one manager succeeded and another crashed), rerun-failed-jobs is safer
+    # because it retries only the crashed job instead of re-dispatching the already-succeeded variant.
+    succeeded_build_jobs = [
+        j
+        for j in jobs
+        if isinstance(j, dict)
+        and j.get("conclusion") == "success"
+        and "plan" not in str(j.get("name") or "").lower()
+    ]
+    if fallback_lto_thin and not succeeded_build_jobs and wf_file in {"build-aospa.yml", "build-advanced.yml", "build-custom.yml"}:
         try:
-            repro_items = dispatch_reproduce.load_from_run_id(repository, clean_id, token=token, getter=getter)
+            load_kw: dict[str, Any] = {"token": token}
+            if getter is not None:
+                load_kw["getter"] = getter
+            repro_items = dispatch_reproduce.load_from_run_id(repository, clean_id, **load_kw)
         except (Exception, SystemExit):  # noqa: BLE001
             repro_items = []
         full_lto_items = [
@@ -237,19 +249,23 @@ def evaluate_and_retry(
     return base_report
 
 
+def _md_cell(value: str) -> str:
+    return str(value or "").replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+
+
 def render_step_summary(report: dict[str, Any]) -> str:
     lines = [
         "### Auto-Retry Watcher",
         "",
         "| Field | Value |",
         "| --- | --- |",
-        f"| **Target Run** | `{report['workflow']}` ([#{report['run_number'] or report['run_id']}]({report['html_url']})) |",
+        f"| **Target Run** | `{_md_cell(report['workflow'])}` ([#{report['run_number'] or report['run_id']}]({report['html_url']})) |",
         f"| **Attempt / Conclusion** | `{report['attempt']}` / `{report['conclusion'] or 'unknown'}` |",
         f"| **Action** | `{report['action']}` |",
-        f"| **Reason** | {report['reason']} |",
+        f"| **Reason** | {_md_cell(report['reason'])} |",
     ]
     if report.get("crash_reasons"):
-        lines.append(f"| **Detected Signals** | {'; '.join(report['crash_reasons'])} |")
+        lines.append(f"| **Detected Signals** | {_md_cell('; '.join(report['crash_reasons']))} |")
     lines.append("")
     return "\n".join(lines)
 
@@ -276,6 +292,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(f"Auto-retry [{report['action']}]: {report['reason']}")
     if args.step_summary is not None:
+        args.step_summary.parent.mkdir(parents=True, exist_ok=True)
         with args.step_summary.open("a", encoding="utf-8") as fh:
             fh.write(render_step_summary(report))
 

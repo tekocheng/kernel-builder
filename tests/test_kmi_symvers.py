@@ -73,7 +73,12 @@ class KmiSymversTests(unittest.TestCase):
     def test_skips_without_modversions_or_stock_file(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            (tmp / "stock").write_text(_symvers([("0x00000000", "kmalloc")]), encoding="utf-8")
+            (tmp / "stock").write_text(
+                _symvers([("0x00000000", "kmalloc"), ("0xZZZZ", "corrupt_line")]),
+                encoding="utf-8",
+            )
+            parsed = kmi.parse_symvers(tmp / "stock")
+            self.assertNotIn("corrupt_line", parsed)
             res = kmi.run_check(tmp / "stock", [("ksu", tmp / "stock")])
             self.assertEqual(res["status"], "skipped")
             self.assertIn("MODVERSIONS", res["reason"])

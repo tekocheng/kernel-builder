@@ -249,7 +249,7 @@ def find_previous_release_audit(
     if not isinstance(releases, list):
         return None
     for rel in releases:
-        if not isinstance(rel, dict):
+        if not isinstance(rel, dict) or rel.get("draft"):
             continue
         tag = str(rel.get("tag_name") or "")
         if current_tag and tag == current_tag:
@@ -321,15 +321,24 @@ def fetch_inter_release_changelog(
                 }
             )
     total = int(payload.get("total_commits") or len(raw_commits))
+    # Count commits omitted by either GitHub's 250-commit compare cap or max_commits truncation
+    # (excluding merge commits intentionally filtered out).
+    omitted = max(0, total - len(raw_commits)) + max(0, len(selected) - len(entries))
+    display_count = len(selected) if total <= len(raw_commits) else total
     return {
         "status": str(payload.get("status") or "ahead"),
         "repo": repo,
         "prev": prev[:12],
         "cur": cur[:12],
-        "total_commits": total,
+        "total_commits": display_count,
+        "omitted_commits": omitted,
         "commits": entries,
         "compare_url": str(payload.get("html_url") or f"https://github.com/{repo}/compare/{prev[:12]}...{cur[:12]}"),
     }
+
+
+def _escape_md_inline_html(text: str) -> str:
+    return str(text or "").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def render_changelog_markdown(changelog: dict[str, Any] | None, previous_tag: str) -> str:
@@ -339,6 +348,7 @@ def render_changelog_markdown(changelog: dict[str, Any] | None, previous_tag: st
         return f"No new upstream kernel commits since `{previous_tag}` (`{changelog['cur']}`).\n"
     commits = changelog.get("commits") or []
     total = int(changelog.get("total_commits") or len(commits))
+    omitted = int(changelog.get("omitted_commits") or 0)
     if not commits:
         return ""
     compare_url = str(changelog.get("compare_url") or "")
@@ -348,9 +358,9 @@ def render_changelog_markdown(changelog: dict[str, Any] | None, previous_tag: st
         "",
     ]
     for item in commits:
-        lines.append(f"- [`{item['sha']}`]({item['url']}) {item['subject']}")
-    if total > len(commits):
-        lines.append(f"- *(+{total - len(commits)} more commits)*")
+        lines.append(f"- [`{item['sha']}`]({item['url']}) {_escape_md_inline_html(item['subject'])}")
+    if omitted > 0:
+        lines.append(f"- *(+{omitted} more commit(s))*")
     if compare_url:
         lines.extend(["", f"Full compare: `{changelog['prev']}...{changelog['cur']}` ([GitHub diff]({compare_url}))"])
     lines.extend(["", "</details>", ""])

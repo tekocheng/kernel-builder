@@ -56,7 +56,10 @@ class InterReleaseChangelogTests(unittest.TestCase):
             "| **Kernel Source** | `Evolution-X-Devices/kernel_xiaomi_sm8450@cnb-6.6` (`4512be1ce87f`) |\n"
             f"{marker}\n"
         )
-        fake_releases = [{"tag_name": "marble-r40", "body": body}]
+        fake_releases = [
+            {"tag_name": "marble-r40-draft", "draft": True, "body": body},
+            {"tag_name": "marble-r40", "draft": False, "body": body},
+        ]
         found = dra.find_previous_release_audit(
             "o/r",
             device="marble",
@@ -93,7 +96,7 @@ class InterReleaseChangelogTests(unittest.TestCase):
                     "sha": "dddd777788889999",
                     "html_url": "https://github.com/org/kernel/commit/dddd777788889999",
                     "parents": [{"sha": "bbbb"}],
-                    "commit": {"message": "arm64: fix kcfi stub"},
+                    "commit": {"message": "arm64: fix <asm/kcfi.h> stub </details>"},
                 },
             ],
         }
@@ -105,13 +108,18 @@ class InterReleaseChangelogTests(unittest.TestCase):
         )
         self.assertIsNotNone(cl)
         assert cl is not None
-        # Non-merge commits only, newest first
+        # Non-merge commits only, newest first; filtered merge commit must not produce bogus "+1 more"
         self.assertEqual([c["sha"] for c in cl["commits"]], ["dddd777788", "aaaa111122"])
+        self.assertEqual(cl["omitted_commits"], 0)
 
         md = dra.render_diff_markdown({"previous_tag": "marble-r40", "rows": [], "warnings": []}, changelog=cl)
         self.assertIn("<details>", md)
-        self.assertIn("Changes since marble-r40 (3 kernel commit(s))", md)
-        self.assertIn("[`dddd777788`](https://github.com/org/kernel/commit/dddd777788889999) arm64: fix kcfi stub", md)
+        self.assertIn("Changes since marble-r40 (2 kernel commit(s))", md)
+        self.assertIn(
+            "[`dddd777788`](https://github.com/org/kernel/commit/dddd777788889999) arm64: fix &lt;asm/kcfi.h&gt; stub &lt;/details&gt;",
+            md,
+        )
+        self.assertNotIn("more commit(s)", md)
         self.assertIn("Full compare:", md)
 
         same = dra.fetch_inter_release_changelog("org/kernel", "aaaa11112222", "aaaa111122223333")
