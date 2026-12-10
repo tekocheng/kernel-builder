@@ -63,6 +63,10 @@ inputs:
     description: Telegram chat ID secret
     required: false
     default: ""
+  telegram_admin_chat_id:
+    description: Optional admin/private Telegram chat ID for build-start alerts (keeps public channel clean)
+    required: false
+    default: ""
   telegram_topic_id:
     description: Default Telegram forum topic/thread ID
     required: false
@@ -91,6 +95,7 @@ runs:
         TELEGRAM_NOTIFY_START: ${{ inputs.telegram_notify_start }}
         TELEGRAM_BOT_TOKEN: ${{ inputs.telegram_bot_token }}
         TELEGRAM_CHAT_ID: ${{ inputs.telegram_chat_id }}
+        TELEGRAM_ADMIN_CHAT_ID: ${{ inputs.telegram_admin_chat_id }}
         TELEGRAM_TOPIC_ID: ${{ inputs.telegram_topic_id }}
         TELEGRAM_TOPIC_MAP: ${{ inputs.telegram_topic_map }}
         TELEGRAM_INLINE_BUTTONS: ${{ inputs.telegram_inline_buttons }}

@@ -282,7 +282,12 @@ def send_telegram_text(
 ) -> int:
     """Send a plain-text Telegram message to one or more chat[:topic] targets with retry."""
     clean_token = str(bot_token or "").strip()
-    targets = parse_telegram_targets(raw_chat_ids, default_topic)
+    admin_chat_ids = str(os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")).strip()
+    if admin_chat_ids:
+        # Route CI/ops alerts to TELEGRAM_ADMIN_CHAT_ID without leaking the public channel's default_topic.
+        targets = parse_telegram_targets(admin_chat_ids, "")
+    else:
+        targets = parse_telegram_targets(raw_chat_ids, default_topic)
     if not clean_token or not targets:
         if verbose:
             print("Telegram notification skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set")

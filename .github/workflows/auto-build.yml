@@ -200,6 +200,7 @@ jobs:
           telegram_notify_start: ${{ vars.TELEGRAM_NOTIFY_START }}
           telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
+          telegram_admin_chat_id: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
           telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
           telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
           telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
@@ -247,11 +248,14 @@ jobs:
           diag_title: "Auto-build failure (${{ matrix.source }} / ${{ matrix.manager }})"
           telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
+          telegram_admin_chat_id: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
           telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
           telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
           telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
           kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
           send_zip: ${{ vars.TELEGRAM_SEND_ZIP }}
+          telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
+          telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
 
   release:
     name: Release (${{ matrix.source }})

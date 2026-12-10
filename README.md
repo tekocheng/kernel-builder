@@ -153,11 +153,14 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 
 Add these repository secrets in GitHub to receive build-start alerts and finished build summaries (plus the flashable ZIP whenever it is 50 MB or smaller):
 - `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID` *(comma-separated list supported; append `:<topic_id>` such as `-1001234567890:42` for a forum supergroup topic)*
+- `TELEGRAM_CHAT_ID` *(public channel or chat for finished ZIP releases; comma-separated list supported; append `:<topic_id>` such as `-1001234567890:42` for a forum supergroup topic)*
+- `TELEGRAM_ADMIN_CHAT_ID` *(optional secret or variable — when set, routes `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `check-updates`, `dry-run`, and `auto-retry` alerts to your private admin chat so your public channel stays strictly for successful ZIP releases)*
 - `TELEGRAM_TOPIC_ID` *(optional secret or repository variable for a default forum `message_thread_id`)*
 
 Optional repository variables:
 - `TELEGRAM_NOTIFY_START` — set to `false` to mute the `🚀 Build started` notification sent when build workflows begin (default `true`).
+- `TELEGRAM_AUTO_PIN` — automatically silent-pin the latest successful build message in Telegram (default `true`; set to `false` to disable).
+- `TELEGRAM_HASHTAGS` — append 1-line clickable ROM/feature hashtags (e.g. `#marble #aospa #ksu #susfs #ntsync`) to successful build captions (default `true`; set to `false` to disable).
 - `TELEGRAM_TOPIC_MAP` — route different sources to dedicated forum topics (e.g. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
 - `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable the inline `[📦 Releases]` / `[🌐 Hub]` (and `[📋 Run Logs]` on start/failure) buttons (default `true`).
 - `KERNEL_HUB_URL` — your GitHub Pages Kernel Hub URL to include a `[🌐 Hub]` inline button.

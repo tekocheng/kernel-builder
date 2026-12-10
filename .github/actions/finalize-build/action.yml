@@ -39,6 +39,18 @@ inputs:
     description: Telegram chat ID secret
     required: false
     default: ""
+  telegram_admin_chat_id:
+    description: Optional admin/private Telegram chat ID for failure/cancel alerts (keeps public channel for ZIP releases)
+    required: false
+    default: ""
+  telegram_auto_pin:
+    description: Automatically silent-pin successful build messages in Telegram (default true)
+    required: false
+    default: ""
+  telegram_hashtags:
+    description: Append clickable ROM/feature hashtags on successful build messages (default true)
+    required: false
+    default: ""
   telegram_topic_id:
     description: Default Telegram forum topic/thread ID
     required: false
@@ -99,6 +111,9 @@ runs:
       env:
         TELEGRAM_BOT_TOKEN: ${{ inputs.telegram_bot_token }}
         TELEGRAM_CHAT_ID: ${{ inputs.telegram_chat_id }}
+        TELEGRAM_ADMIN_CHAT_ID: ${{ inputs.telegram_admin_chat_id }}
+        TELEGRAM_AUTO_PIN: ${{ inputs.telegram_auto_pin }}
+        TELEGRAM_HASHTAGS: ${{ inputs.telegram_hashtags }}
         TELEGRAM_TOPIC_ID: ${{ inputs.telegram_topic_id }}
         TELEGRAM_TOPIC_MAP: ${{ inputs.telegram_topic_map }}
         TELEGRAM_INLINE_BUTTONS: ${{ inputs.telegram_inline_buttons }}

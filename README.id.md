@@ -153,11 +153,14 @@ Setiap workflow membagi kompilasi ke dalam step Actions yang terpisah agar error
 
 Tambahkan secrets berikut di GitHub untuk menerima notifikasi saat build mulai serta ringkasan saat build selesai (beserta ZIP siap flash selama ukurannya ≤ 50 MB):
 - `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID` *(mendukung daftar dipisah koma; tambahkan `:<topic_id>` seperti `-1001234567890:42` untuk topik forum supergroup)*
+- `TELEGRAM_CHAT_ID` *(channel publik atau chat untuk rilis ZIP sukses; mendukung daftar dipisah koma; tambahkan `:<topic_id>` seperti `-1001234567890:42` untuk topik forum supergroup)*
+- `TELEGRAM_ADMIN_CHAT_ID` *(secret atau variable opsional — jika diisi, semua alert `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `check-updates`, `dry-run`, dan `auto-retry` diarahkan ke chat admin pribadi sehingga channel publik tetap bersih khusus ZIP rilis sukses)*
 - `TELEGRAM_TOPIC_ID` *(secret atau repository variable opsional untuk `message_thread_id` forum default)*
 
 Repository variables opsional:
 - `TELEGRAM_NOTIFY_START` — set ke `false` untuk mematikan notifikasi `🚀 Build started` saat build workflow baru dimulai (default `true`).
+- `TELEGRAM_AUTO_PIN` — otomatis silent-pin pesan build sukses terbaru di Telegram (default `true`; set `false` untuk mematikan).
+- `TELEGRAM_HASHTAGS` — tambahkan 1 baris hashtag filter ROM/fitur (mis. `#marble #aospa #ksu #susfs #ntsync`) di akhir caption build sukses (default `true`; set `false` untuk mematikan).
 - `TELEGRAM_TOPIC_MAP` — arahkan tiap source ke topik forum berbeda (mis. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
 - `TELEGRAM_INLINE_BUTTONS` — set ke `false` untuk menonaktifkan tombol inline `[📦 Releases]` / `[🌐 Hub]` (dan `[📋 Run Logs]` saat start/gagal) (default `true`).
 - `KERNEL_HUB_URL` — URL GitHub Pages Kernel Hub kamu agar tombol `[🌐 Hub]` muncul.

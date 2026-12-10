@@ -3,6 +3,15 @@
 # Does nothing when the bot secrets are not set, and never fails the job.
 set -uo pipefail
 
+# Route non-success alerts (started, failure, cancelled) to TELEGRAM_ADMIN_CHAT_ID when set,
+# keeping the public channel (TELEGRAM_CHAT_ID) strictly for finished successful ZIP releases.
+if [[ "${JOB_STATUS:-unknown}" != "success" && -n "${TELEGRAM_ADMIN_CHAT_ID:-}" ]]; then
+  TELEGRAM_CHAT_ID="${TELEGRAM_ADMIN_CHAT_ID}"
+  TELEGRAM_TOPIC_ID=""
+  TELEGRAM_THREAD_ID=""
+  TELEGRAM_TOPIC_MAP=""
+fi
+
 if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
   echo "Telegram notification skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set"
   exit 0
@@ -11,6 +20,7 @@ fi
 if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
   notify_start_lc="${TELEGRAM_NOTIFY_START:-true}"
   notify_start_lc="${notify_start_lc,,}"
+  notify_start_lc="${notify_start_lc//[[:space:]]/}"
   if [[ "${notify_start_lc}" == "false" || "${notify_start_lc}" == "0" || "${notify_start_lc}" == "no" ]]; then
     echo "Telegram start notification skipped: TELEGRAM_NOTIFY_START=${TELEGRAM_NOTIFY_START}"
     exit 0
@@ -41,12 +51,26 @@ resolve_topic_from_map() {
   done
 }
 
+html_escape() {
+  local s="$1"
+  s="${s//&/\&amp;}"
+  s="${s//</\&lt;}"
+  s="${s//>/\&gt;}"
+  printf '%s' "${s}"
+}
+
 inline_buttons_lc="${TELEGRAM_INLINE_BUTTONS:-true}"
 inline_buttons_lc="${inline_buttons_lc,,}"
 inline_buttons_lc="${inline_buttons_lc//[[:space:]]/}"
 send_zip_lc="${SEND_ZIP:-true}"
 send_zip_lc="${send_zip_lc,,}"
 send_zip_lc="${send_zip_lc//[[:space:]]/}"
+hashtags_lc="${TELEGRAM_HASHTAGS:-true}"
+hashtags_lc="${hashtags_lc,,}"
+hashtags_lc="${hashtags_lc//[[:space:]]/}"
+auto_pin_lc="${TELEGRAM_AUTO_PIN:-true}"
+auto_pin_lc="${auto_pin_lc,,}"
+auto_pin_lc="${auto_pin_lc//[[:space:]]/}"
 
 mapped_topic="$(resolve_topic_from_map)"
 default_topic="${mapped_topic:-${TELEGRAM_TOPIC_ID:-${TELEGRAM_THREAD_ID:-}}}"
@@ -67,7 +91,7 @@ if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" =~ [,[:space:]] ]]; the
       chat_target="${BASH_REMATCH[1]}"
       chat_topic="${BASH_REMATCH[2]}"
     fi
-    NOTIFY_ONE_CHAT=1 TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
+    NOTIFY_ONE_CHAT=1 TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
   done
   exit 0
 fi
@@ -101,8 +125,8 @@ fi
 # The Bot API accepts uploads up to 50 MB. Stay a little below it.
 max_zip_bytes="${MAX_ZIP_BYTES:-51380224}"
 
-text="${icon} ${word}: ${DEVICE:-?} / ${SOURCE:-?} / ${MANAGER:-?}"
-[[ -n "${uname_line}" ]] && text+=$'\n'"uname: ${uname_line}"
+text="<b>${icon} ${word}: $(html_escape "${DEVICE:-?}") / $(html_escape "${SOURCE:-?}") / $(html_escape "${MANAGER:-?}")</b>"
+[[ -n "${uname_line}" ]] && text+=$'\n'"uname: <code>$(html_escape "${uname_line}")</code>"
 # Started builds report concise run configuration; finished builds omit the run link on success
 # (the ZIP is attached) and keep it on failure/cancellation for debugging.
 if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
@@ -113,7 +137,7 @@ if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
   elif [[ -n "${RUN_NUMBER:-}" ]]; then
     wf_line="#${RUN_NUMBER}"
   fi
-  [[ -n "${wf_line}" ]] && text+=$'\n'"Workflow: ${wf_line}"
+  [[ -n "${wf_line}" ]] && text+=$'\n'"Workflow: $(html_escape "${wf_line}")"
 
   cfg_parts=()
   [[ -n "${BUILD_SCOPE:-}" ]] && cfg_parts+=("${BUILD_SCOPE}")
@@ -122,7 +146,7 @@ if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
   if (( ${#cfg_parts[@]} > 0 )); then
     cfg_line="$(printf '%s · ' "${cfg_parts[@]}")"
     cfg_line="${cfg_line% · }"
-    text+=$'\n'"Config: ${cfg_line}"
+    text+=$'\n'"Config: $(html_escape "${cfg_line}")"
   fi
 
   feat_parts=()
@@ -138,32 +162,36 @@ if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
   if (( ${#feat_parts[@]} > 0 )); then
     feat_line="$(printf '%s · ' "${feat_parts[@]}")"
     feat_line="${feat_line% · }"
-    text+=$'\n'"Features: ${feat_line}"
+    text+=$'\n'"Features: $(html_escape "${feat_line}")"
   fi
 
   extra_kconfig_line="$(printf '%s' "${EXTRA_KCONFIG:-}" | tr '\r\n' '  ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
-  [[ -n "${extra_kconfig_line}" ]] && text+=$'\n'"Extra Kconfig: ${extra_kconfig_line}"
+  [[ -n "${extra_kconfig_line}" ]] && text+=$'\n'"Extra Kconfig: $(html_escape "${extra_kconfig_line}")"
 
   source_ref_line="$(printf '%s' "${SOURCE_REF:-}" | tr '\r\n' '  ' | sed -E 's#(https?://)[^/@[:space:]]+@#\1#g; s/[[:space:]]+/ /g; s/^ //; s/ $//')"
-  [[ -n "${source_ref_line}" ]] && text+=$'\n'"Ref: ${source_ref_line}"
+  [[ -n "${source_ref_line}" ]] && text+=$'\n'"Ref: <code>$(html_escape "${source_ref_line}")</code>"
 
-  [[ -n "${TRIGGER_ACTOR:-}" ]] && text+=$'\n'"Trigger: ${TRIGGER_ACTOR}"
+  [[ -n "${TRIGGER_ACTOR:-}" ]] && text+=$'\n'"Trigger: $(html_escape "${TRIGGER_ACTOR}")"
 
   if [[ "${inline_buttons_lc}" == "false" && -n "${RUN_URL:-}" ]]; then
-    text+=$'\n'"${RUN_URL}"
+    text+=$'\n'"$(html_escape "${RUN_URL}")"
   fi
 elif [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
-  [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
+  [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"$(html_escape "${RUN_URL}")"
   if [[ "${JOB_STATUS:-unknown}" != "cancelled" && -s "${release}/build-error-summary.txt" ]]; then
     err_excerpt="$(head -n 5 "${release}/build-error-summary.txt" 2>/dev/null | cut -c1-140 || true)"
-    [[ -n "${err_excerpt}" ]] && text+=$'\n'"Error:"$'\n'"${err_excerpt}"
+    [[ -n "${err_excerpt}" ]] && text+=$'\n'"Error:"$'\n'"<pre>$(html_escape "${err_excerpt}")</pre>"
   fi
 fi
 
 # On success, add the app download page of each selected manager.
+has_susfs="false"
+has_nomount="false"
+has_droidspaces="false"
 if [[ "${JOB_STATUS:-unknown}" == "success" ]]; then
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   app_lines="$(python3 - "${MANAGERS_JSON:-${root}/config/managers.json}" "${MANAGER:-}" "${release}/manager-version.txt" 2>/dev/null <<'PY' || true
+import html
 import json
 import sys
 
@@ -195,7 +223,9 @@ for name in names:
     version = versions.get(name) or versions.get(key) or ""
     tag = f" ({version})" if version else ""
     if url:
-        print(f"{entry.get('display', key)} app: {url}{tag}")
+        disp = html.escape(str(entry.get("display", key)), quote=False)
+        safe_url = html.escape(str(url), quote=False)
+        print(f"{disp} app: {safe_url}{tag}")
 PY
 )"
   [[ -n "${app_lines}" ]] && text+=$'\n'"${app_lines}"
@@ -204,9 +234,10 @@ PY
   susfs_version="$(sed -n 's/.*"\([^"]*\)".*/\1/p' "${release}/susfs-version.txt" 2>/dev/null | head -n 1 || true)"
   susfs_commit="$(tr -d '[:space:]' < "${release}/susfs-commit.txt" 2>/dev/null || true)"
   if [[ -n "${susfs_version}" || -n "${susfs_commit}" ]]; then
+    has_susfs="true"
     susfs_line="SUSFS: ${susfs_version:-unknown}"
     [[ ${#susfs_commit} -ge 8 ]] && susfs_line+=" (${susfs_commit:0:8})"
-    text+=$'\n'"${susfs_line}"
+    text+=$'\n'"$(html_escape "${susfs_line}")"
   fi
   ksu_susfs_version="$(tr -d '[:space:]' < "${release}/manager-susfs-version.txt" 2>/dev/null || true)"
   if [[ ! "${ksu_susfs_version}" =~ ^[0-9]+$ && -r "${release}/manager-version.txt" ]]; then
@@ -221,21 +252,23 @@ PY
     read -r nomount_ref nomount_sha < "${release}/nomount-version.txt" || true
   fi
   if [[ -n "${nomount_ref}" ]]; then
+    has_nomount="true"
     nomount_line="NoMount: ${nomount_ref}"
     [[ ${#nomount_sha} -ge 8 ]] && nomount_line+=" (${nomount_sha:0:8})"
-    text+=$'\n'"${nomount_line}"
+    text+=$'\n'"$(html_escape "${nomount_line}")"
   fi
   droidspaces_tag="$(tr -d '[:space:]' < "${release}/droidspaces-version.txt" 2>/dev/null || true)"
   if [[ -n "${droidspaces_tag}" ]]; then
-    text+=$'\n'"Droidspaces: ${droidspaces_tag}"
+    has_droidspaces="true"
+    text+=$'\n'"Droidspaces: $(html_escape "${droidspaces_tag}")"
   fi
   extra_kconfig_line="$(printf '%s' "${EXTRA_KCONFIG:-}" | tr '\r\n' '  ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
   if [[ -n "${extra_kconfig_line}" ]]; then
     extra_kconfig_status="$(head -n1 "${release}/extra-kconfig-status.txt" 2>/dev/null | tr -d '\r' || true)"
     if [[ -n "${extra_kconfig_status}" ]]; then
-      text+=$'\n'"Extra Kconfig: ${extra_kconfig_line} (${extra_kconfig_status})"
+      text+=$'\n'"Extra Kconfig: $(html_escape "${extra_kconfig_line}") ($(html_escape "${extra_kconfig_status}"))"
     else
-      text+=$'\n'"Extra Kconfig: ${extra_kconfig_line}"
+      text+=$'\n'"Extra Kconfig: $(html_escape "${extra_kconfig_line}")"
     fi
   fi
   if [[ -s "${release}/custom-patches.txt" ]]; then
@@ -251,7 +284,7 @@ if items:
     print(shown)
 PY
 )"
-    [[ -n "${patches_summary}" ]] && text+=$'\n'"Patches: ${patches_summary}"
+    [[ -n "${patches_summary}" ]] && text+=$'\n'"Patches: $(html_escape "${patches_summary}")"
   fi
   if [[ -s "${release}/build-stats.json" ]]; then
     build_stats_summary="$(python3 - "${release}/build-stats.json" 2>/dev/null <<'PY' || true
@@ -267,12 +300,88 @@ if summary:
     print(summary)
 PY
 )"
-    [[ -n "${build_stats_summary}" ]] && text+=$'\n'"Build: ${build_stats_summary}"
+    [[ -n "${build_stats_summary}" ]] && text+=$'\n'"Build: $(html_escape "${build_stats_summary}")"
   fi
 
   # An image-menu ZIP asks for the manager when it is flashed, so say how it works.
   if [[ "${BUILD_SCOPE:-}" == "image-menu" ]]; then
     text+=$'\n\n'"Install: flash this ZIP in recovery or a flasher app. Vol+ picks the manager shown, Vol- moves to the next, and if SUSFS is offered Vol+ adds it. No key within 20 s, or No to all, installs the plain kernel. The current boot image is backed up to /sdcard on first flash."
+  fi
+
+  if [[ "${hashtags_lc}" != "false" && "${hashtags_lc}" != "0" && "${hashtags_lc}" != "no" ]]; then
+    hashtag_line="$(python3 - "${DEVICE:-}" "${SOURCE:-}" "${MANAGER:-}" "${BUILD_SCOPE:-}" "${has_susfs}" "${has_nomount}" "${has_droidspaces}" "${EXTRA_KCONFIG:-}" 2>/dev/null <<'PY' || true
+import re
+import sys
+
+device, source, manager, scope, has_susfs, has_nomount, has_ds, extra_kc = sys.argv[1:9]
+
+def clean(tok: str) -> str:
+    return re.sub(r"[^a-z0-9_]+", "", tok.lower().replace("-", "_"))
+
+tags: list[str] = []
+def add(tag: str) -> None:
+    t = clean(tag)
+    if t and not t[0].isdigit() and f"#{t}" not in tags:
+        tags.append(f"#{t}")
+
+if device:
+    add(device)
+
+src_map = {
+    "aospa-shadedark": ["aospa"],
+    "evolutionx": ["evox"],
+    "pixelos": ["pixelos"],
+    "lineage": ["lineage"],
+    "crdroid": ["crdroid"],
+    "infinityx": ["infinityx"],
+    "shinkai": ["shinkai"],
+    "lunaris": ["lunaris"],
+    "melt": ["melt", "hyperos"],
+    "bouquet": ["bouquet"],
+}
+src_key = source.strip().lower()
+for t in src_map.get(src_key, [src_key] if src_key else []):
+    add(t)
+
+mgr_map = {
+    "kernelsu": "ksu",
+    "ksu": "ksu",
+    "kernelsu-next": "ksunext",
+    "sukisu-nova": "sukisu",
+    "bakasu": "bakasu",
+}
+for m in re.split(r"[,\s]+", manager.strip()):
+    mk = m.strip().lower()
+    if mk in mgr_map:
+        add(mgr_map[mk])
+
+if scope.strip().lower() == "image-menu":
+    add("menu")
+if has_susfs == "true":
+    add("susfs")
+if has_nomount == "true":
+    add("nomount")
+if has_ds == "true":
+    add("droidspaces")
+
+kc_added = 0
+for tok in re.split(r"[,\s]+", extra_kc.strip()):
+    if not tok or "=" in tok:
+        continue
+    t = clean(tok)
+    if 2 <= len(t) <= 16 and not t.startswith("config_"):
+        before = len(tags)
+        add(t)
+        if len(tags) > before:
+            kc_added += 1
+            if kc_added >= 3:
+                break
+
+if tags:
+    print(" ".join(tags))
+PY
+)"
+    [[ -n "${hashtag_line}" ]] && text+=$'\n'"${hashtag_line}"
   fi
 fi
 
@@ -310,9 +419,48 @@ PY
 )"
 fi
 
+resp_file="$(mktemp)"
+trap 'rm -f "${resp_file}"' EXIT
+
 # The token goes through curl's config on stdin so it never appears in the process list.
 api() {
   printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"
+}
+
+extract_message_id() {
+  [[ -s "${resp_file}" ]] || return 0
+  python3 - "${resp_file}" 2>/dev/null <<'PY' || true
+import json
+import sys
+
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+if isinstance(data, dict) and data.get("ok") is True:
+    res = data.get("result")
+    if isinstance(res, dict) and isinstance(res.get("message_id"), int):
+        print(res["message_id"])
+PY
+}
+
+maybe_pin_last_message() {
+  [[ "${JOB_STATUS:-unknown}" == "success" ]] || return 0
+  if [[ "${auto_pin_lc}" == "false" || "${auto_pin_lc}" == "0" || "${auto_pin_lc}" == "no" ]]; then
+    return 0
+  fi
+  local msg_id
+  msg_id="$(extract_message_id)"
+  [[ -n "${msg_id}" && "${msg_id}" =~ ^[0-9]+$ ]] || return 0
+  if curl -fsS --max-time 15 --config - \
+    --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+    --data-urlencode "message_id=${msg_id}" \
+    --data-urlencode "disable_notification=true" \
+    <<< "$(api pinChatMessage)" > /dev/null; then
+    echo "Telegram message pinned (${msg_id})"
+  else
+    echo "::warning::Telegram auto-pin failed (ensure bot has 'Pin Messages' permission)"
+  fi
 }
 
 send_message() {
@@ -323,36 +471,66 @@ send_message() {
   if [[ -n "${reply_markup_json}" ]]; then
     extra_args+=(--data-urlencode "reply_markup=${reply_markup_json}")
   fi
+  : > "${resp_file}"
   curl -fsS --max-time 20 --config - \
     --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+    --data-urlencode "parse_mode=HTML" \
     "${extra_args[@]}" \
     --data-urlencode "text=${text}" \
     --data-urlencode "disable_web_page_preview=true" \
-    <<< "$(api sendMessage)" > /dev/null
+    -o "${resp_file}" \
+    <<< "$(api sendMessage)"
+}
+
+build_safe_caption() {
+  local base_text="$1" sum_line="$2" max_len=1020
+  local full="${base_text}"
+  [[ -n "${sum_line}" ]] && full+=$'\n'"${sum_line}"
+  if (( ${#full} <= max_len )); then
+    printf '%s' "${full}"
+    return 0
+  fi
+  # Drop lines from the bottom of base_text before appending sum_line so HTML tags are never sliced mid-tag.
+  local budget out="" line
+  budget=$(( max_len - ${#sum_line} - 2 ))
+  while IFS= read -r line; do
+    if [[ -z "${out}" ]]; then
+      out="${line}"
+    elif (( ${#out} + 1 + ${#line} <= budget )); then
+      out+=$'\n'"${line}"
+    else
+      break
+    fi
+  done <<< "${base_text}"
+  [[ -n "${sum_line}" ]] && out+=$'\n'"${sum_line}"
+  printf '%s' "${out}"
 }
 
 send_document() {
-  local caption="${text}" sum="" extra_args=()
+  local sum="" sum_line="" caption="" extra_args=()
   if [[ -f "${zip_path}.sha256" ]]; then
     sum="$(awk '{print $1; exit}' "${zip_path}.sha256")"
-    [[ -n "${sum}" ]] && caption+=$'\n'"sha256: ${sum}"
+    [[ -n "${sum}" ]] && sum_line="sha256: <code>$(html_escape "${sum}")</code>"
   fi
+  caption="$(build_safe_caption "${text}" "${sum_line}")"
   if [[ -n "${topic_id}" ]]; then
     extra_args+=(--form-string "message_thread_id=${topic_id}")
   fi
   if [[ -n "${reply_markup_json}" ]]; then
     extra_args+=(--form-string "reply_markup=${reply_markup_json}")
   fi
+  : > "${resp_file}"
   # --form-string keeps a caption that starts with @ or < from being read as a file or a value.
   # HTTP/1.1 and no Expect header avoid stalled large uploads. A stalled transfer is dropped after
   # 90 seconds below 10 KB/s instead of waiting for the full time limit. The stats line holds no secret.
   curl -fsS --http1.1 -H 'Expect:' --connect-timeout 20 --max-time 420 \
     --speed-limit 10240 --speed-time 90 --config - \
     --form-string "chat_id=${TELEGRAM_CHAT_ID}" \
+    --form-string "parse_mode=HTML" \
     "${extra_args[@]}" \
-    --form-string "caption=${caption:0:1000}" \
+    --form-string "caption=${caption}" \
     -F "document=@${zip_path}" \
-    -o /dev/null \
+    -o "${resp_file}" \
     --write-out 'Telegram upload: http=%{http_code} sent=%{size_upload}B speed=%{speed_upload}B/s time=%{time_total}s\n' \
     <<< "$(api sendDocument)"
 }
@@ -362,6 +540,7 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_lc}" != "false" && -s
   if (( size <= max_zip_bytes )); then
     if send_document; then
       echo "Telegram notification sent with ${zip_name}"
+      maybe_pin_last_message
       exit 0
     fi
     echo "::warning::Telegram zip upload failed; sending the text message instead"
@@ -372,6 +551,7 @@ fi
 
 if send_message; then
   echo "Telegram notification sent"
+  maybe_pin_last_message
 else
   echo "::warning::Telegram notification failed"
 fi

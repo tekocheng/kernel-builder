@@ -15,7 +15,16 @@ STUB = f"""#!{BASH_BIN}
 printf '%s\\n' "$@" >> "$STUB_DIR/args.txt"
 cat > "$STUB_DIR/stdin_now.txt"
 cat "$STUB_DIR/stdin_now.txt" >> "$STUB_DIR/stdin.txt"
+out_file=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-o" ]; then out_file="$arg"; fi
+  prev="$arg"
+done
 if [ -n "${{STUB_FAIL_ON:-}}" ] && grep -q "$STUB_FAIL_ON" "$STUB_DIR/stdin_now.txt"; then exit 22; fi
+if [ -n "${{STUB_RESPONSE:-}}" ] && [ -n "$out_file" ] && [ "$out_file" != "/dev/null" ]; then
+  printf '%s' "$STUB_RESPONSE" > "$out_file"
+fi
 exit "${{STUB_EXIT:-0}}"
 """
 
@@ -60,7 +69,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             args = (tmp / "args.txt").read_text()
             self.assertIn("\u274c Build failed: marble / aospa-shadedark / kernelsu", args)
-            self.assertIn("uname: 5.10.272-vertex-gabc-ab1", args)
+            self.assertIn("uname: <code>5.10.272-vertex-gabc-ab1</code>", args)
             self.assertNotIn("zip:", args)  # the attachment already shows the file name
             self.assertNotIn("SECRET", args)
             self.assertIn("bot123:SECRET/sendMessage", (tmp / "stdin.txt").read_text())
@@ -98,7 +107,7 @@ class NotifyTelegramTests(unittest.TestCase):
             args = (tmp / "args.txt").read_text()
             # The checksum comes last. It is only there when the caption was not cut at 1000 characters.
             self.assertIn("Install: flash this ZIP", args)
-            self.assertIn("sha256: " + "a" * 64, args)
+            self.assertIn("sha256: <code>" + "a" * 64 + "</code>", args)
 
     def test_success_and_cancelled_icons(self) -> None:
         for status, expected in (("success", "\u2705 Build succeeded"), ("cancelled", "\u26a0\ufe0f Build cancelled")):
@@ -204,7 +213,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("Expect:", args)
             self.assertIn("--speed-time", args)
             self.assertIn("\u2705 Build succeeded: marble / aospa-shadedark / kernelsu", args)
-            self.assertIn("sha256: " + "a" * 64, args)
+            self.assertIn("sha256: <code>" + "a" * 64 + "</code>", args)
             self.assertIn("bot123:SECRET/sendDocument", stdin)
             self.assertNotIn("sendMessage", stdin)
             self.assertNotIn("SECRET", args)
@@ -612,7 +621,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("Config: image-only · lto=full · android-r596125", args)
             self.assertIn("Features: SUSFS=stable · NoMount=stable · Droidspaces", args)
             self.assertIn("Extra Kconfig: ntsync, mglru", args)
-            self.assertIn("Ref: uvite-staging", args)
+            self.assertIn("Ref: <code>uvite-staging</code>", args)
             self.assertIn("Trigger: tekocheng", args)
             self.assertNotIn("uname:", args)
             self.assertNotIn("app:", args)
@@ -655,7 +664,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("Features:", args2)
             self.assertNotIn("reply_markup=", args2)
             self.assertNotIn("secretpass", args2)
-            self.assertIn("Ref: https://github.com/org/repo#main", args2)
+            self.assertIn("Ref: <code>https://github.com/org/repo#main</code>", args2)
             self.assertIn("https://github.com/tekocheng/kernel-builder/actions/runs/555", args2)
 
     def test_all_build_workflows_wire_notify_build_start_action(self) -> None:
@@ -700,6 +709,134 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("reply_markup=", args)
             self.assertNotIn("sendDocument", stdin)
             self.assertIn("sendMessage", stdin)
+
+    def test_admin_chat_routing_keeps_public_channel_for_success_only(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            # Success -> public channel (TELEGRAM_CHAT_ID) with public topic map
+            res_ok = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="-100PUBLIC",
+                TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+                TELEGRAM_TOPIC_MAP="aospa-shadedark=12",
+            )
+            self.assertEqual(res_ok.returncode, 0)
+            args_ok = (tmp / "args.txt").read_text()
+            self.assertIn("chat_id=-100PUBLIC", args_ok)
+            self.assertIn("message_thread_id=12", args_ok)
+            self.assertNotIn("999ADMIN", args_ok)
+
+            # Started & failure -> admin chat only, without leaking public topic ID
+            for status in ("started", "failure"):
+                sub = tmp / status
+                sub.mkdir()
+                res = self.run_script(
+                    sub,
+                    JOB_STATUS=status,
+                    TELEGRAM_BOT_TOKEN="t",
+                    TELEGRAM_CHAT_ID="-100PUBLIC",
+                    TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+                    TELEGRAM_TOPIC_ID="42",
+                    TELEGRAM_TOPIC_MAP="aospa-shadedark=12",
+                )
+                self.assertEqual(res.returncode, 0)
+                sub_args = (sub / "args.txt").read_text()
+                self.assertIn("chat_id=999ADMIN", sub_args)
+                self.assertNotIn("-100PUBLIC", sub_args)
+                self.assertNotIn("message_thread_id=", sub_args)
+
+    def test_html_escaping_hashtags_and_auto_pin_on_success(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            rel = self.make_release(tmp).parent
+            (rel / "susfs-version.txt").write_text('#define SUSFS_VERSION "v2.4.0"\n', encoding="utf-8")
+            (rel / "nomount-version.txt").write_text("v2.3.1 dcd77d03\n", encoding="utf-8")
+            (rel / "droidspaces-version.txt").write_text("kabi-6_7_8\n", encoding="utf-8")
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SOURCE="melt",
+                MANAGER="kernelsu",
+                EXTRA_KCONFIG="ntsync, mglru, CONFIG_FOO=y",
+                MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="@mychannel",
+                STUB_RESPONSE='{"ok":true,"result":{"message_id":777}}',
+            )
+            self.assertEqual(res.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            stdin = (tmp / "stdin.txt").read_text()
+            self.assertIn("parse_mode=HTML", args)
+            self.assertIn("#marble #melt #hyperos #ksu #susfs #nomount #droidspaces #ntsync #mglru", args)
+            self.assertNotIn("#config_foo", args.lower())
+            self.assertIn("pinChatMessage", stdin)
+            self.assertIn("message_id=777", args)
+            self.assertIn("disable_notification=true", args)
+
+            # Opt-out: TELEGRAM_AUTO_PIN=false & TELEGRAM_HASHTAGS=false
+            sub = tmp / "optout"
+            sub.mkdir()
+            self.make_release(sub)
+            res2 = self.run_script(
+                sub,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                TELEGRAM_AUTO_PIN="false",
+                TELEGRAM_HASHTAGS="false",
+                MANAGERS_JSON=self.managers_file(sub),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="@mychannel",
+                STUB_RESPONSE='{"ok":true,"result":{"message_id":888}}',
+            )
+            self.assertEqual(res2.returncode, 0)
+            self.assertNotIn("pinChatMessage", (sub / "stdin.txt").read_text())
+            self.assertNotIn("#marble", (sub / "args.txt").read_text())
+
+            # Failure HTML-escapes < & > and never pins
+            sub_fail = tmp / "fail_html"
+            rel_fail = sub_fail / "release"
+            rel_fail.mkdir(parents=True)
+            (rel_fail / "build-error-summary.txt").write_text("error: expected <int> & >0\n", encoding="utf-8")
+            res3 = self.run_script(
+                sub_fail,
+                JOB_STATUS="failure",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+                STUB_RESPONSE='{"ok":true,"result":{"message_id":999}}',
+            )
+            self.assertEqual(res3.returncode, 0)
+            fail_args = (sub_fail / "args.txt").read_text()
+            self.assertIn("<pre>error: expected &lt;int&gt; &amp; &gt;0</pre>", fail_args)
+            self.assertNotIn("pinChatMessage", (sub_fail / "stdin.txt").read_text())
+
+    def test_gh_http_send_telegram_text_prefers_admin_chat_id(self) -> None:
+        import urllib.request
+        from unittest import mock
+        import scripts.gh_http as gh_http
+
+        captured = []
+
+        class FakeResp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake_urlopen(req, timeout=20):
+            captured.append(req.data.decode("utf-8"))
+            return FakeResp()
+
+        with mock.patch.dict(os.environ, {"TELEGRAM_ADMIN_CHAT_ID": "555ADMIN"}, clear=False):
+            with mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+                sent = gh_http.send_telegram_text("tok", "-100PUBLIC", "CI alert", default_topic="42")
+        self.assertEqual(sent, 1)
+        self.assertEqual(len(captured), 1)
+        self.assertIn("chat_id=555ADMIN", captured[0])
+        self.assertNotIn("PUBLIC", captured[0])
+        self.assertNotIn("message_thread_id", captured[0])
 
 
 if __name__ == "__main__":
