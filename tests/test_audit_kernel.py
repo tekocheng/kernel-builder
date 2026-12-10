@@ -147,6 +147,7 @@ class AuditKernelTests(unittest.TestCase):
                         "# CONFIG_KSU is not set",
                         "CONFIG_NTSYNC=y",
                         "CONFIG_LRU_GEN=y",
+                        "CONFIG_LRU_GEN_ENABLED=y",
                         "CONFIG_INPUT_UINPUT=y",
                         "CONFIG_UHID=y",
                     ]
@@ -169,6 +170,28 @@ class AuditKernelTests(unittest.TestCase):
             self.assertIn("MGLRU=y", data["summary"])
             for feat in ("ntsync", "mglru", "uinput", "uhid"):
                 self.assertIn(feat, data["config"]["features"])
+
+    def test_audit_mglru_requires_lru_gen_enabled_and_recognizes_lto_clang_none(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            cfg = tmp / ".config"
+            cfg.write_text(
+                "\n".join(
+                    [
+                        "CONFIG_LTO_CLANG_NONE=y",
+                        "CONFIG_LRU_GEN=y",
+                        "# CONFIG_LRU_GEN_ENABLED is not set",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            data = ak.build_kernel_audit(config_file=cfg)
+            self.assertEqual(data["config"]["lto"], "none")
+            self.assertIn("LTO=none", data["summary"])
+            self.assertEqual(data["config"]["tracked"].get("LTO_CLANG_NONE"), "y")
+            self.assertNotIn("mglru", data["config"]["features"])
+            self.assertNotIn("MGLRU=y", data["summary"])
 
 
 if __name__ == "__main__":

@@ -69,7 +69,7 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
         lto = "full"
     elif cfg.get("LTO_CLANG_THIN") == "y":
         lto = "thin"
-    elif cfg.get("LTO_NONE") == "y":
+    elif cfg.get("LTO_NONE") == "y" or cfg.get("LTO_CLANG_NONE") == "y":
         lto = "none"
     else:
         lto = "unknown"
@@ -91,7 +91,7 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
         ("zram", cfg.get("ZRAM") in {"y", "m"}),
         ("overlayfs", cfg.get("OVERLAY_FS") in {"y", "m"}),
         ("ntsync", cfg.get("NTSYNC") in {"y", "m"}),
-        ("mglru", cfg.get("LRU_GEN") == "y"),
+        ("mglru", cfg.get("LRU_GEN") == "y" and cfg.get("LRU_GEN_ENABLED") == "y"),
         ("uinput", cfg.get("INPUT_UINPUT") in {"y", "m"}),
         ("uhid", cfg.get("UHID") in {"y", "m"}),
         ("hid_gadget", cfg.get("USB_CONFIGFS_F_HID") in {"y", "m"}),
@@ -104,6 +104,7 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
         "LTO_CLANG_FULL",
         "LTO_CLANG_THIN",
         "LTO_NONE",
+        "LTO_CLANG_NONE",
         "CFI_CLANG",
         "CFI",
         "SHADOW_CALL_STACK",

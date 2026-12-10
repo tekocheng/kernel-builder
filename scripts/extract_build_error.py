@@ -27,7 +27,6 @@ ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 IGNORE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"-Werror="),
     re.compile(r"^\s*note:\s+", re.IGNORECASE),
 )
 

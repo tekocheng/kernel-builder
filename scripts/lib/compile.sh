@@ -22,7 +22,7 @@ apply_kcfi_full_lto_fixup() {
 }
 
 make_kernel() {
-  unset LOCALVERSION
+  unset LOCALVERSION LD
   export ARCH
   export SUBARCH="${ARCH}"
   export KBUILD_BUILD_USER KBUILD_BUILD_HOST
@@ -207,7 +207,7 @@ for arg in "\$@"; do
     exec ld.lld "\$@"
   fi
 done
-exec ld.lld "\$@" --thinlto-jobs=${jobs_lto} --thinlto-cache-dir=${cache}
+exec ld.lld "\$@" --thinlto-jobs=${jobs_lto} "--thinlto-cache-dir=${cache}"
 EOF
     chmod +x "${wrapper}"
     export LD="${wrapper}"

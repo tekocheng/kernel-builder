@@ -32,6 +32,20 @@ class ExtractBuildErrorTests(unittest.TestCase):
         self.assertNotIn("\x1b[", snippet)
         self.assertNotIn("note: expanded", snippet)
 
+    def test_preserves_werror_diagnostics_while_ignoring_compiler_flags(self) -> None:
+        lines = [
+            "clang -Wall -Werror=implicit-function-declaration -c drivers/misc/ntsync.c -o drivers/misc/ntsync.o",
+            "drivers/misc/ntsync.c:402:2: error: implicit declaration of function 'lockdep_is_held' [-Werror=implicit-function-declaration]",
+            "  note: expanded from macro 'ntsync_assert_held'",
+            "make[3]: *** [scripts/Makefile.build:279: drivers/misc/ntsync.o] Error 1",
+        ]
+        diag = ebe.extract_diagnostics(lines)
+        self.assertEqual(diag["matched_count"], 2)
+        snippet = str(diag["telegram_snippet"])
+        self.assertIn("implicit declaration of function 'lockdep_is_held'", snippet)
+        self.assertNotIn("clang -Wall", snippet)
+        self.assertNotIn("note: expanded", snippet)
+
     def test_falls_back_to_tail_when_no_error_pattern_matches(self) -> None:
         lines = [f"step {i}" for i in range(1, 30)]
         diag = ebe.extract_diagnostics(lines)

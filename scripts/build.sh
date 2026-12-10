@@ -163,12 +163,16 @@ case "${AK3_STYLE}" in
   *) die "Bad AK3_STYLE '${AK3_STYLE}'. Use kernel-only or patch-menu." ;;
 esac
 
-if [[ "${LTO}" == "full" ]]; then
-  mem_kb="$(awk '/^(MemTotal|SwapTotal):/ {sum += $2} END {print sum + 0}' /proc/meminfo 2>/dev/null || echo 0)"
-  if (( mem_kb < 30 * 1024 * 1024 )); then
-    log "::warning::LTO=full needs about 30 GB of RAM plus swap (this machine has $((mem_kb / 1024 / 1024)) GB). Using thin instead."
-    LTO="thin"
-  fi
+if [[ "${LTO}" == "full" && "${RESOLVE_ONLY:-}" != "1" ]]; then
+  case "${BUILD_STAGE}" in
+    all|build-kernel|menu-stock|menu-manager)
+      mem_kb="$(awk '/^(MemTotal|SwapTotal):/ {sum += $2} END {print sum + 0}' /proc/meminfo 2>/dev/null || echo 0)"
+      if (( mem_kb < 30 * 1024 * 1024 )); then
+        log "::warning::LTO=full needs about 30 GB of RAM plus swap (this machine has $((mem_kb / 1024 / 1024)) GB). Using thin instead."
+        LTO="thin"
+      fi
+      ;;
+  esac
 fi
 
 log "Plan: ${SOURCE_DISPLAY} (${SOURCE_KEY}) ${FETCH} + ${MANAGER_DISPLAY} susfs=${ENABLE_SUSFS} nomount=${ENABLE_NOMOUNT} droidspaces=${ENABLE_DROIDSPACES} name=${KERNEL_NAME:-default} toolchain=${TOOLCHAIN} lto=${LTO} scope=${BUILD_SCOPE}"
