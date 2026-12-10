@@ -1,82 +1,83 @@
 # Telegram Build Bot (Cloudflare Workers)
 
-Jalankan build kernel (`AOSPA`, `AOSP`, `Melt`, `Bouquet`), cek `/status`, dan `/cancel` workflow langsung dari Telegram — **gratis 24/7**, tanpa VPS, tanpa kartu kredit, dan tanpa database tambahan (stateless).
+> 🌐 **Language:** **English** | [Bahasa Indonesia](README.id.md)
+
+Trigger kernel builds (`AOSPA`, `AOSP`, `Melt`, `Bouquet`), check live run `/status`, and `/cancel` active runs directly from Telegram — **free 24/7**, no VPS, no credit card, and no KV/database required (fully stateless).
 
 ---
 
-## Panduan Setup Lengkap (Bisa Langsung dari Browser HP)
+## Step-by-Step Setup (Works Directly from a Phone Browser)
 
-### Langkah 1 — Cari Telegram User ID Kamu
-Supaya orang lain tidak bisa memicu build di repo kamu, bot hanya merespons User ID yang terdaftar di `ALLOWED_USER_IDS`.
-1. Buka Telegram, chat bot `@userinfobot` (atau `@RawDataBot`).
-2. Salin angka **Id** kamu (contoh: `123456789`).
+### Step 1 — Find Your Telegram User ID
+To ensure strangers cannot trigger builds on your repository, the bot only responds to numeric User IDs listed in `ALLOWED_USER_IDS`.
+1. Open Telegram and message `@userinfobot` (or `@RawDataBot`).
+2. Copy your numeric **Id** (e.g. `123456789`).
 
-### Langkah 2 — Buat GitHub Fine-Grained PAT (Token Khusus Actions)
-1. Buka: https://github.com/settings/personal-access-tokens/new
-2. Isi **Token name**: `kernel-builder-tg-bot`
-3. **Expiration**: pilih sesuai keinginan (misal 90 hari atau 1 tahun).
-4. **Repository access**: pilih **Only select repositories** → pilih `tekocheng/kernel-builder`.
+### Step 2 — Create a GitHub Fine-Grained PAT (Actions-Only Token)
+1. Open: https://github.com/settings/personal-access-tokens/new
+2. **Token name**: `kernel-builder-tg-bot`
+3. **Expiration**: choose your preferred lifetime (e.g. 90 days or 1 year).
+4. **Repository access**: select **Only select repositories** → pick `tekocheng/kernel-builder` (or your fork).
 5. **Permissions → Repository permissions**:
-   - **Actions** → pilih **Read and write** *(cukup ini saja, tidak perlu izin lain!)*.
-6. Klik **Generate token** lalu salin token yang diawali `github_pat_...`.
+   - **Actions** → set to **Read and write** *(no other permissions are needed!)*.
+6. Click **Generate token** and copy the token starting with `github_pat_...`.
 
-### Langkah 3 — Deploy Worker di Cloudflare (Gratis)
-1. Login / daftar gratis di https://dash.cloudflare.com
-2. Di menu kiri, buka **Compute (Workers) → Workers & Pages**.
-3. Klik **Create** → pilih **Start with Hello World!**
-4. Beri nama worker (contoh: `kernel-builder-bot`), lalu klik **Deploy**.
-5. Setelah selesai, klik **Edit code**.
-6. Hapus semua kode bawaan, lalu **copy-paste seluruh isi file `bot/worker.js`** dari repo ini.
-7. Klik **Deploy** (pojok kanan atas).
-8. Catat URL worker kamu, bentuknya:
-   `https://kernel-builder-bot.<subdomain-kamu>.workers.dev`
-   *(Coba buka URL tersebut di browser: harus muncul tulisan `kernel-builder telegram bot ok`.)*
+### Step 3 — Deploy the Worker on Cloudflare (Free Tier)
+1. Sign in or create a free account at https://dash.cloudflare.com
+2. In the sidebar, open **Compute (Workers) → Workers & Pages**.
+3. Click **Create** → choose **Start with Hello World!**.
+4. Name your worker (e.g. `kernel-builder-bot`) and click **Deploy**.
+5. Click **Edit code**.
+6. Delete all starter code, then **copy-paste the entire contents of `bot/worker.js`** from this repository.
+7. Click **Deploy** (top-right).
+8. Open your Worker URL (`https://kernel-builder-bot.<your-subdomain>.workers.dev`) in a browser — it should display:
+   `kernel-builder telegram bot ok`
 
-### Langkah 4 — Isi Secrets & Variables di Cloudflare
-1. Kembali ke halaman worker `kernel-builder-bot` → tab **Settings** → **Variables and Secrets** → klik **+ Add**.
-2. Tambahkan **5 item** berikut:
+### Step 4 — Add Secrets & Variables in Cloudflare
+1. Go back to your worker (`kernel-builder-bot`) → **Settings** → **Variables and Secrets** → **+ Add**.
+2. Add these **5 entries**:
 
-| Nama | Type | Isi |
+| Name | Type | Value |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | **Secret** | Token bot dari `@BotFather` (boleh bot yang sama dengan notifikasi build) |
-| `TELEGRAM_WEBHOOK_SECRET` | **Secret** | Password acak buatanmu sendiri, misal `kb_secret_98421xYz` (huruf/angka/`_`/`-` saja) |
-| `ALLOWED_USER_IDS` | **Secret** | Telegram User ID dari Langkah 1 (bisa lebih dari satu, pisahkan koma) |
-| `GH_TOKEN` | **Secret** | Token `github_pat_...` dari Langkah 2 |
-| `GH_REPO` | **Text** | `tekocheng/kernel-builder` *(ganti jika pakai fork lain)* |
+| `TELEGRAM_BOT_TOKEN` | **Secret** | Bot token from `@BotFather` (can reuse your existing notification bot) |
+| `TELEGRAM_WEBHOOK_SECRET` | **Secret** | Any random secret string you choose, e.g. `kb_secret_98421xYz` (letters, digits, `_`, `-`) |
+| `ALLOWED_USER_IDS` | **Secret** | Your Telegram User ID from Step 1 (comma-separated for multiple admins) |
+| `GH_TOKEN` | **Secret** | The `github_pat_...` token from Step 2 |
+| `GH_REPO` | **Text** | `tekocheng/kernel-builder` *(change if using your own fork)* |
 
-3. Klik **Deploy / Save** agar secret aktif.
+3. Click **Deploy / Save**.
 
-### Langkah 5 — Sambungkan Bot Telegram ke Worker (`setWebhook`)
-Jalankan 1 perintah ini di Termux (ganti 3 nilai di dalamnya sesuai milikmu):
+### Step 5 — Register the Telegram Webhook (`setWebhook`)
+Run this single `curl` command (replace the 3 placeholders with your values):
 
 ```bash
 curl -sS -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
-  -d "url=https://kernel-builder-bot.<subdomain>.workers.dev" \
+  -d "url=https://kernel-builder-bot.<your-subdomain>.workers.dev" \
   -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
 ```
 
-Jika berhasil, responsnya akan seperti ini:
+Expected response:
 ```json
 {"ok":true,"result":true,"description":"Webhook was set"}
 ```
 
-*(Opsional)* Cek status webhook kapan saja:
+*(Optional)* Verify webhook status at any time:
 ```bash
 curl -sS "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo"
 ```
 
-### Langkah 6 — Tes di Telegram!
-Buka chat dengan bot kamu di Telegram, lalu ketik:
-- `/build` → muncul menu tombol interaktif (**AOSPA**, **AOSP**, **Melt**, **Bouquet**). Tinggal tap-tap opsi (Manager, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig, Draft) lalu tap **🚀 Start Build**.
-- `/status` → lihat 6 run terbaru + tombol **🛑 Cancel** langsung untuk build yang sedang jalan.
-- `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru` → langsung jalan tanpa menu.
-- `/aosp evolutionx ksu-next susfs=stable scope=image-only` → langsung build AOSP.
-- `/melt susfs=stable kconfig=ntsync` atau `/bouquet` → langsung build Pzqqt.
+### Step 6 — Test in Telegram
+Open a chat with your bot and try:
+- `/build` — opens the interactive inline button menu (**AOSPA**, **AOSP**, **Melt**, **Bouquet**). Tap to toggle Managers, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig presets (`bbr`, `ntsync`, `mglru`, `ntfs3`), Uname Hash, and Draft Release, then tap **🚀 Start Build**.
+- `/status` — shows the 6 most recent workflow runs with one-tap **🛑 Cancel** buttons for active runs.
+- `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru` — instant AOSPA dispatch.
+- `/aosp evolutionx ksu-next susfs=stable scope=image-only` — instant AOSP dispatch.
+- `/melt susfs=stable kconfig=ntsync` or `/bouquet` — instant Pzqqt dispatch.
 
 ---
 
-## Opsi Deploy via CLI (`wrangler`)
-Jika ingin deploy lewat terminal:
+## Optional CLI Deployment (`wrangler`)
+If you prefer deploying from a terminal:
 ```bash
 cd bot
 npx wrangler login
@@ -88,10 +89,10 @@ npx wrangler deploy
 ```
 
 ## Troubleshooting
-- **Bot tidak membalas sama sekali**:
-  - Cek `ALLOWED_USER_IDS` di Cloudflare apakah sudah sama persis dengan User ID kamu.
-  - Jalankan `getWebhookInfo` — pastikan `url` sesuai dan `last_error_message` kosong.
-- **Error `HTTP 403` saat klik Start Build**:
-  - Pastikan `GH_TOKEN` punya izin **Actions: Read and write** pada repo yang sesuai dengan `GH_REPO`.
-- **Error `HTTP 422`**:
-  - Pastikan branch `GH_REF` (default `main`) sudah memiliki workflow terbaru (`build-aospa.yml`, `build-aosp.yml`, `build-pzqqt.yml`).
+- **Bot does not reply at all**:
+  - Verify `ALLOWED_USER_IDS` in Cloudflare exactly matches your numeric Telegram User ID.
+  - Run `getWebhookInfo` — confirm `url` matches your Worker URL and `last_error_message` is empty.
+- **`HTTP 403` when tapping Start Build**:
+  - Make sure `GH_TOKEN` has **Actions: Read and write** permission for the repository set in `GH_REPO`.
+- **`HTTP 422` when dispatching**:
+  - Make sure the branch set in `GH_REF` (default `main`) has the latest workflow files (`build-aospa.yml`, `build-aosp.yml`, `build-pzqqt.yml`).
