@@ -503,6 +503,28 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("Error:", fail_args)
             self.assertIn("fs/namespace.c:412:10: error: undeclared identifier", fail_args)
 
+    def test_whitespace_and_newline_separated_chat_ids_are_split(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "release").mkdir()
+            result = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="111111 -100222222:42\n@channel3",
+            )
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("Telegram chat 1", result.stdout)
+            self.assertIn("Telegram chat 2", result.stdout)
+            self.assertIn("Telegram chat 3", result.stdout)
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("chat_id=111111", args)
+            self.assertIn("chat_id=-100222222", args)
+            self.assertIn("message_thread_id=42", args)
+            self.assertIn("chat_id=@channel3", args)
+
 
 if __name__ == "__main__":
     unittest.main()

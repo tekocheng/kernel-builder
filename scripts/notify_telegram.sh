@@ -33,11 +33,14 @@ resolve_topic_from_map() {
 mapped_topic="$(resolve_topic_from_map)"
 default_topic="${mapped_topic:-${TELEGRAM_TOPIC_ID:-${TELEGRAM_THREAD_ID:-}}}"
 
-if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" == *,* ]]; then
-  IFS=', ' read -r -a chat_ids <<< "${TELEGRAM_CHAT_ID}"
+if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" =~ [,[:space:]] ]]; then
+  mapfile -t chat_ids < <(printf '%s\n' "${TELEGRAM_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
+  if (( ${#chat_ids[@]} == 0 )); then
+    echo "Telegram notification skipped: TELEGRAM_CHAT_ID is empty"
+    exit 0
+  fi
   n=0
   for raw_id in "${chat_ids[@]}"; do
-    [[ -n "${raw_id}" ]] || continue
     n=$((n + 1))
     echo "Telegram chat ${n}"
     chat_target="${raw_id}"
