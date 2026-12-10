@@ -225,6 +225,69 @@ class PzqqtWorkflowTests(unittest.TestCase):
             self.assertEqual(eval_localversion("true", "false"), f"set|-{short_sha}")
             self.assertRegex(eval_localversion("true", "true"), rf"^set\|-{re.escape(short_sha)}-[A-Za-z]{{3}}$")
 
+    def test_configure_bouquet_defconfig_preserves_user_host_max_jobs_and_exit_code(self) -> None:
+        ci_text = PZQQT_CI.read_text(encoding="utf-8")
+        fn_match = re.search(r"(?ms)^configure_bouquet_defconfig\(\) \{.*?^\}\n", ci_text)
+        self.assertIsNotNone(fn_match)
+        fn_src = fn_match.group(0)
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            kdir = tmp / "pzqqt-kernel"
+            kdir.mkdir()
+            bouquet_sh = kdir / "build_bouquet.sh"
+            bouquet_sh.write_text(
+                '#!/usr/bin/env bash\n'
+                'if [ "$USER" == "runner" ]; then\n'
+                '\texport KBUILD_BUILD_HOST="ubuntu"\n'
+                '\texport KBUILD_BUILD_USER="github"\n'
+                '\texport LOCALVERSION=-abc1234\n'
+                'else\n'
+                '\texport KBUILD_BUILD_HOST="wsl2"\n'
+                '\texport KBUILD_BUILD_USER="pzqqt"\n'
+                '\texport LOCALVERSION=-v5.3\n'
+                'fi\n'
+                'kernel_tree_cleanup() { true; }\n'
+                'if ${with_ksu:-false}; then\n'
+                '\ttrap "kernel_tree_cleanup; exit" 0 SIGINT SIGTERM SIGQUIT SIGHUP\n'
+                'fi\n'
+                'echo "USER=$KBUILD_BUILD_USER HOST=$KBUILD_BUILD_HOST LV=$LOCALVERSION"\n'
+                'echo "MAKE=-j$(nproc --all)"\n'
+                'if ${fail_build:-false}; then exit 42; fi\n',
+                encoding="utf-8",
+            )
+            bouquet_sh.chmod(0o755)
+
+            # Call configure_bouquet_defconfig twice to verify idempotency
+            patch_script = (
+                f'cd "{tmp}"\n'
+                f'USE_UNAME_HASH=false\n'
+                f'TOOLCHAIN_MAX_JOBS=1\n'
+                f'{fn_src}\n'
+                'configure_bouquet_defconfig\n'
+                'configure_bouquet_defconfig\n'
+            )
+            subprocess.run(["bash", "-euo", "pipefail", "-c", patch_script], check=True)
+            patched = bouquet_sh.read_text(encoding="utf-8")
+            self.assertIn('export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-github}"', patched)
+            self.assertIn('export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-ubuntu}"', patched)
+            self.assertIn("MAKE=-j1", patched)
+            self.assertIn('export LOCALVERSION=""', patched)
+
+            # Verify runtime user/host preservation and non-zero exit propagation under trap
+            env = {
+                **os.environ,
+                "USER": "runner",
+                "KBUILD_BUILD_USER": "tekocheng",
+                "KBUILD_BUILD_HOST": "build-host",
+                "with_ksu": "true",
+                "fail_build": "true",
+            }
+            res = subprocess.run(["bash", str(bouquet_sh)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 42, res.stderr + res.stdout)
+            self.assertIn("USER=tekocheng HOST=build-host LV=", res.stdout)
+            self.assertIn("MAKE=-j1", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

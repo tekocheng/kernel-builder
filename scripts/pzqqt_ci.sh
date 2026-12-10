@@ -28,8 +28,25 @@ configure_bouquet_defconfig() {
       --config-file pzqqt-kernel/arch/arm64/configs/marble_defconfig \
       --spec "${EXTRA_KCONFIG}"
   fi
-  if [[ "${USE_UNAME_HASH:-true}" != "true" && -f pzqqt-kernel/build_bouquet.sh ]]; then
-    sed -i -E 's/export LOCALVERSION=.*/export LOCALVERSION=""/' pzqqt-kernel/build_bouquet.sh
+  if [[ -f pzqqt-kernel/build_bouquet.sh ]]; then
+    # Preserve workflow KBUILD_BUILD_USER/HOST overrides and prevent the EXIT trap
+    # from masking failed KSU/SUSFS compile exit codes with git checkout's 0.
+    sed -i -E \
+      -e 's/export KBUILD_BUILD_HOST="([^"$]+)"/export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-\1}"/' \
+      -e 's/export KBUILD_BUILD_USER="([^"$]+)"/export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-\1}"/' \
+      -e 's/trap "kernel_tree_cleanup; exit"/trap '\''rc=$?; kernel_tree_cleanup; exit "$rc"'\''/' \
+      pzqqt-kernel/build_bouquet.sh
+    if [[ -n "${TOOLCHAIN_MAX_JOBS:-}" && "${TOOLCHAIN_MAX_JOBS}" =~ ^[0-9]+$ ]]; then
+      local bouquet_jobs
+      bouquet_jobs="$(nproc --all)"
+      if (( bouquet_jobs > TOOLCHAIN_MAX_JOBS )); then
+        bouquet_jobs="${TOOLCHAIN_MAX_JOBS}"
+      fi
+      sed -i -E "s/-j\\$\\(nproc --all\\)/-j${bouquet_jobs}/g" pzqqt-kernel/build_bouquet.sh
+    fi
+    if [[ "${USE_UNAME_HASH:-true}" != "true" ]]; then
+      sed -i -E 's/export LOCALVERSION=.*/export LOCALVERSION=""/' pzqqt-kernel/build_bouquet.sh
+    fi
   fi
 }
 
