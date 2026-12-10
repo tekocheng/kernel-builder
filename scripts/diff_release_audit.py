@@ -9,19 +9,24 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 
 try:
-    from scripts.gh_http import github_headers, http_get_text
+    from scripts.gh_http import GITHUB_REPO_RE, github_headers, http_get_text
 except ImportError:  # pragma: no cover - direct script invocation
     sys.path.insert(0, str(ROOT))
-    from scripts.gh_http import github_headers, http_get_text
+    from scripts.gh_http import GITHUB_REPO_RE, github_headers, http_get_text
 
 AUDIT_MARKER_RE = re.compile(r"<!--\s*release-audit:(\{.*?\})\s*-->")
 REPRO_MARKER_RE = re.compile(r"<!--\s*release-reproduce:(\{.*?\})\s*-->")
+KERNEL_SOURCE_ROW_RE = re.compile(
+    r"\|\s*\*?\*?Kernel Source\*?\*?\s*\|\s*`([^`@|]+)@[^`|]*`\s*\(`([0-9a-fA-F]{7,40})`\)"
+)
+MAX_CHANGELOG_COMMITS = 30
 
 # Alert if kernel Image size jumps or shrinks by >= 2 MiB between consecutive releases.
 IMAGE_DELTA_WARN_BYTES = 2 * 1024 * 1024
@@ -36,47 +41,95 @@ def _http_get_text(url: str, *, headers: dict[str, str] | None = None, timeout: 
     )
 
 
+def normalize_github_repo(raw: str) -> str:
+    """Extract 'owner/repo' from a GitHub URL or slug, or return '' if non-GitHub."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    m = re.match(r"^(?:https?://)?(?:www\.)?github\.com/([^/\s]+/[^/\s#?]+?)(?:\.git)?/?$", text, re.IGNORECASE)
+    if m:
+        slug = m.group(1)
+        return slug if GITHUB_REPO_RE.fullmatch(slug) else ""
+    clean = text[:-4] if text.endswith(".git") else text
+    return clean if GITHUB_REPO_RE.fullmatch(clean) else ""
+
+
+def _resolve_manifest_kernel_repo(source: dict[str, Any]) -> str:
+    direct = normalize_github_repo(str(source.get("repository") or ""))
+    if direct:
+        return direct
+    kpath = str(source.get("kernel_path") or "").strip()
+    for proj in source.get("manifest_projects") or []:
+        if not isinstance(proj, dict):
+            continue
+        if kpath and str(proj.get("path") or "").strip() == kpath:
+            slug = normalize_github_repo(str(proj.get("url") or ""))
+            if slug:
+                return slug
+    return ""
+
+
+def extract_kernel_source_from_body(body: str) -> tuple[str, str]:
+    """Fallback parser for legacy release bodies without kernel_commit in release-audit."""
+    m = KERNEL_SOURCE_ROW_RE.search(body or "")
+    if not m:
+        return "", ""
+    return normalize_github_repo(m.group(1)), m.group(2).strip()
+
+
 def collect_audit_snapshot(artifacts_dir: Path) -> dict[str, Any]:
     """Collect a compact, marker-safe audit snapshot from downloaded workflow artifacts."""
     entries: list[dict[str, Any]] = []
     device = ""
     source = ""
+    kernel_repo = ""
+    kernel_commit = ""
 
     for path in sorted(artifacts_dir.rglob("build-manifest.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
+        src_obj = data.get("source") or {}
         dev = str((data.get("device") or {}).get("key") or "")
-        src = str((data.get("source") or {}).get("key") or "")
+        src = str(src_obj.get("key") or "")
         mgr = str((data.get("manager") or {}).get("key") or "")
         if not device and dev:
             device = dev
         if not source and src:
             source = src
+        if not kernel_repo:
+            kernel_repo = _resolve_manifest_kernel_repo(src_obj)
+        raw_commit = str(src_obj.get("commit") or "").strip()
+        if not kernel_commit and re.fullmatch(r"[0-9a-fA-F]{7,40}", raw_commit):
+            kernel_commit = raw_commit
         build = data.get("build") or {}
         audit = build.get("audit") if isinstance(build.get("audit"), dict) else {}
+        stats = build.get("stats") if isinstance(build.get("stats"), dict) else {}
         cfg = audit.get("config") if isinstance(audit.get("config"), dict) else {}
         zip_entry = next(
             (a for a in (data.get("artifacts") or []) if str(a.get("name", "")).endswith(".zip")),
             None,
         )
-        entries.append(
-            {
-                "key": f"{src}/{mgr}" if mgr else src or path.parent.name,
-                "zip_name": str((zip_entry or {}).get("name") or ""),
-                "image_size_bytes": int(audit.get("image_size_bytes") or 0),
-                "modules_count": int(audit.get("modules_count") or 0),
-                "dtbs_count": int(audit.get("dtbs_count") or 0),
-                "lto": str(cfg.get("lto") or ""),
-                "cfi": str(cfg.get("cfi") or ""),
-                "ksu": str(cfg.get("ksu") or ""),
-                "susfs": str(cfg.get("susfs") or ""),
-                "nomount": str(cfg.get("nomount") or ""),
-                "tcp_cong": str(cfg.get("tcp_cong") or ""),
-                "tracked": dict(cfg.get("tracked") or {}),
-            }
-        )
+        entry: dict[str, Any] = {
+            "key": f"{src}/{mgr}" if mgr else src or path.parent.name,
+            "zip_name": str((zip_entry or {}).get("name") or ""),
+            "image_size_bytes": int(audit.get("image_size_bytes") or 0),
+            "modules_count": int(audit.get("modules_count") or 0),
+            "dtbs_count": int(audit.get("dtbs_count") or 0),
+            "lto": str(cfg.get("lto") or ""),
+            "cfi": str(cfg.get("cfi") or ""),
+            "ksu": str(cfg.get("ksu") or ""),
+            "susfs": str(cfg.get("susfs") or ""),
+            "nomount": str(cfg.get("nomount") or ""),
+            "tcp_cong": str(cfg.get("tcp_cong") or ""),
+            "tracked": dict(cfg.get("tracked") or {}),
+        }
+        if isinstance(stats.get("duration_seconds"), int):
+            entry["duration_seconds"] = stats["duration_seconds"]
+        if isinstance(stats.get("ccache_hit_rate_pct"), (int, float)):
+            entry["ccache_hit_rate_pct"] = round(float(stats["ccache_hit_rate_pct"]), 1)
+        entries.append(entry)
 
     for path in sorted(artifacts_dir.rglob("pzqqt-manifest.json")):
         try:
@@ -88,31 +141,45 @@ def collect_audit_snapshot(artifacts_dir: Path) -> dict[str, Any]:
             device = "marble"
         if not source:
             source = variant
+        if not kernel_repo:
+            kernel_repo = normalize_github_repo(str(data.get("kernel_repository") or ""))
+        raw_commit = str(data.get("kernel_commit") or data.get("short_sha") or "").strip()
+        if not kernel_commit and re.fullmatch(r"[0-9a-fA-F]{7,40}", raw_commit):
+            kernel_commit = raw_commit
         audit = data.get("kernel_audit") if isinstance(data.get("kernel_audit"), dict) else {}
+        stats = data.get("build_stats") if isinstance(data.get("build_stats"), dict) else {}
         cfg = audit.get("config") if isinstance(audit.get("config"), dict) else {}
-        entries.append(
-            {
-                "key": variant,
-                "zip_name": str(data.get("zip_name") or ""),
-                "image_size_bytes": int(audit.get("image_size_bytes") or 0),
-                "modules_count": int(audit.get("modules_count") or 0),
-                "dtbs_count": int(audit.get("dtbs_count") or 0),
-                "lto": str(cfg.get("lto") or ""),
-                "cfi": str(cfg.get("cfi") or ""),
-                "ksu": str(cfg.get("ksu") or ""),
-                "susfs": str(cfg.get("susfs") or ""),
-                "nomount": str(cfg.get("nomount") or ""),
-                "tcp_cong": str(cfg.get("tcp_cong") or ""),
-                "tracked": dict(cfg.get("tracked") or {}),
-            }
-        )
+        entry = {
+            "key": variant,
+            "zip_name": str(data.get("zip_name") or ""),
+            "image_size_bytes": int(audit.get("image_size_bytes") or 0),
+            "modules_count": int(audit.get("modules_count") or 0),
+            "dtbs_count": int(audit.get("dtbs_count") or 0),
+            "lto": str(cfg.get("lto") or ""),
+            "cfi": str(cfg.get("cfi") or ""),
+            "ksu": str(cfg.get("ksu") or ""),
+            "susfs": str(cfg.get("susfs") or ""),
+            "nomount": str(cfg.get("nomount") or ""),
+            "tcp_cong": str(cfg.get("tcp_cong") or ""),
+            "tracked": dict(cfg.get("tracked") or {}),
+        }
+        if isinstance(stats.get("duration_seconds"), int):
+            entry["duration_seconds"] = stats["duration_seconds"]
+        if isinstance(stats.get("ccache_hit_rate_pct"), (int, float)):
+            entry["ccache_hit_rate_pct"] = round(float(stats["ccache_hit_rate_pct"]), 1)
+        entries.append(entry)
 
-    return {
+    snap: dict[str, Any] = {
         "v": 1,
         "device": device,
         "source": source,
         "entries": entries,
     }
+    if kernel_repo:
+        snap["kernel_repo"] = kernel_repo
+    if kernel_commit:
+        snap["kernel_commit"] = kernel_commit
+    return snap
 
 
 def collect_reproduce_snapshot(artifacts_dir: Path) -> dict[str, Any]:
@@ -187,15 +254,107 @@ def find_previous_release_audit(
         tag = str(rel.get("tag_name") or "")
         if current_tag and tag == current_tag:
             continue
-        parsed = parse_audit_marker(str(rel.get("body") or ""))
+        body = str(rel.get("body") or "")
+        parsed = parse_audit_marker(body)
         if not parsed:
             continue
         if str(parsed.get("source") or "") != source:
             continue
         if device and str(parsed.get("device") or "") not in ("", device):
             continue
+        if not parsed.get("kernel_commit"):
+            fb_repo, fb_commit = extract_kernel_source_from_body(body)
+            if fb_commit:
+                parsed = dict(parsed)
+                parsed["kernel_commit"] = fb_commit
+                if fb_repo and not parsed.get("kernel_repo"):
+                    parsed["kernel_repo"] = fb_repo
         return tag, parsed
     return None
+
+
+def fetch_inter_release_changelog(
+    kernel_repo: str,
+    prev_commit: str,
+    cur_commit: str,
+    *,
+    token: str = "",
+    max_commits: int = MAX_CHANGELOG_COMMITS,
+    getter: Callable[..., str] = _http_get_text,
+) -> dict[str, Any] | None:
+    """Fetch upstream kernel commits between prev_commit and cur_commit via GitHub Compare API."""
+    repo = normalize_github_repo(kernel_repo)
+    prev = str(prev_commit or "").strip()
+    cur = str(cur_commit or "").strip()
+    if not repo or not prev or not cur:
+        return None
+    if prev.lower() == cur.lower() or cur.lower().startswith(prev.lower()) or prev.lower().startswith(cur.lower()):
+        return {"status": "identical", "repo": repo, "prev": prev[:12], "cur": cur[:12], "commits": [], "total_commits": 0, "compare_url": ""}
+
+    headers = github_headers(token, user_agent="kernel-builder-release-diff")
+    spec = f"{urllib.parse.quote(prev, safe='')}...{urllib.parse.quote(cur, safe='')}"
+    url = f"https://api.github.com/repos/{repo}/compare/{spec}"
+    try:
+        payload = json.loads(getter(url, headers=headers))
+    except (urllib.error.URLError, json.JSONDecodeError, OSError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+
+    raw_commits = payload.get("commits") if isinstance(payload.get("commits"), list) else []
+    non_merge = [c for c in raw_commits if isinstance(c, dict) and len(c.get("parents") or []) <= 1]
+    selected = non_merge if non_merge else [c for c in raw_commits if isinstance(c, dict)]
+    # Show newest commits first.
+    selected = list(reversed(selected))
+
+    entries: list[dict[str, str]] = []
+    for item in selected[:max_commits]:
+        sha = str(item.get("sha") or "")
+        msg = str(((item.get("commit") or {}).get("message") or "")).splitlines()
+        subject = msg[0].strip() if msg else ""
+        if sha and subject:
+            entries.append(
+                {
+                    "sha": sha[:10],
+                    "subject": subject,
+                    "url": str(item.get("html_url") or f"https://github.com/{repo}/commit/{sha}"),
+                }
+            )
+    total = int(payload.get("total_commits") or len(raw_commits))
+    return {
+        "status": str(payload.get("status") or "ahead"),
+        "repo": repo,
+        "prev": prev[:12],
+        "cur": cur[:12],
+        "total_commits": total,
+        "commits": entries,
+        "compare_url": str(payload.get("html_url") or f"https://github.com/{repo}/compare/{prev[:12]}...{cur[:12]}"),
+    }
+
+
+def render_changelog_markdown(changelog: dict[str, Any] | None, previous_tag: str) -> str:
+    if not changelog:
+        return ""
+    if changelog.get("status") == "identical":
+        return f"No new upstream kernel commits since `{previous_tag}` (`{changelog['cur']}`).\n"
+    commits = changelog.get("commits") or []
+    total = int(changelog.get("total_commits") or len(commits))
+    if not commits:
+        return ""
+    compare_url = str(changelog.get("compare_url") or "")
+    lines = [
+        "<details>",
+        f"<summary>Changes since {previous_tag} ({total} kernel commit(s))</summary>",
+        "",
+    ]
+    for item in commits:
+        lines.append(f"- [`{item['sha']}`]({item['url']}) {item['subject']}")
+    if total > len(commits):
+        lines.append(f"- *(+{total - len(commits)} more commits)*")
+    if compare_url:
+        lines.extend(["", f"Full compare: `{changelog['prev']}...{changelog['cur']}` ([GitHub diff]({compare_url}))"])
+    lines.extend(["", "</details>", ""])
+    return "\n".join(lines)
 
 
 def _fmt_mib(size_bytes: int) -> str:
@@ -300,11 +459,16 @@ def diff_snapshots(
     }
 
 
-def render_diff_markdown(diff: dict[str, Any]) -> str:
+def render_diff_markdown(
+    diff: dict[str, Any],
+    *,
+    changelog: dict[str, Any] | None = None,
+) -> str:
     rows = diff.get("rows") or []
-    if not rows:
-        return ""
     prev_tag = str(diff.get("previous_tag") or "previous")
+    changelog_md = render_changelog_markdown(changelog, prev_tag)
+    if not rows and not changelog_md:
+        return ""
     lines = [f"### Diff vs Previous Release (`{prev_tag}`)", ""]
     warnings = diff.get("warnings") or []
     if warnings:
@@ -313,34 +477,38 @@ def render_diff_markdown(diff: dict[str, Any]) -> str:
             lines.append(f"> - Regression alert — {item}")
         lines.append("")
 
-    lines.extend(["| Target | Image Size | Modules | DTBs | Key `.config` Changes |", "| --- | --- | --- | --- | --- |"])
-    for row in rows:
-        if row["cur_img"] > 0 and row["prev_img"] > 0:
-            img_cell = f"`{_fmt_mib(row['cur_img'])}` (`{_fmt_signed_mib(row['img_delta'])}`)"
-        elif row["cur_img"] > 0:
-            img_cell = f"`{_fmt_mib(row['cur_img'])}`"
-        else:
-            img_cell = "n/a"
-        mod_cell = (
-            f"`{row['cur_mod']}` (`{_fmt_signed_int(row['mod_delta'])}`)"
-            if (row["cur_mod"] > 0 or row["prev_mod"] > 0)
-            else "n/a"
-        )
-        dtb_cell = (
-            f"`{row['cur_dtb']}` (`{_fmt_signed_int(row['dtb_delta'])}`)"
-            if (row["cur_dtb"] > 0 or row["prev_dtb"] > 0)
-            else "n/a"
-        )
-        changes = row["cfg_changes"]
-        if changes:
-            shown = ", ".join(f"`{c}`" for c in changes[:6])
-            if len(changes) > 6:
-                shown += f" (+{len(changes) - 6} more)"
-            cfg_cell = shown
-        else:
-            cfg_cell = "No tracked changes"
-        lines.append(f"| `{row['key']}` | {img_cell} | {mod_cell} | {dtb_cell} | {cfg_cell} |")
-    lines.append("")
+    if rows:
+        lines.extend(["| Target | Image Size | Modules | DTBs | Key `.config` Changes |", "| --- | --- | --- | --- | --- |"])
+        for row in rows:
+            if row["cur_img"] > 0 and row["prev_img"] > 0:
+                img_cell = f"`{_fmt_mib(row['cur_img'])}` (`{_fmt_signed_mib(row['img_delta'])}`)"
+            elif row["cur_img"] > 0:
+                img_cell = f"`{_fmt_mib(row['cur_img'])}`"
+            else:
+                img_cell = "n/a"
+            mod_cell = (
+                f"`{row['cur_mod']}` (`{_fmt_signed_int(row['mod_delta'])}`)"
+                if (row["cur_mod"] > 0 or row["prev_mod"] > 0)
+                else "n/a"
+            )
+            dtb_cell = (
+                f"`{row['cur_dtb']}` (`{_fmt_signed_int(row['dtb_delta'])}`)"
+                if (row["cur_dtb"] > 0 or row["prev_dtb"] > 0)
+                else "n/a"
+            )
+            changes = row["cfg_changes"]
+            if changes:
+                shown = ", ".join(f"`{c}`" for c in changes[:6])
+                if len(changes) > 6:
+                    shown += f" (+{len(changes) - 6} more)"
+                cfg_cell = shown
+            else:
+                cfg_cell = "No tracked changes"
+            lines.append(f"| `{row['key']}` | {img_cell} | {mod_cell} | {dtb_cell} | {cfg_cell} |")
+        lines.append("")
+    if changelog_md:
+        lines.append(changelog_md.rstrip("\n"))
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -367,7 +535,13 @@ def main(argv: list[str] | None = None) -> int:
         if prev is not None:
             prev_tag, prev_snapshot = prev
             diff = diff_snapshots(current, prev_snapshot, prev_tag)
-            md = render_diff_markdown(diff)
+            changelog = fetch_inter_release_changelog(
+                str(current.get("kernel_repo") or prev_snapshot.get("kernel_repo") or ""),
+                str(prev_snapshot.get("kernel_commit") or ""),
+                str(current.get("kernel_commit") or ""),
+                token=token,
+            )
+            md = render_diff_markdown(diff, changelog=changelog)
 
     if args.markdown_out is not None:
         args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
