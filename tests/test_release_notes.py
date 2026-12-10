@@ -206,6 +206,98 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn("- `abc1234` arm64: test change", md)
             self.assertIn("- `deadbee` marble: pzqqt change", md)
 
+    def test_auto_generates_release_titles_for_aospa_lowercase_roms_and_pzqqt(self) -> None:
+        cases = [
+            (
+                "build-manifest.json",
+                {"device": {"key": "marble"}, "source": {"key": "aospa-shadedark", "display": "AOSPA"}, "manager": {"key": "kernelsu"}},
+                "marble-AOSPA-kernelsu",
+            ),
+            (
+                "build-manifest.json",
+                {"device": {"key": "marble"}, "source": {"key": "lunaris", "display": "Lunaris"}, "manager": {"key": "kernelsu-next"}},
+                "marble-lunaris-kernelsu-next",
+            ),
+            (
+                "build-manifest.json",
+                {"device": {"key": "marble"}, "source": {"key": "evolutionx", "display": "Evolution X"}, "manager": {"key": "none"}},
+                "marble-evolutionx-stock",
+            ),
+            (
+                "build-manifest.json",
+                {"device": {"key": "marble"}, "source": {"key": "lineage", "display": "LineageOS"}, "manager": {"key": "kernelsu,kernelsu-next"}},
+                "marble-lineage-multi",
+            ),
+            (
+                "pzqqt-manifest.json",
+                {"variant_label": "Melt", "kernel_release": "5.10.275-Glow-v5.3-1", "zip_name": "Melt-marble-ci-20261210-82fe665b8ee1.zip"},
+                "Melt-marble-v5.3-ci",
+            ),
+            (
+                "pzqqt-manifest.json",
+                {"variant_label": "Bouquet", "kernel_release": "5.10.275-Bouquet", "zip_name": "Bouquet-Kernel-ci-20261210-82fe665b8ee1.zip"},
+                "Bouquet-marble-ci",
+            ),
+        ]
+        for fname, payload, expected in cases:
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as tmp_str:
+                tmp = Path(tmp_str)
+                art = tmp / "artifacts" / "job"
+                art.mkdir(parents=True)
+                (art / fname).write_text(json.dumps(payload), encoding="utf-8")
+                notes_out = tmp / "notes.md"
+                title_out = tmp / "title.txt"
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(SCRIPT),
+                        "--artifacts-dir",
+                        str(tmp / "artifacts"),
+                        "--output",
+                        str(notes_out),
+                        "--title-out",
+                        str(title_out),
+                        "--fallback-title",
+                        "fallback-title",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(title_out.read_text(encoding="utf-8").strip(), expected)
+
+        # Fallback title when no manifests exist
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            art = tmp / "artifacts"
+            art.mkdir()
+            title_out = tmp / "title.txt"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--artifacts-dir",
+                    str(art),
+                    "--output",
+                    str(tmp / "notes.md"),
+                    "--title-out",
+                    str(title_out),
+                    "--fallback-title",
+                    "marble kernel r99",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(title_out.read_text(encoding="utf-8").strip(), "marble kernel r99")
+
+        # publish-release action wires --title-out release-title.txt into gh release create
+        pub_action = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("--title-out release-title.txt", pub_action)
+        self.assertIn('--title "${effective_title}"', pub_action)
+
 
 if __name__ == "__main__":
     unittest.main()

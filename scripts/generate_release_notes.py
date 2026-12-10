@@ -61,6 +61,90 @@ def _parse_susfs_ver(raw: str) -> str:
     return match.group(1) if match else (raw or "").strip()
 
 
+_VERSION_TOKEN_RE = re.compile(r"(?:^|[-_ ])(v\d+(?:\.\d+)*)(?=$|[-_ ])", re.IGNORECASE)
+
+
+def _format_standard_source_label(source: dict) -> str:
+    key = str(source.get("key") or "").strip().lower()
+    if key in {"aospa-shadedark", "aospa"}:
+        return "AOSPA"
+    if key:
+        return key
+    display = str(source.get("display") or "").strip()
+    if display.lower() == "aospa":
+        return "AOSPA"
+    return display.lower() or "kernel"
+
+
+def _format_standard_manager_label(manager: dict) -> str:
+    raw_key = str(manager.get("key") or "").strip().lower()
+    parts = [p.strip() for p in raw_key.split(",") if p.strip() and p.strip() != "none"]
+    if len(parts) > 1:
+        return "multi"
+    if len(parts) == 1:
+        return parts[0]
+    return "stock"
+
+
+def _title_for_standard_manifest(data: dict) -> tuple[str, str, str]:
+    device = str((data.get("device") or {}).get("key") or "marble").strip().lower() or "marble"
+    source = _format_standard_source_label(data.get("source") or {})
+    manager = _format_standard_manager_label(data.get("manager") or {})
+    return device, source, manager
+
+
+def _title_for_pzqqt_manifest(data: dict) -> str:
+    variant = str(data.get("variant_label") or "").strip()
+    if not variant:
+        zip_name = str(data.get("zip_name") or "")
+        variant = "Melt" if zip_name.lower().startswith("melt") else "Bouquet"
+    else:
+        variant = variant[:1].upper() + variant[1:].lower()
+    device = str(data.get("device") or "marble").strip().lower() or "marble"
+    uname = str(data.get("kernel_release") or "")
+    match = _VERSION_TOKEN_RE.search(uname)
+    if match:
+        ver = match.group(1).lower()
+        return f"{variant}-{device}-{ver}-ci"
+    return f"{variant}-{device}-ci"
+
+
+def generate_release_title(artifacts_dir: Path, *, fallback: str = "") -> str:
+    """Derive a concise release title from build-manifest.json / pzqqt-manifest.json."""
+    std_manifests = sorted(artifacts_dir.rglob("build-manifest.json"))
+    pzqqt_manifests = sorted(artifacts_dir.rglob("pzqqt-manifest.json"))
+
+    titles: list[str] = []
+    if std_manifests:
+        entries = [_title_for_standard_manifest(json.loads(p.read_text(encoding="utf-8"))) for p in std_manifests]
+        devices = list(dict.fromkeys(d for d, _, _ in entries))
+        sources = list(dict.fromkeys(s for _, s, _ in entries))
+        managers = list(dict.fromkeys(m for _, _, m in entries))
+        if len(entries) == 1:
+            d, s, m = entries[0]
+            titles.append(f"{d}-{s}-{m}")
+        elif len(devices) == 1 and len(sources) == 1:
+            mgr = managers[0] if len(managers) == 1 else "multi"
+            titles.append(f"{devices[0]}-{sources[0]}-{mgr}")
+        elif len(devices) == 1 and len(managers) == 1:
+            src_part = "+".join(sources) if len(sources) <= 3 else "multi"
+            titles.append(f"{devices[0]}-{src_part}-{managers[0]}")
+        else:
+            for d, s, m in entries:
+                t = f"{d}-{s}-{m}"
+                if t not in titles:
+                    titles.append(t)
+
+    for path in pzqqt_manifests:
+        t = _title_for_pzqqt_manifest(json.loads(path.read_text(encoding="utf-8")))
+        if t not in titles:
+            titles.append(t)
+
+    if titles:
+        return " / ".join(titles)
+    return fallback.strip()
+
+
 def _md_escape(value: str) -> str:
     return (value or "").replace("|", "\\|").replace("\n", " ").strip()
 
@@ -402,6 +486,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fingerprint", default="", help="Optional auto-build upstream fingerprint marker")
     parser.add_argument("--diff-file", type=Path, default=None, help="Optional Markdown file with diff vs previous release")
     parser.add_argument("--repository", default="", help="Optional GitHub repository (owner/repo) for SLSA verify command")
+    parser.add_argument("--title-out", type=Path, default=None, help="Optional destination file for auto-generated release title")
+    parser.add_argument("--fallback-title", default="", help="Fallback release title if no manifests are found")
     args = parser.parse_args(argv)
 
     diff_md = ""
@@ -419,6 +505,10 @@ def main(argv: list[str] | None = None) -> int:
         repository=args.repository,
     )
     args.output.write_text(notes, encoding="utf-8")
+    if args.title_out is not None:
+        title = generate_release_title(args.artifacts_dir, fallback=args.fallback_title)
+        args.title_out.parent.mkdir(parents=True, exist_ok=True)
+        args.title_out.write_text(f"{title}\n" if title else "", encoding="utf-8")
     return 0
 
 

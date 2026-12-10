@@ -50,7 +50,7 @@ runs:
         RUN_URL: ${{ inputs.run_url }}
       run: |
         set -euo pipefail
-        rm -rf ota-out release-diff.md release-notes.md
+        rm -rf ota-out release-diff.md release-notes.md release-title.txt
         python3 scripts/generate_ota_json.py \
           --artifacts-dir "${ARTIFACTS_DIR}" \
           --output-dir ota-out \
@@ -83,6 +83,8 @@ runs:
         notes_args=(
           --artifacts-dir "${ARTIFACTS_DIR}"
           --output release-notes.md
+          --title-out release-title.txt
+          --fallback-title "${RELEASE_TITLE}"
           --run-number "${GITHUB_RUN_NUMBER}"
           --run-url "${RUN_URL}"
           --ota-url "${ota_url}"
@@ -94,6 +96,12 @@ runs:
         fi
         python3 scripts/generate_release_notes.py "${notes_args[@]}"
 
+        effective_title="${RELEASE_TITLE}"
+        if [[ -s release-title.txt ]]; then
+          effective_title="$(head -n 1 release-title.txt)"
+        fi
+        echo "Release title: ${effective_title}"
+
         release_flags=()
         if [[ "${RELEASE_DRAFT}" == "true" ]]; then
           release_flags+=(--draft)
@@ -101,5 +109,5 @@ runs:
         gh release create "${RELEASE_TAG}" "${files[@]}" \
           "${release_flags[@]}" \
           --target "${GITHUB_SHA}" \
-          --title "${RELEASE_TITLE}" \
+          --title "${effective_title}" \
           --notes-file release-notes.md
