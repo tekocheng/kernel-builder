@@ -66,8 +66,11 @@ git add -- "${files[@]}"
 git commit -m "${commit_message}"
 
 if [[ "${force_with_lease}" == "true" ]]; then
-  git fetch origin "${branch}" 2>/dev/null || true
-  git push --force-with-lease origin "${branch}"
+  # actions/checkout uses a single-branch refspec for main, so plain --force-with-lease
+  # cannot map other branches via remote.origin.fetch and fails with `stale info`.
+  # Pass the exact remote SHA (or empty string if new) explicitly to --force-with-lease.
+  remote_sha="$(git ls-remote --heads origin "refs/heads/${branch}" 2>/dev/null | awk '{print $1; exit}')"
+  git push "--force-with-lease=refs/heads/${branch}:${remote_sha}" origin "${branch}"
 else
   git push -f origin "${branch}"
 fi

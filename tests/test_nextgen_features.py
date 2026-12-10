@@ -464,9 +464,82 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
         helper_text = helper.read_text(encoding="utf-8")
         self.assertIn("not permitted to create or approve pull requests", helper_text)
         self.assertIn("/pull/new/", helper_text)
+        self.assertIn('--force-with-lease=refs/heads/${branch}:${remote_sha}', helper_text)
         for name in ("update-toolchain.yml", "check-updates.yml"):
             text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
             self.assertIn("bash scripts/create_auto_pr.sh", text, name)
+
+        if shutil.which("git"):
+            with tempfile.TemporaryDirectory() as tmp_str:
+                tmp = Path(tmp_str)
+                remote = tmp / "remote.git"
+                seed = tmp / "seed"
+                work = tmp / "work"
+                bin_dir = tmp / "bin"
+                bin_dir.mkdir()
+                gh_stub = bin_dir / "gh"
+                gh_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+                gh_stub.chmod(0o755)
+
+                subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)
+                subprocess.run(["git", "init", "-q", "-b", "main", str(seed)], check=True)
+                (seed / "tracked.txt").write_text("v1\n", encoding="utf-8")
+                subprocess.run(["git", "-C", str(seed), "add", "tracked.txt"], check=True)
+                subprocess.run(
+                    ["git", "-C", str(seed), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
+                    check=True,
+                )
+                subprocess.run(["git", "-C", str(seed), "remote", "add", "origin", str(remote)], check=True)
+                subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "main"], check=True)
+                # Pre-create an existing PR branch on remote
+                subprocess.run(["git", "-C", str(seed), "checkout", "-q", "-b", "chore/bot-pr"], check=True)
+                (seed / "tracked.txt").write_text("v2\n", encoding="utf-8")
+                subprocess.run(
+                    ["git", "-C", str(seed), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "old pr"],
+                    check=True,
+                )
+                subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "chore/bot-pr"], check=True)
+
+                # Single-branch shallow clone mimicking actions/checkout@v7
+                subprocess.run(
+                    ["git", "clone", "-q", "--depth=1", "--single-branch", "--branch", "main", f"file://{remote}", str(work)],
+                    check=True,
+                )
+                (work / "tracked.txt").write_text("v3\n", encoding="utf-8")
+                body = tmp / "body.md"
+                body.write_text("PR body\n", encoding="utf-8")
+                env = os.environ.copy()
+                env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+                for target_branch in ("chore/bot-pr", "chore/new-pr"):
+                    subprocess.run(["git", "-C", str(work), "checkout", "-q", "main"], check=True)
+                    (work / "tracked.txt").write_text(f"v3-{target_branch}\n", encoding="utf-8")
+                    res = subprocess.run(
+                        [
+                            "bash",
+                            str(helper),
+                            "--branch",
+                            target_branch,
+                            "--base",
+                            "main",
+                            "--title",
+                            "chore: update",
+                            "--body-file",
+                            str(body),
+                            "--file",
+                            "tracked.txt",
+                            "--force-with-lease",
+                        ],
+                        cwd=work,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+                    pushed_content = subprocess.check_output(
+                        ["git", "--git-dir", str(remote), "show", f"{target_branch}:tracked.txt"], text=True
+                    )
+                    self.assertEqual(pushed_content, f"v3-{target_branch}\n")
 
     def test_multi_source_autobuild_matrix_filters_unchanged(self) -> None:
         from scripts import check_autobuild
