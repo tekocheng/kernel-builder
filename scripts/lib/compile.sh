@@ -167,7 +167,7 @@ make_kernel() {
   if [[ "${ENABLE_SUSFS}" == "true" ]] && ! grep -q '^CONFIG_KSU_SUSFS=y$' "${out}/.config"; then
     die "CONFIG_KSU_SUSFS did not stay enabled"
   fi
-  if [[ "${ENABLE_NOMOUNT}" == "true" ]] && ! grep -q '^CONFIG_NOMOUNT=y$' "${out}/.config"; then
+  if [[ "${BUILTIN_NOMOUNT}" != "true" && "${ENABLE_NOMOUNT}" == "true" ]] && ! grep -q '^CONFIG_NOMOUNT=y$' "${out}/.config"; then
     die "CONFIG_NOMOUNT=y did not stay enabled"
   fi
   if [[ "${ENABLE_DROIDSPACES}" == "true" ]]; then

@@ -107,7 +107,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 | `android-r614150` | Google AOSP `main-kernel` (`clang-r614150`, Clang 23.0.1) | Sparse Git checkout | `auto` | Newer AOSP Clang 23 toolchain; opt-in via dropdown. |
 | `llvm-23.1.7` | GitHub `llvm/llvm-project` release (`23.1.7`) | Pinned SHA-256 | `2` | Capped make jobs to stay inside 16 GB runner RAM. |
 | `llvm-slim-23.1.7` | `mirrors.edge.kernel.org` slim LLVM `23.1.7` | Pinned SHA-256 | `2` | Smaller kernel-focused archive; default for Bouquet & Melt. |
-| `alchemist-llvm-23` | `nekoshirro/Alchemist-LLVM` (`lto-20261105`, Clang 23.0.1) | Pinned SHA-256 | `2` | Default for `shinkai`. |
+| `alchemist-llvm-23` | `nekoshirro/Alchemist-LLVM` (`lto-20261128`, Alchemist-LLVM-24) | Pinned SHA-256 | `2` | Default for `shinkai`. |
 
 ---
 
