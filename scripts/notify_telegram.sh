@@ -25,6 +25,8 @@ fi
 resolve_topic_from_map() {
   local map_raw="${TELEGRAM_TOPIC_MAP:-}" src_raw="${SOURCE:-}"
   map_raw="${map_raw//$'\r'/}"
+  map_raw="${map_raw//$'\n'/,}"
+  map_raw="${map_raw//$'\t'/,}"
   [[ -n "${map_raw}" && -n "${src_raw}" ]] || return 0
   local src_lc="${src_raw,,}" pair key val
   IFS=', ' read -r -a pairs <<< "${map_raw}"
@@ -38,6 +40,13 @@ resolve_topic_from_map() {
     fi
   done
 }
+
+inline_buttons_lc="${TELEGRAM_INLINE_BUTTONS:-true}"
+inline_buttons_lc="${inline_buttons_lc,,}"
+inline_buttons_lc="${inline_buttons_lc//[[:space:]]/}"
+send_zip_lc="${SEND_ZIP:-true}"
+send_zip_lc="${send_zip_lc,,}"
+send_zip_lc="${send_zip_lc//[[:space:]]/}"
 
 mapped_topic="$(resolve_topic_from_map)"
 default_topic="${mapped_topic:-${TELEGRAM_TOPIC_ID:-${TELEGRAM_THREAD_ID:-}}}"
@@ -140,7 +149,7 @@ if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
 
   [[ -n "${TRIGGER_ACTOR:-}" ]] && text+=$'\n'"Trigger: ${TRIGGER_ACTOR}"
 
-  if [[ "${TELEGRAM_INLINE_BUTTONS:-true}" == "false" && -n "${RUN_URL:-}" ]]; then
+  if [[ "${inline_buttons_lc}" == "false" && -n "${RUN_URL:-}" ]]; then
     text+=$'\n'"${RUN_URL}"
   fi
 elif [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
@@ -268,7 +277,7 @@ PY
 fi
 
 reply_markup_json=""
-if [[ "${TELEGRAM_INLINE_BUTTONS:-true}" != "false" ]]; then
+if [[ "${inline_buttons_lc}" != "false" ]]; then
   reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" 2>/dev/null <<'PY' || true
 import json
 import sys
@@ -348,7 +357,7 @@ send_document() {
     <<< "$(api sendDocument)"
 }
 
-if [[ "${JOB_STATUS:-unknown}" == "success" && "${SEND_ZIP:-true}" != "false" && -s "${zip_path}" ]]; then
+if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_lc}" != "false" && -s "${zip_path}" ]]; then
   size="$(stat -c%s "${zip_path}")"
   if (( size <= max_zip_bytes )); then
     if send_document; then

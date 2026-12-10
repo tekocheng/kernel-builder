@@ -1028,7 +1028,11 @@
       opt.textContent = label;
       sel.appendChild(opt);
     }
-    if (items.some(([v]) => v === prev)) sel.value = prev;
+    if (items.some(([v]) => v === prev)) {
+      sel.value = prev;
+    } else if (wf === "build-aosp.yml" && items.some(([v]) => v === "evolutionx")) {
+      sel.value = "evolutionx";
+    }
   }
 
   function renderComposerChips() {

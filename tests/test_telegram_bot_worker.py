@@ -175,7 +175,122 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(dispatch_call["body"]["inputs"]["nomount"], "stable")
         self.assertEqual(dispatch_call["body"]["inputs"]["droidspaces"], "true")
         self.assertEqual(dispatch_call["body"]["inputs"]["lto"], "full")
-        self.assertEqual(dispatch_call["body"]["inputs"]["extra_kconfig"], "ntsync,mglru")
+        self.assertEqual(dispatch_call["body"]["inputs"]["extra_kconfig"], "ntsync, mglru")
+
+    def test_audit_fixes_status_filter_error_feedback_last_mgr_kconfig_spaces_and_repo_norm(self) -> None:
+        toolchains_cfg = json.loads((ROOT / "config" / "toolchains.json").read_text(encoding="utf-8"))
+        out = self.run_node(
+            """
+            import worker, {
+              parseQuickCommand,
+              repoFromEnv,
+              TOOLCHAINS_PZQQT,
+              TOOLCHAINS_STANDARD,
+            } from './bot/worker.js';
+
+            const kconfigSpaced = parseQuickCommand('aospa', 'ksu kconfig=ntsync, mglru, bbr lto=full');
+            const meltBadTc = parseQuickCommand('melt', 'tc=auto');
+            const meltBadFlag = parseQuickCommand('melt', 'droidspaces');
+            const repoNormUrl = repoFromEnv({ GH_REPO: 'https://github.com/tekocheng/kernel-builder.git/' });
+            let badRepoErr = '';
+            try { repoFromEnv({ GH_REPO: 'not a repo' }); } catch (e) { badRepoErr = e.message; }
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {
+              calls.push({ url: String(url), body: init && init.body ? JSON.parse(init.body) : null });
+              if (String(url).includes('/actions/runs?')) {
+                return new Response(JSON.stringify({
+                  workflow_runs: [
+                    { id: 1, name: 'Validate Builder', run_number: 310, status: 'completed', conclusion: 'success' },
+                    { id: 2, name: 'pages-build-deployment', run_number: 40, status: 'completed', conclusion: 'success' },
+                    { id: 3, name: 'Build Kernel AOSPA', run_number: 28, status: 'in_progress', conclusion: null },
+                    { id: 4, name: 'Build Kernel AOSP', run_number: 65, status: 'completed', conclusion: 'success' },
+                  ],
+                }), { status: 200 });
+              }
+              return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+            };
+
+            const env = {
+              TELEGRAM_BOT_TOKEN: '123:TOK_SECRET',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_tok_secret',
+            };
+
+            // 1. /status filters out Validate Builder & pages-build-deployment
+            await worker.fetch(new Request('https://w.example/', {
+              method: 'POST',
+              headers: { 'X-Telegram-Bot-Api-Secret-Token': 'sec' },
+              body: JSON.stringify({ message: { from: { id: 777 }, chat: { id: 777 }, text: '/status' } }),
+            }), env);
+            const statusMsg = calls.find((c) => c.url.includes('/sendMessage')).body.text;
+
+            // 2. Unchecking last manager sends toast and skips editMessageText
+            calls.length = 0;
+            await worker.fetch(new Request('https://w.example/', {
+              method: 'POST',
+              headers: { 'X-Telegram-Bot-Api-Secret-Token': 'sec' },
+              body: JSON.stringify({
+                callback_query: {
+                  id: 'cb1',
+                  from: { id: 777 },
+                  message: { chat: { id: 777 }, message_id: 10 },
+                  data: 'p:1:ln0ti10:0:m1',
+                },
+              }),
+            }), env);
+            const lastMgrCalls = calls.map((c) => c.url.split('/').pop());
+            const lastMgrToast = calls[0].body.text;
+
+            // 3. Missing GH_TOKEN inside callback sends alert instead of spinning forever
+            calls.length = 0;
+            await worker.fetch(new Request('https://w.example/', {
+              method: 'POST',
+              headers: { 'X-Telegram-Bot-Api-Secret-Token': 'sec' },
+              body: JSON.stringify({
+                callback_query: {
+                  id: 'cb2',
+                  from: { id: 777 },
+                  message: { chat: { id: 777 }, message_id: 10 },
+                  data: 'status:refresh',
+                },
+              }),
+            }), { TELEGRAM_BOT_TOKEN: '123:TOK', TELEGRAM_WEBHOOK_SECRET: 'sec', ALLOWED_USER_IDS: '777' });
+            const missingTokenAlert = calls[0].body;
+
+            console.log(JSON.stringify({
+              toolchainsPzqqt: TOOLCHAINS_PZQQT,
+              toolchainsStd: TOOLCHAINS_STANDARD,
+              kconfigSpaced,
+              meltBadTc,
+              meltBadFlag,
+              repoNormUrl,
+              badRepoErr,
+              statusMsg,
+              lastMgrCalls,
+              lastMgrToast,
+              missingTokenAlert,
+            }));
+            """
+        )
+
+        self.assertEqual(sorted(out["toolchainsPzqqt"]), sorted(toolchains_cfg.keys()))
+        self.assertEqual(sorted(out["toolchainsStd"]), sorted(["auto", *toolchains_cfg.keys()]))
+        self.assertEqual(out["kconfigSpaced"]["inputs"]["extra_kconfig"], "ntsync, mglru, bbr")
+        self.assertIn("error", out["meltBadTc"])
+        self.assertIn("error", out["meltBadFlag"])
+        self.assertEqual(out["repoNormUrl"], "tekocheng/kernel-builder")
+        self.assertIn("owner/repo", out["badRepoErr"])
+        self.assertIn("Build Kernel AOSPA #28", out["statusMsg"])
+        self.assertIn("Build Kernel AOSP #65", out["statusMsg"])
+        self.assertNotIn("Validate Builder", out["statusMsg"])
+        self.assertNotIn("pages-build-deployment", out["statusMsg"])
+        self.assertIn("Updated ", out["statusMsg"])
+        self.assertEqual(out["lastMgrCalls"], ["answerCallbackQuery"])
+        self.assertIn("Minimal 1 manager", out["lastMgrToast"])
+        self.assertTrue(out["missingTokenAlert"]["show_alert"])
+        self.assertIn("GH_TOKEN", out["missingTokenAlert"]["text"])
 
 
 if __name__ == "__main__":

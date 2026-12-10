@@ -420,11 +420,14 @@ def validate() -> list[str]:
                 dead = sorted(set(aux_inputs) - used)
                 require(not dead, f"{aux_wf_name} declares inputs that are never used in jobs: {dead}")
     # Every standalone build workflow must wire all declared dispatch inputs in jobs: and reference no undeclared input.
-    for wf_label, wf_text, wf_inputs in (
+    standalone_checks = [
         ("build-aospa.yml", workflow, aospa_inputs),
         ("build-aosp.yml", aosp_workflow, aosp_inputs),
         ("build-custom.yml", custom_workflow, custom_inputs),
-    ):
+    ]
+    if pzqqt_workflow_path.is_file():
+        standalone_checks.append(("build-pzqqt.yml", pzqqt_workflow, pzqqt_inputs))
+    for wf_label, wf_text, wf_inputs in standalone_checks:
         jobs_match = re.search(r"(?ms)^jobs:\n(.*)$", wf_text)
         require(jobs_match is not None, f"{wf_label} must define a jobs: section")
         used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", jobs_match.group(1)))

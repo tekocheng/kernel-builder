@@ -42,6 +42,28 @@ export const KCONFIG_PRESETS = [
   { bit: 8, key: "ntfs3", label: "ntfs3" },
 ];
 
+export const TOOLCHAINS_PZQQT = [
+  "llvm-slim-23.1.7",
+  "alchemist-llvm-23",
+  "android-r510928",
+  "android-r596125",
+  "android-r614150",
+  "llvm-23.1.7",
+];
+
+export const TOOLCHAINS_STANDARD = ["auto", ...TOOLCHAINS_PZQQT];
+
+const BUILD_WORKFLOW_NAMES = new Set([
+  "Build Kernel AOSPA",
+  "Build Kernel AOSP",
+  "Build Kernel Custom",
+  "Build Kernel Bouquet / Melt",
+  "Smart Auto-Build",
+  "Fast Dry-Run (Patch & Config Check)",
+  "Reproduce Build",
+  "Auto-Retry Watcher",
+]);
+
 const SUSFS_CODES = { l: "latest", s: "stable", n: "none" };
 const NOMOUNT_CODES = { n: "none", s: "stable", d: "dev" };
 const LTO_CODES = { t: "thin", f: "full", n: "none" };
@@ -382,10 +404,24 @@ export function renderMenu(st) {
 }
 
 export function parseQuickCommand(cmd, argsText) {
-  const tokens = String(argsText || "")
+  const rawTokens = String(argsText || "")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
+
+  // Merge comma-separated continuations like "kconfig=ntsync, mglru" into one token.
+  const tokens = [];
+  for (const tok of rawTokens) {
+    if (
+      tokens.length > 0 &&
+      tokens[tokens.length - 1].endsWith(",") &&
+      /^(?:kconfig|extra_kconfig)=/i.test(tokens[tokens.length - 1])
+    ) {
+      tokens[tokens.length - 1] += tok;
+    } else {
+      tokens.push(tok);
+    }
+  }
 
   let st;
   const overrides = {};
@@ -428,7 +464,10 @@ export function parseQuickCommand(cmd, argsText) {
 
   for (const raw of tokens) {
     const low = raw.toLowerCase();
-    if (st.kind !== "z" && mgrAlias[low]) {
+    if (mgrAlias[low]) {
+      if (st.kind === "z") {
+        return { error: "Melt/Bouquet selalu memakai KernelSU bawaan (tidak bisa pilih manager lain)." };
+      }
       if (!managerSet) {
         st.m = 0;
         managerSet = true;
@@ -437,7 +476,10 @@ export function parseQuickCommand(cmd, argsText) {
       continue;
     }
     if (low === "droidspaces") {
-      if (st.kind !== "z") st.d = 1;
+      if (st.kind === "z") {
+        return { error: "Melt/Bouquet tidak mendukung opsi 'droidspaces'." };
+      }
+      st.d = 1;
       continue;
     }
     if (low === "draft") {
@@ -463,15 +505,19 @@ export function parseQuickCommand(cmd, argsText) {
     } else if (key === "susfs") {
       if (!revSusfs[valLow]) return { error: `susfs harus latest, stable, atau none` };
       st.s = revSusfs[valLow];
-    } else if (key === "nomount" && st.kind !== "z") {
+    } else if (key === "nomount") {
+      if (st.kind === "z") return { error: "Melt/Bouquet tidak mendukung opsi 'nomount'." };
       if (!revNomount[valLow]) return { error: `nomount harus none, stable, atau dev` };
       st.nm = revNomount[valLow];
-    } else if (key === "droidspaces" && st.kind !== "z") {
+    } else if (key === "droidspaces") {
+      if (st.kind === "z") return { error: "Melt/Bouquet tidak mendukung opsi 'droidspaces'." };
       st.d = valLow === "true" || valLow === "1" || valLow === "on" ? 1 : 0;
-    } else if (key === "lto" && st.kind !== "z") {
+    } else if (key === "lto") {
+      if (st.kind === "z") return { error: "Melt/Bouquet terkunci pada ThinLTO (tidak bisa ubah lto)." };
       if (!revLto[valLow]) return { error: `lto harus thin, full, atau none` };
       st.l = revLto[valLow];
-    } else if (key === "scope" && st.kind !== "z") {
+    } else if (key === "scope") {
+      if (st.kind === "z") return { error: "Melt/Bouquet tidak mendukung opsi 'scope'." };
       if (!revScope[valLow]) return { error: `scope harus image-only, full, atau image-menu` };
       st.sc = revScope[valLow];
     } else if (key === "hash" || key === "uname_hash") {
@@ -479,13 +525,21 @@ export function parseQuickCommand(cmd, argsText) {
     } else if (key === "draft" || key === "draft_release") {
       st.dr = valLow === "true" || valLow === "1" || valLow === "on" ? 1 : 0;
     } else if (key === "kconfig" || key === "extra_kconfig") {
-      kconfigTokens.push(val);
+      const cleaned = val
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean);
+      kconfigTokens.push(...cleaned);
     } else if (key === "ref" || key === "source_ref" || key === "kernel_ref") {
       if (st.kind === "z") overrides.kernel_ref = val;
       else overrides.source_ref = val;
     } else if (key === "name" || key === "kernel_name") {
       overrides.kernel_name = val;
     } else if (key === "toolchain" || key === "tc") {
+      const allowedTc = st.kind === "z" ? TOOLCHAINS_PZQQT : TOOLCHAINS_STANDARD;
+      if (!allowedTc.includes(val)) {
+        return { error: `Toolchain '${val}' tidak valid. Pilihan: ${allowedTc.join(", ")}` };
+      }
       overrides.toolchain = val;
     } else {
       return { error: `Opsi tidak dikenal: '${key}'` };
@@ -499,8 +553,28 @@ export function parseQuickCommand(cmd, argsText) {
   return buildWorkflowPayload(st, overrides);
 }
 
-function repoFromEnv(env) {
-  return String(env.GH_REPO || DEFAULT_REPO).trim() || DEFAULT_REPO;
+export function repoFromEnv(env) {
+  let raw = String(env.GH_REPO || DEFAULT_REPO).trim();
+  if (!raw) return DEFAULT_REPO;
+  raw = raw
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/\.git$/i, "");
+  if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(raw)) {
+    throw new Error(`GH_REPO tidak valid ('${raw}'); gunakan format owner/repo.`);
+  }
+  return raw;
+}
+
+function sanitizeError(err, env) {
+  let msg = err && err.message ? String(err.message) : String(err || "Unknown error");
+  for (const secret of [env && env.GH_TOKEN, env && env.TELEGRAM_BOT_TOKEN, env && env.TELEGRAM_WEBHOOK_SECRET]) {
+    const s = String(secret || "").trim();
+    if (s && s.length >= 6) {
+      msg = msg.split(s).join("[redacted]");
+    }
+  }
+  return msg.slice(0, 180);
 }
 
 function refFromEnv(env) {
@@ -559,7 +633,7 @@ function statusIcon(run) {
 
 async function renderStatusMessage(env) {
   const repo = repoFromEnv(env);
-  const res = await ghFetch(env, `/repos/${repo}/actions/runs?per_page=6`);
+  const res = await ghFetch(env, `/repos/${repo}/actions/runs?per_page=25`);
   if (!res.ok) {
     return {
       text: `❌ Gagal mengambil status workflow (HTTP ${res.status}).`,
@@ -569,8 +643,8 @@ async function renderStatusMessage(env) {
     };
   }
   const data = await res.json();
-  const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
-  if (runs.length === 0) {
+  const allRuns = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
+  if (allRuns.length === 0) {
     return {
       text: "📊 Belum ada riwayat workflow run.",
       reply_markup: {
@@ -578,7 +652,11 @@ async function renderStatusMessage(env) {
       },
     };
   }
-  const lines = [`📊 Status Workflow (${repo})`, ""];
+  const isActive = (r) => r.status === "in_progress" || r.status === "queued" || r.status === "waiting" || r.status === "pending";
+  const buildRuns = allRuns.filter((r) => isActive(r) || BUILD_WORKFLOW_NAMES.has(r.name));
+  const runs = (buildRuns.length > 0 ? buildRuns : allRuns).slice(0, 6);
+  const stamp = new Date().toISOString().slice(11, 19);
+  const lines = [`📊 Status Build (${repo})`, ""];
   const cancelRow = [];
   for (const r of runs) {
     const state = r.status === "completed" ? r.conclusion || "done" : r.status;
@@ -587,6 +665,7 @@ async function renderStatusMessage(env) {
       cancelRow.push({ text: `🛑 Cancel #${r.run_number}`, callback_data: `cancel:${r.id}` });
     }
   }
+  lines.push("", `Updated ${stamp} UTC`);
   const keyboard = [];
   if (cancelRow.length > 0) keyboard.push(cancelRow);
   keyboard.push([
@@ -655,58 +734,62 @@ async function handleMessage(msg, env) {
   const cmd = match[1].toLowerCase();
   const rest = (match[2] || "").trim();
 
-  if (cmd === "start" || cmd === "help") {
-    const root = renderRootMenu();
-    await tgApi(env, "sendMessage", { ...replyBase, text: helpText(), reply_markup: root.reply_markup });
-    return;
-  }
-
-  if (cmd === "build" || cmd === "menu") {
-    const root = renderRootMenu();
-    await tgApi(env, "sendMessage", { ...replyBase, text: root.text, reply_markup: root.reply_markup });
-    return;
-  }
-
-  if (cmd === "status") {
-    const view = await renderStatusMessage(env);
-    await tgApi(env, "sendMessage", { ...replyBase, text: view.text, reply_markup: view.reply_markup });
-    return;
-  }
-
-  if (cmd === "cancel") {
-    if (!/^\d+$/.test(rest)) {
-      await tgApi(env, "sendMessage", { ...replyBase, text: "Format: /cancel <run_id> (atau pakai /status lalu klik tombol Cancel)." });
+  try {
+    if (cmd === "start" || cmd === "help") {
+      const root = renderRootMenu();
+      await tgApi(env, "sendMessage", { ...replyBase, text: helpText(), reply_markup: root.reply_markup });
       return;
     }
-    const res = await cancelWorkflowRun(env, rest);
-    await tgApi(env, "sendMessage", {
-      ...replyBase,
-      text: res.ok ? `⚠️ Permintaan cancel terkirim untuk run #${rest}.` : `❌ Gagal cancel run #${rest} (${res.error}).`,
-    });
-    return;
-  }
 
-  if (cmd === "aospa" || cmd === "aosp" || cmd === "melt" || cmd === "bouquet") {
-    const parsed = parseQuickCommand(cmd, rest);
-    if (!parsed || parsed.error) {
-      await tgApi(env, "sendMessage", { ...replyBase, text: `❌ ${parsed ? parsed.error : "Perintah tidak valid."}` });
+    if (cmd === "build" || cmd === "menu") {
+      const root = renderRootMenu();
+      await tgApi(env, "sendMessage", { ...replyBase, text: root.text, reply_markup: root.reply_markup });
       return;
     }
-    const dispatched = await dispatchWorkflow(env, parsed);
-    if (dispatched.ok) {
-      await tgApi(env, "sendMessage", {
-        ...replyBase,
-        text: `✅ Workflow dimulai: ${parsed.label}\nTunggu ~15 detik untuk notifikasi 🚀 Build started.`,
-        reply_markup: {
-          inline_keyboard: [[{ text: "📋 Buka Actions", url: dispatched.actionsUrl }]],
-        },
-      });
-    } else {
-      await tgApi(env, "sendMessage", {
-        ...replyBase,
-        text: `❌ Gagal menjalankan ${parsed.workflow}: ${dispatched.error}`,
-      });
+
+    if (cmd === "status") {
+      const view = await renderStatusMessage(env);
+      await tgApi(env, "sendMessage", { ...replyBase, text: view.text, reply_markup: view.reply_markup });
+      return;
     }
+
+    if (cmd === "cancel") {
+      if (!/^\d+$/.test(rest)) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: "Format: /cancel <run_id> (atau pakai /status lalu klik tombol Cancel)." });
+        return;
+      }
+      const res = await cancelWorkflowRun(env, rest);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: res.ok ? `⚠️ Permintaan cancel terkirim untuk run #${rest}.` : `❌ Gagal cancel run #${rest} (${res.error}).`,
+      });
+      return;
+    }
+
+    if (cmd === "aospa" || cmd === "aosp" || cmd === "melt" || cmd === "bouquet") {
+      const parsed = parseQuickCommand(cmd, rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `❌ ${parsed ? parsed.error : "Perintah tidak valid."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      if (dispatched.ok) {
+        await tgApi(env, "sendMessage", {
+          ...replyBase,
+          text: `✅ Workflow dimulai: ${parsed.label}\nTunggu ~15 detik untuk notifikasi 🚀 Build started.`,
+          reply_markup: {
+            inline_keyboard: [[{ text: "📋 Buka Actions", url: dispatched.actionsUrl }]],
+          },
+        });
+      } else {
+        await tgApi(env, "sendMessage", {
+          ...replyBase,
+          text: `❌ Gagal menjalankan ${parsed.workflow}: ${dispatched.error}`,
+        });
+      }
+    }
+  } catch (err) {
+    await tgApi(env, "sendMessage", { ...replyBase, text: `❌ Error: ${sanitizeError(err, env)}` });
   }
 }
 
@@ -730,78 +813,94 @@ async function handleCallback(cb, env) {
     disable_web_page_preview: true,
   };
 
-  if (data === "menu:root") {
-    const root = renderRootMenu();
-    await tgApi(env, "editMessageText", { ...editBase, text: root.text, reply_markup: root.reply_markup });
-    await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
-    return;
-  }
-
-  if (data === "status:refresh") {
-    const view = await renderStatusMessage(env);
-    await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
-    await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Diperbarui" });
-    return;
-  }
-
-  if (data.startsWith("cancel:")) {
-    const runId = data.slice("cancel:".length);
-    if (!/^\d+$/.test(runId)) {
-      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Run ID tidak valid" });
+  try {
+    if (data === "menu:root") {
+      const root = renderRootMenu();
+      await tgApi(env, "editMessageText", { ...editBase, text: root.text, reply_markup: root.reply_markup });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
       return;
     }
-    const res = await cancelWorkflowRun(env, runId);
-    await tgApi(env, "answerCallbackQuery", {
-      callback_query_id: cb.id,
-      text: res.ok ? "Cancel terkirim!" : `Gagal: ${res.error}`,
-      show_alert: !res.ok,
-    });
-    const view = await renderStatusMessage(env);
-    await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
-    return;
-  }
 
-  const decoded = decodeState(data);
-  if (!decoded) {
-    await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Menu kadaluarsa, ketik /build lagi." });
-    return;
-  }
+    if (data === "status:refresh") {
+      const view = await renderStatusMessage(env);
+      await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Diperbarui" });
+      return;
+    }
 
-  if (decoded.action === "go") {
-    const payload = buildWorkflowPayload(decoded.state);
-    const dispatched = await dispatchWorkflow(env, payload);
-    if (dispatched.ok) {
-      await tgApi(env, "editMessageText", {
-        ...editBase,
-        text: [
-          `✅ Build dimulai: ${payload.label}`,
-          `Workflow: ${payload.workflow}`,
-          "Tunggu ~15 detik untuk notifikasi 🚀 Build started.",
-        ].join("\n"),
-        reply_markup: {
-          inline_keyboard: [
-            [
-              { text: "📋 Buka Actions", url: dispatched.actionsUrl },
-              { text: "📊 Status", callback_data: "status:refresh" },
-            ],
-          ],
-        },
-      });
-      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "🚀 Workflow dispatched!" });
-    } else {
+    if (data.startsWith("cancel:")) {
+      const runId = data.slice("cancel:".length);
+      if (!/^\d+$/.test(runId)) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Run ID tidak valid" });
+        return;
+      }
+      const res = await cancelWorkflowRun(env, runId);
       await tgApi(env, "answerCallbackQuery", {
         callback_query_id: cb.id,
-        text: `Gagal: ${dispatched.error}`.slice(0, 190),
-        show_alert: true,
+        text: res.ok ? "Cancel terkirim!" : `Gagal: ${res.error}`,
+        show_alert: !res.ok,
       });
+      const view = await renderStatusMessage(env);
+      await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
+      return;
     }
-    return;
-  }
 
-  const updated = decoded.action ? applyStateAction(decoded.state, decoded.action) : decoded.state;
-  const view = renderMenu(updated);
-  await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
-  await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+    const decoded = decodeState(data);
+    if (!decoded) {
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Menu kadaluarsa, ketik /build lagi." });
+      return;
+    }
+
+    if (decoded.action === "go") {
+      const payload = buildWorkflowPayload(decoded.state);
+      const dispatched = await dispatchWorkflow(env, payload);
+      if (dispatched.ok) {
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: [
+            `✅ Build dimulai: ${payload.label}`,
+            `Workflow: ${payload.workflow}`,
+            "Tunggu ~15 detik untuk notifikasi 🚀 Build started.",
+          ].join("\n"),
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "📋 Buka Actions", url: dispatched.actionsUrl },
+                { text: "📊 Status", callback_data: "status:refresh" },
+              ],
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "🚀 Workflow dispatched!" });
+      } else {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Gagal: ${dispatched.error}`.slice(0, 190),
+          show_alert: true,
+        });
+      }
+      return;
+    }
+
+    const updated = decoded.action ? applyStateAction(decoded.state, decoded.action) : decoded.state;
+    if (decoded.action && decoded.action.startsWith("m") && updated.m === decoded.state.m) {
+      await tgApi(env, "answerCallbackQuery", {
+        callback_query_id: cb.id,
+        text: "Minimal 1 manager harus aktif!",
+        show_alert: false,
+      });
+      return;
+    }
+    const view = renderMenu(updated);
+    await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
+    await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+  } catch (err) {
+    await tgApi(env, "answerCallbackQuery", {
+      callback_query_id: cb.id,
+      text: `Error: ${sanitizeError(err, env)}`.slice(0, 190),
+      show_alert: true,
+    });
+  }
 }
 
 export default {

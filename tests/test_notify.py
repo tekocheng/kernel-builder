@@ -679,6 +679,28 @@ class NotifyTelegramTests(unittest.TestCase):
             )
             self.assertIn("telegram_notify_start: ${{ vars.TELEGRAM_NOTIFY_START }}", wf_text)
 
+    def test_multiline_topic_map_and_case_insensitive_booleans(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            result = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SOURCE="melt",
+                SEND_ZIP="FALSE ",
+                TELEGRAM_INLINE_BUTTONS=" FALSE",
+                TELEGRAM_TOPIC_MAP="aospa-shadedark=12\nevolutionx=34\nmelt=56\n",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="-100999",
+            )
+            self.assertEqual(result.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            stdin = (tmp / "stdin.txt").read_text()
+            self.assertIn("message_thread_id=56", args)
+            self.assertNotIn("reply_markup=", args)
+            self.assertNotIn("sendDocument", stdin)
+            self.assertIn("sendMessage", stdin)
+
 
 if __name__ == "__main__":
     unittest.main()
