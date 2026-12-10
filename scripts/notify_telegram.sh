@@ -92,7 +92,7 @@ fi
 # On success, add the app download page of each selected manager.
 if [[ "${JOB_STATUS:-unknown}" == "success" ]]; then
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  app_lines="$(python3 - "${MANAGERS_JSON:-${root}/config/managers.json}" "${MANAGER:-}" "${release}/manager-commit.txt" 2>/dev/null <<'PY' || true
+  app_lines="$(python3 - "${MANAGERS_JSON:-${root}/config/managers.json}" "${MANAGER:-}" "${release}/manager-version.txt" 2>/dev/null <<'PY' || true
 import json
 import sys
 
@@ -100,22 +100,11 @@ try:
     managers = json.load(open(sys.argv[1]))
 except Exception:
     sys.exit(0)
-# manager-commit.txt holds one commit, or key=commit pairs separated by commas for several managers.
-try:
-    raw = open(sys.argv[3]).read().strip()
-except OSError:
-    raw = ""
-commits = {}
-for part in raw.split(","):
-    key, _, value = part.partition("=")
-    if value:
-        commits[key.strip()] = value.strip()
 names = [n.strip() for n in sys.argv[2].split(",") if n.strip()]
-if raw and "=" not in raw and len(names) == 1:
-    commits[names[0]] = raw
-# manager-version.txt is the number the manager prints while the kernel builds: one number, or key=number pairs.
+# manager-version.txt holds the numeric version printed during the kernel build:
+# either one integer or comma-separated key=number pairs.
 try:
-    raw_versions = open(sys.argv[3].replace("manager-commit.txt", "manager-version.txt")).read().strip()
+    raw_versions = open(sys.argv[3]).read().strip()
 except OSError:
     raw_versions = ""
 versions = {}
@@ -132,14 +121,8 @@ for name in names:
         continue
     entry = managers[key]
     url = entry.get("apk") or (f"https://github.com/{entry['repo']}/releases" if entry.get("repo") else "")
-    commit = commits.get(name) or commits.get(key) or ""
-    # The version the kernel printed during the build comes first. Without it, the short commit as g<8 hex>,
-    # the form manager APK file names carry.
     version = versions.get(name) or versions.get(key) or ""
-    if version:
-        tag = f" ({version})"
-    else:
-        tag = f" (g{commit[:8]})" if len(commit) >= 8 and all(c in "0123456789abcdef" for c in commit) else ""
+    tag = f" ({version})" if version else ""
     if url:
         print(f"{entry.get('display', key)} app: {url}{tag}")
 PY
@@ -154,9 +137,9 @@ PY
     [[ ${#susfs_commit} -ge 8 ]] && susfs_line+=" (${susfs_commit:0:8})"
     text+=$'\n'"${susfs_line}"
   fi
-  ksu_susfs_commit="$(tr -d '[:space:]' < "${release}/manager-susfs-commit.txt" 2>/dev/null || true)"
-  if [[ "${ksu_susfs_commit}" =~ ^[0-9a-fA-F]{8,40}$ ]]; then
-    text+=$'\n'"KernelSU (+SUSFS pin): g${ksu_susfs_commit:0:8}"
+  ksu_susfs_version="$(tr -d '[:space:]' < "${release}/manager-susfs-version.txt" 2>/dev/null || true)"
+  if [[ "${ksu_susfs_version}" =~ ^[0-9]+$ ]]; then
+    text+=$'\n'"KernelSU (+SUSFS pin): ${ksu_susfs_version}"
   fi
   nomount_ref=""
   nomount_sha=""

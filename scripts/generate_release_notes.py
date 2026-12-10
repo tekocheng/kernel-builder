@@ -231,10 +231,18 @@ def _render_pzqqt_section(manifest: dict, managers_cfg: dict) -> list[str]:
     ksu_repo = str(manifest.get("ksu_repo", "tiann/KernelSU"))
     ksu_ref = str(manifest.get("ksu_ref", "main"))
     ksu_commit = _short_commit(str(manifest.get("ksu_commit", "")))
-    ksu_cell = f"`{ksu_repo}@{ksu_ref}` (`{ksu_commit}`)"
+    ksu_ver = str(manifest.get("ksu_version", "")).strip()
+    ksu_meta = f"`{ksu_commit}`" + (f" · ver `{ksu_ver}`" if ksu_ver else "")
+    ksu_cell = f"`{ksu_repo}@{ksu_ref}` ({ksu_meta})"
     ksu_susfs = _short_commit(str(manifest.get("ksu_susfs_commit", "")))
-    if manifest.get("susfs_included") and ksu_susfs and ksu_susfs != "n/a":
-        ksu_cell += f" · +SUSFS pin `{ksu_susfs}`"
+    ksu_susfs_ver = str(manifest.get("ksu_susfs_version", "")).strip()
+    if manifest.get("susfs_included") and ((ksu_susfs and ksu_susfs != "n/a") or ksu_susfs_ver):
+        pin_bits = []
+        if ksu_susfs and ksu_susfs != "n/a":
+            pin_bits.append(f"`{ksu_susfs}`")
+        if ksu_susfs_ver:
+            pin_bits.append(f"ver `{ksu_susfs_ver}`")
+        ksu_cell += f" · +SUSFS pin {' · '.join(pin_bits)}"
     apk_links = _manager_apk_links(managers_cfg, "kernelsu")
     if apk_links and ksu_repo.lower() == "tiann/kernelsu":
         ksu_cell += f" · APK: {', '.join(apk_links)}"

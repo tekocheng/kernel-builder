@@ -214,14 +214,22 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
     toolchain_ver = read_text(release, "toolchain-version.txt", "")
     ksu_raw_commit = read_text(release, "manager-commit.txt", "")
     ksu_commit = shorten_commit_spec(ksu_raw_commit)
+    ksu_version = read_text(release, "manager-version.txt", "")
     ksu_susfs_commit = shorten_commit_spec(read_text(release, "manager-susfs-commit.txt", ""))
+    ksu_susfs_version = read_text(release, "manager-susfs-version.txt", "")
     susfs_raw_commit = read_text(release, "susfs-commit.txt", "")
     susfs_commit = shorten_commit_spec(susfs_raw_commit)
     susfs_version = parse_susfs_version(read_text(release, "susfs-version.txt", ""))
 
-    ksu_cell = f"`{ksu_repo}@{ksu_ref}` (`{ksu_commit}`)"
-    if susfs_included and ksu_susfs_commit and ksu_susfs_commit != "n/a":
-        ksu_cell += f" · +SUSFS pinned: `{ksu_susfs_commit}`"
+    ksu_meta = f"`{ksu_commit}`" + (f" · ver `{ksu_version}`" if ksu_version else "")
+    ksu_cell = f"`{ksu_repo}@{ksu_ref}` ({ksu_meta})"
+    if susfs_included and ((ksu_susfs_commit and ksu_susfs_commit != "n/a") or ksu_susfs_version):
+        pin_parts = []
+        if ksu_susfs_commit and ksu_susfs_commit != "n/a":
+            pin_parts.append(f"`{ksu_susfs_commit}`")
+        if ksu_susfs_version:
+            pin_parts.append(f"ver `{ksu_susfs_version}`")
+        ksu_cell += f" · +SUSFS pinned: {' · '.join(pin_parts)}"
 
     if susfs_included:
         susfs_bits = [f"`{susfs_channel or 'enabled'}`", f"`{susfs_branch}`"]
@@ -321,7 +329,9 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         "ksu_repo": ksu_repo,
         "ksu_ref": ksu_ref,
         "ksu_commit": ksu_commit,
+        "ksu_version": ksu_version,
         "ksu_susfs_commit": ksu_susfs_commit if susfs_included else "",
+        "ksu_susfs_version": ksu_susfs_version if susfs_included else "",
         "susfs_included": susfs_included,
         "susfs_channel": susfs_channel,
         "susfs_branch": susfs_branch,

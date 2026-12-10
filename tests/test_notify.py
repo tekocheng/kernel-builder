@@ -131,7 +131,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("KernelSU app: https://example.invalid/ksu", args)
             self.assertIn("SukiSU Nova app: https://github.com/owner/nova/releases", args)
 
-    def test_app_links_show_the_manager_commit(self) -> None:
+    def test_app_links_omit_commit_hashes_when_version_missing(self) -> None:
         sha_a, sha_b = "9041b540" + "a" * 32, "448405a1" + "b" * 32
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
@@ -142,10 +142,12 @@ class NotifyTelegramTests(unittest.TestCase):
                 TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false",
             )
             args = (tmp / "args.txt").read_text()
-            self.assertIn("KernelSU app: https://example.invalid/ksu (g9041b540)", args)
-            self.assertIn("KernelSU-Next app: https://example.invalid/next (g448405a1)", args)
+            self.assertIn("KernelSU app: https://example.invalid/ksu\n", args)
+            self.assertIn("KernelSU-Next app: https://example.invalid/next\n", args)
+            self.assertNotIn("g9041b540", args)
+            self.assertNotIn("g448405a1", args)
 
-    def test_single_manager_commit_is_shown(self) -> None:
+    def test_single_manager_commit_without_version_omits_hash_suffix(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             self.make_release(tmp)
@@ -154,7 +156,9 @@ class NotifyTelegramTests(unittest.TestCase):
                 tmp, JOB_STATUS="success", MANAGER="kernelsu", MANAGERS_JSON=self.managers_file(tmp),
                 TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false",
             )
-            self.assertIn("https://example.invalid/ksu (g339c2ac7)", (tmp / "args.txt").read_text())
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("KernelSU app: https://example.invalid/ksu\n", args)
+            self.assertNotIn("g339c2ac7", args)
 
     def test_unknown_manager_commit_adds_no_suffix(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -269,14 +273,16 @@ class NotifyTelegramTests(unittest.TestCase):
             self.run_script(tmp, JOB_STATUS="success", MANAGER="kernelsu-next", MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
             self.assertIn("KernelSU-Next app: https://example.invalid/next (33757)", (tmp / "args.txt").read_text())
 
-    def test_empty_manager_version_keeps_the_commit_form(self) -> None:
+    def test_empty_manager_version_omits_hash_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             release = self.make_release(tmp).parent
             (release / "manager-commit.txt").write_text("9041b540" + "a" * 32 + "\n")
             (release / "manager-version.txt").write_text("\n")
             self.run_script(tmp, JOB_STATUS="success", MANAGER="kernelsu", MANAGERS_JSON=self.managers_file(tmp), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1", SEND_ZIP="false")
-            self.assertIn("KernelSU app: https://example.invalid/ksu (g9041b540)", (tmp / "args.txt").read_text())
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("KernelSU app: https://example.invalid/ksu\n", args)
+            self.assertNotIn("g9041b540", args)
 
     def test_send_zip_false_sends_only_the_message(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -392,13 +398,14 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("chat_id=@mychannel", args)
             self.assertEqual(args.count("message_thread_id="), 1)
 
-    def test_pinned_susfs_kernelsu_commit_is_reported(self) -> None:
+    def test_pinned_susfs_kernelsu_version_is_reported_without_hash(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             rel = self.make_release(tmp).parent
             (rel / "susfs-version.txt").write_text('#define SUSFS_VERSION "v2.4.0"\n', encoding="utf-8")
             (rel / "susfs-commit.txt").write_text("45a057536ddba12fd59fb583a8f5375f83be703e\n", encoding="utf-8")
             (rel / "manager-susfs-commit.txt").write_text("019a3c0103a8f8d56675546016c4073d0fd18352\n", encoding="utf-8")
+            (rel / "manager-susfs-version.txt").write_text("32598\n", encoding="utf-8")
             result = self.run_script(
                 tmp,
                 JOB_STATUS="success",
@@ -410,7 +417,27 @@ class NotifyTelegramTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0)
             args = (tmp / "args.txt").read_text()
-            self.assertIn("KernelSU (+SUSFS pin): g019a3c01", args)
+            self.assertIn("KernelSU (+SUSFS pin): 32598", args)
+            self.assertNotIn("g019a3c01", args)
+
+            # Without manager-susfs-version.txt, never fall back to a commit hash
+            tmp2 = Path(d) / "no-pin-ver"
+            tmp2.mkdir()
+            rel2 = self.make_release(tmp2).parent
+            (rel2 / "manager-susfs-commit.txt").write_text("019a3c0103a8f8d56675546016c4073d0fd18352\n", encoding="utf-8")
+            result2 = self.run_script(
+                tmp2,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                MANAGER="kernelsu",
+                MANAGERS_JSON=self.managers_file(tmp2),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(result2.returncode, 0)
+            args2 = (tmp2 / "args.txt").read_text()
+            self.assertNotIn("KernelSU (+SUSFS pin):", args2)
+            self.assertNotIn("g019a3c01", args2)
 
     def test_extra_kconfig_is_reported_on_success(self) -> None:
         with tempfile.TemporaryDirectory() as d:

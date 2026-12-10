@@ -302,6 +302,71 @@ class PzqqtWorkflowTests(unittest.TestCase):
         for name in assigned:
             self.assertNotIn("multi", name)
 
+    def test_extract_ksu_version_and_record_manager_version_support_all_managers(self) -> None:
+        ci_text = PZQQT_CI.read_text(encoding="utf-8")
+        self.assertIn("release/manager-version.txt", ci_text)
+        self.assertIn("manager-susfs-version.txt", ci_text)
+        fn_match = re.search(r"(?ms)^extract_ksu_version\(\) \{.*?^\}\n", ci_text)
+        self.assertIsNotNone(fn_match)
+        fn_src = fn_match.group(0)
+
+        patches_text = (ROOT / "scripts" / "lib" / "patches.sh").read_text(encoding="utf-8")
+        rec_match = re.search(r"(?ms)^record_manager_version\(\) \{.*?^\}\n", patches_text)
+        self.assertIsNotNone(rec_match)
+        rec_src = rec_match.group(0)
+
+        samples = [
+            ("-- KernelSU version: 32762\n", "32762"),
+            ("-- KernelSU-Next version: 33760\n", "33760"),
+            ("-- SukiSU version: 42310 [v3.0.0-abcdef0@main]\n", "42310"),
+            ("-- BakaSU version code: 31850\n-- BakaSU version name: v3.0.0\n", "31850"),
+            ("-- KernelSU-Next version fallback: 1\n", ""),
+        ]
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            for idx, (log_body, expected) in enumerate(samples):
+                log_file = tmp / f"build-{idx}.log"
+                log_file.write_text(log_body, encoding="utf-8")
+                out = subprocess.run(
+                    ["bash", "-euo", "pipefail", "-c", f'{fn_src}\nextract_ksu_version "{log_file}"'],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+                self.assertEqual(out, expected, f"extract_ksu_version failed on {log_body!r}")
+
+                kdir = tmp / f"kdir-{idx}"
+                (kdir / "out").mkdir(parents=True)
+                (kdir / "out" / "make-output.log").write_text(log_body, encoding="utf-8")
+                rel = tmp / f"rel-{idx}"
+                rel.mkdir()
+                subprocess.run(
+                    ["bash", "-euo", "pipefail", "-c", f'KERNEL_DIR="{kdir}" RELEASE="{rel}"\n{rec_src}\nrecord_manager_version'],
+                    check=True,
+                )
+                self.assertEqual((rel / "manager-version.txt").read_text(encoding="utf-8").strip(), expected)
+
+            # Fallback to git commit count when build log has no version line
+            repo = tmp / "ksu-git"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            for n in range(3):
+                (repo / "f").write_text(f"{n}\n", encoding="utf-8")
+                subprocess.run(["git", "-C", str(repo), "add", "f"], check=True)
+                subprocess.run(
+                    ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", f"c{n}"],
+                    check=True,
+                )
+            empty_log = tmp / "empty.log"
+            empty_log.write_text("  LD vmlinux\n", encoding="utf-8")
+            fallback_out = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", f'{fn_src}\nextract_ksu_version "{empty_log}" "{repo}"'],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            self.assertEqual(fallback_out, "30003")
+
 
 if __name__ == "__main__":
     unittest.main()

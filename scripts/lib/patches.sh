@@ -84,12 +84,14 @@ record_manager_commit() {
   fi
 }
 
-# The manager prints "-- <name> version: <number>" while the kernel builds (for example KernelSU-Next version: 33757).
-# Keep that number for the notification; an empty file means it was not found.
+# The manager prints "-- <name> version: <number>" (or "version code: <number>" / "<number> [...]")
+# while the kernel builds (KernelSU, KernelSU-Next, SukiSU-Nova, BakaSU).
+# Keep only that numeric version for notifications and metadata; an empty file means it was not found.
 record_manager_version() {
   local log_file="${KERNEL_DIR}/out/make-output.log" version=""
   if [[ -f "${log_file}" ]]; then
-    version="$(grep -m1 -E '^-- .*SU[^:]* version: [0-9]+ *$' "${log_file}" 2>/dev/null | sed -E 's/.* version: ([0-9]+) *$/\1/' || true)"
+    version="$(grep -m1 -E '^-- .*SU[^:]* version( code)?: [0-9]+' "${log_file}" 2>/dev/null \
+      | sed -E 's/^-- .*SU[^:]* version( code)?: ([0-9]+).*/\2/' || true)"
   fi
   printf '%s\n' "${version}" > "${RELEASE}/manager-version.txt"
 }

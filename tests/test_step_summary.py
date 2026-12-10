@@ -176,7 +176,9 @@ class StepSummaryTests(unittest.TestCase):
             (release / "kernel-release.txt").write_text("5.10.240-Bouquet\n", encoding="utf-8")
             (release / "proc-version.txt").write_text("Linux version 5.10.240-Bouquet\n", encoding="utf-8")
             (release / "manager-commit.txt").write_text("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n", encoding="utf-8")
+            (release / "manager-version.txt").write_text("32762\n", encoding="utf-8")
             (release / "manager-susfs-commit.txt").write_text("019a3c0103a8f8d56675546016c4073d0fd18352\n", encoding="utf-8")
+            (release / "manager-susfs-version.txt").write_text("32598\n", encoding="utf-8")
             (release / "susfs-commit.txt").write_text("45a057536ddba12fd59fb583a8f5375f83be703e\n", encoding="utf-8")
             (release / "susfs-version.txt").write_text('#define SUSFS_VERSION "v2.4.0"\n', encoding="utf-8")
             summary = Path(tmp) / "summary.md"
@@ -218,7 +220,8 @@ class StepSummaryTests(unittest.TestCase):
             md = summary.read_text(encoding="utf-8")
             self.assertIn("### Bouquet-Kernel-ci-20261208-abc123def456.zip", md)
             self.assertIn("`Bouquet` (AOSP)", md)
-            self.assertIn("+SUSFS pinned: `019a3c0103a8`", md)
+            self.assertIn("ver `32762`", md)
+            self.assertIn("+SUSFS pinned: `019a3c0103a8` · ver `32598`", md)
             self.assertIn("`stable` · `gki-android12-5.10` · `v2.4.0` · (`45a057536ddb`)", md)
             self.assertIn("SHA-256", md)
 

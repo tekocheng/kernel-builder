@@ -71,7 +71,9 @@ class ReleaseNotesTests(unittest.TestCase):
                 "ksu_repo": "tiann/KernelSU",
                 "ksu_ref": "main",
                 "ksu_commit": "bbbbbbbbbbbb",
+                "ksu_version": "32762",
                 "ksu_susfs_commit": "019a3c0103a8",
+                "ksu_susfs_version": "32598",
                 "susfs_included": True,
                 "susfs_channel": "stable",
                 "susfs_branch": "gki-android12-5.10",
@@ -113,7 +115,8 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn("Melt-marble-ci-20261208-abc123def456.zip", md)
             self.assertIn("`Melt` (**HyperOS**)", md)
             self.assertIn("`Pzqqt/AnyKernel3@Marble-Melt` (full modules + DTB)", md)
-            self.assertIn("+SUSFS pin `019a3c0103a8`", md)
+            self.assertIn("ver `32762`", md)
+            self.assertIn("+SUSFS pin `019a3c0103a8` · ver `32598`", md)
             self.assertIn("sha256sum -c", md)
 
     def test_workflows_use_generate_release_notes_notes_file(self) -> None:

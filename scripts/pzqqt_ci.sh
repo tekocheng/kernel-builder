@@ -10,10 +10,29 @@ stage="${1:-}"
 clone_ksu_repo() {
   local repo="$1" ref="$2" dest="$3"
   rm -rf "${dest}"
-  if ! git clone --depth=1 --branch "${ref}" "https://github.com/${repo}.git" "${dest}"; then
+  if ! git clone --single-branch --branch "${ref}" "https://github.com/${repo}.git" "${dest}"; then
     git clone "https://github.com/${repo}.git" "${dest}"
     git -C "${dest}" checkout "${ref}"
   fi
+}
+
+extract_ksu_version() {
+  local log_file="$1" ksu_repo="${2:-}" version=""
+  if [[ -f "${log_file}" ]]; then
+    version="$(grep -m1 -E '^-- .*SU[^:]* version( code)?: [0-9]+' "${log_file}" 2>/dev/null \
+      | sed -E 's/^-- .*SU[^:]* version( code)?: ([0-9]+).*/\2/' || true)"
+  fi
+  if [[ ! "${version}" =~ ^[0-9]+$ && -n "${ksu_repo}" && -d "${ksu_repo}/.git" ]]; then
+    if [[ -f "${ksu_repo}/.git/shallow" ]]; then
+      git -C "${ksu_repo}" fetch --unshallow -q 2>/dev/null || true
+    fi
+    local git_count=""
+    git_count="$(git -C "${ksu_repo}" rev-list --count HEAD 2>/dev/null || true)"
+    if [[ "${git_count}" =~ ^[0-9]+$ && "${git_count}" -gt 1 ]]; then
+      version="$((30000 + git_count))"
+    fi
+  fi
+  printf '%s' "${version}"
 }
 
 configure_bouquet_defconfig() {
@@ -328,6 +347,8 @@ stage_build_stock() {
 
 stage_build_ksu() {
   local build_log="${RUNNER_TEMP:-/tmp}/pzqqt-build.log"
+  local ksu_log="${RUNNER_TEMP:-/tmp}/pzqqt-ksu.log"
+  rm -f "${ksu_log}"
   python3 scripts/apply_custom_patches.py \
     --kernel-dir pzqqt-kernel \
     --patches-dir patches \
@@ -341,7 +362,7 @@ stage_build_ksu() {
     (
       cd pzqqt-kernel
       bash ./build_bouquet.sh --noclean --ksu "${ccache_flag[@]}" -- Image
-    ) 2>&1 | tee -a "${build_log}"
+    ) 2>&1 | tee -a "${build_log}" "${ksu_log}"
     grep -Eq '^CONFIG_KSU=(y|m)$' pzqqt-kernel/out/.config || { echo "::error::CONFIG_KSU did not stay enabled for Bouquet" >&2; exit 1; }
     cp -f "${HOME}/Bouquet_marble_out"/Image_ksu* "${DIST_DIR}/"
   else
@@ -354,13 +375,20 @@ stage_build_ksu() {
     USE_UNAME_HASH="${USE_UNAME_HASH:-true}" \
     CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
     EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
-    bash scripts/build_melt.sh --noclean --ksu -- Image 2>&1 | tee -a "${build_log}"
+    bash scripts/build_melt.sh --noclean --ksu -- Image 2>&1 | tee -a "${build_log}" "${ksu_log}"
+  fi
+  local ksu_ver
+  ksu_ver="$(extract_ksu_version "${ksu_log}" "${HOME}/KernelSU")"
+  if [[ "${ksu_ver}" =~ ^[0-9]+$ ]]; then
+    printf '%s\n' "${ksu_ver}" > release/manager-version.txt
   fi
 }
 
 stage_build_susfs() {
   local build_log="${RUNNER_TEMP:-/tmp}/pzqqt-build.log"
+  local susfs_log="${RUNNER_TEMP:-/tmp}/pzqqt-susfs.log"
   local susfs_meta_dir="${RUNNER_TEMP:-/tmp}/pzqqt-susfs-meta"
+  rm -f "${susfs_log}"
   python3 scripts/apply_custom_patches.py \
     --kernel-dir pzqqt-kernel \
     --patches-dir patches \
@@ -395,7 +423,7 @@ stage_build_susfs() {
     (
       cd pzqqt-kernel
       bash ./build_bouquet.sh --susfs "${ccache_flag[@]}" -- Image
-    ) 2>&1 | tee -a "${build_log}"
+    ) 2>&1 | tee -a "${build_log}" "${susfs_log}"
     grep -q '^CONFIG_KSU_SUSFS=y$' pzqqt-kernel/out/.config || { echo "::error::CONFIG_KSU_SUSFS=y did not stay enabled for Bouquet" >&2; exit 1; }
     cp -f "${HOME}/Bouquet_marble_out"/Image_susfs* "${DIST_DIR}/"
   else
@@ -410,7 +438,16 @@ stage_build_susfs() {
     USE_UNAME_HASH="${USE_UNAME_HASH:-true}" \
     CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
     EXTRA_KCONFIG="${EXTRA_KCONFIG}" \
-    bash scripts/build_melt.sh --noclean --susfs -- Image 2>&1 | tee -a "${build_log}"
+    bash scripts/build_melt.sh --noclean --susfs -- Image 2>&1 | tee -a "${build_log}" "${susfs_log}"
+  fi
+  local susfs_ksu_ver
+  susfs_ksu_ver="$(extract_ksu_version "${susfs_log}" "${HOME}/KernelSU")"
+  if [[ "${susfs_ksu_ver}" =~ ^[0-9]+$ ]]; then
+    if [[ -n "${SUSFS_KSU_REF:-}" ]]; then
+      printf '%s\n' "${susfs_ksu_ver}" > "${susfs_meta_dir}/manager-susfs-version.txt"
+    elif [[ ! -s release/manager-version.txt ]]; then
+      printf '%s\n' "${susfs_ksu_ver}" > release/manager-version.txt
+    fi
   fi
   # Only publish SUSFS metadata into release/ once Image_susfs succeeded so
   # susfs_continue_on_error=true never reports SUSFS in Telegram when it failed.
@@ -458,7 +495,7 @@ stage_package() {
   gzip -cdf "${DIST_DIR}/Image" 2>/dev/null | grep -a -m1 -o 'Linux version [0-9][[:print:]]*' > release/proc-version.txt || true
   awk 'NR==1 {print $3}' release/proc-version.txt > release/kernel-release.txt || true
   if [[ ! -s "${DIST_DIR}/Image_susfs" ]]; then
-    rm -f release/susfs-commit.txt release/susfs-version.txt release/manager-susfs-commit.txt
+    rm -f release/susfs-commit.txt release/susfs-version.txt release/manager-susfs-commit.txt release/manager-susfs-version.txt
   fi
 
   local build_ver="ci-${BUILD_DATE}-${SHORT_SHA}"
