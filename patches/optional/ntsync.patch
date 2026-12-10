@@ -15,7 +15,7 @@ new file mode 100644
 index 0000000..47f667c
 --- /dev/null
 +++ b/drivers/misc/ntsync.c
-@@ -0,0 +1,1282 @@
+@@ -0,0 +1,1296 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * ntsync.c - Kernel driver for NT synchronization primitives
@@ -29,6 +29,7 @@ index 0000000..47f667c
 +#include <linux/fs.h>
 +#include <linux/hrtimer.h>
 +#include <linux/ktime.h>
++#include <linux/lockdep.h>
 +#include <linux/miscdevice.h>
 +#include <linux/module.h>
 +#include <linux/mutex.h>
@@ -37,8 +38,21 @@ index 0000000..47f667c
 +#include <linux/sched/signal.h>
 +#include <linux/slab.h>
 +#include <linux/spinlock.h>
++#include <linux/uaccess.h>
 +#include <linux/version.h>
 +#include <uapi/linux/ntsync.h>
++
++#ifndef LOCK_STATE_NOT_HELD
++#define LOCK_STATE_NOT_HELD	0
++#endif
++
++#ifndef lockdep_assert
++#ifdef CONFIG_LOCKDEP
++#define lockdep_assert(cond)	do { WARN_ON(debug_locks && !(cond)); } while (0)
++#else
++#define lockdep_assert(cond)	do { } while (0)
++#endif
++#endif
 +
 +#define NTSYNC_NAME	"ntsync"
 +
