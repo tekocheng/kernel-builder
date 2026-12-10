@@ -1,8 +1,9 @@
 name: Fast Dry-Run (Patch & Config Check)
 
-# Fast (~2-3 minute) dry-run workflow that clones the kernel tree, applies selected root manager,
-# SUSFS, NoMount, Droidspaces, custom patches/, and EXTRA_KCONFIG, runs make olddefconfig +
-# Kconfig verification + audit, and stops BEFORE compiling the kernel Image.
+# Fast (~2-3 minute per source) dry-run workflow that clones one kernel tree (or all 8 presets
+# in parallel when kernel_source=all), applies selected root manager, SUSFS, NoMount, Droidspaces,
+# custom patches/, and EXTRA_KCONFIG, runs make olddefconfig + Kconfig verification + audit, and
+# stops BEFORE compiling the kernel Image.
 
 on:
   workflow_dispatch:
@@ -14,10 +15,11 @@ on:
         options:
           - marble
       kernel_source:
-        description: "Kernel source preset to test"
+        description: "Kernel source preset to test ('all' = parallel compatibility matrix across all sources)"
         type: choice
         default: evolutionx
         options:
+          - all
           - aospa-shadedark
           - crdroid
           - evolutionx
@@ -27,7 +29,7 @@ on:
           - pixelos
           - shinkai
       source_ref:
-        description: "Optional branch, tag, or commit override (leave blank for preset default)"
+        description: "Optional branch, tag, or commit override (ignored when kernel_source=all)"
         type: string
         default: ""
       manager:
@@ -65,7 +67,7 @@ on:
         type: boolean
         default: false
       extra_kconfig:
-        description: "Optional Kconfig presets or directives to verify (e.g. bbr, ntsync, docker_lxc, CONFIG_FOO=y)"
+        description: "Optional Kconfig presets, bundles, or directives (e.g. gaming, bbr, ntsync, CONFIG_FOO=y)"
         type: string
         default: ""
       toolchain:
@@ -88,6 +90,10 @@ on:
           - thin
           - none
           - full
+      send_telegram:
+        description: "Send dry-run compatibility matrix summary to Telegram"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -97,15 +103,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Plan Dry-Run Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sources: ${{ steps.matrix.outputs.sources }}
+      count: ${{ steps.matrix.outputs.count }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate & expand target source matrix
+        id: matrix
+        env:
+          IN_KERNEL_SOURCE: ${{ inputs.kernel_source }}
+          IN_SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          python3 scripts/validate.py
+          if [[ "${IN_KERNEL_SOURCE}" == "all" && -n "${IN_SOURCE_REF}" ]]; then
+            echo "::warning::source_ref is ignored when kernel_source=all (each preset uses its configured branch)."
+          fi
+          python3 scripts/summarize_dry_run.py \
+            --plan \
+            --sources config/sources.json \
+            --kernel-source "${IN_KERNEL_SOURCE}" \
+            --github-output "${GITHUB_OUTPUT}"
+
   dry-run:
-    name: Dry-Run (${{ inputs.kernel_source }} / ${{ inputs.manager }})
+    name: Dry-Run (${{ matrix.kernel_source }} / ${{ inputs.manager }})
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        kernel_source: ${{ fromJson(needs.plan.outputs.sources) }}
     env:
       WORKFLOW_FILE: "dry-run.yml"
       DEVICE: ${{ inputs.device }}
-      KERNEL_SOURCE: ${{ inputs.kernel_source }}
-      SOURCE_REF: ${{ inputs.source_ref }}
+      KERNEL_SOURCE: ${{ matrix.kernel_source }}
+      SOURCE_REF: ${{ inputs.kernel_source == 'all' && '' || inputs.source_ref }}
       MANAGER: ${{ inputs.manager }}
       MANAGER_REF: ${{ inputs.manager_ref }}
       SUSFS_CHOICE: ${{ inputs.susfs }}
@@ -119,19 +161,18 @@ jobs:
       MANIFEST_FETCH_JOBS: "4"
       USE_UNAME_HASH: "true"
       USE_UNAME_RUN_ID: "auto"
-      USE_UNAME_STYLE: ${{ inputs.kernel_source == 'aospa-shadedark' && 'aospa' || 'default' }}
+      USE_UNAME_STYLE: ${{ matrix.kernel_source == 'aospa-shadedark' && 'aospa' || 'default' }}
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Validate & resolve toolchain
+      - name: Resolve toolchain
         id: plan
         env:
           MATRIX_ONLY: "1"
         run: |
-          python3 scripts/validate.py
           bash -n scripts/build.sh
           bash scripts/build.sh
 
@@ -142,6 +183,7 @@ jobs:
           key: toolchain-v1-${{ runner.os }}-${{ steps.plan.outputs.toolchain }}-${{ steps.plan.outputs.toolchain_id }}
 
       - name: Prepare, Patch & Verify Defconfig (No Compile)
+        id: check
         uses: ./.github/actions/build-single-kernel
         with:
           nomount: ${{ inputs.nomount }}
@@ -149,44 +191,6 @@ jobs:
           susfs: ${{ inputs.susfs }}
           manager: ${{ inputs.manager }}
           final_stage: config-check
-
-      - name: Write dry-run summary
-        if: success()
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
-          rel = Path("release")
-          audit = {}
-          if (rel / "kernel-audit.json").is_file():
-              audit = json.loads((rel / "kernel-audit.json").read_text(encoding="utf-8"))
-          ek = (rel / "extra-kconfig-status.txt").read_text(encoding="utf-8").strip() if (rel / "extra-kconfig-status.txt").is_file() else ""
-          patches = [
-              line.strip()
-              for line in ((rel / "custom-patches.txt").read_text(encoding="utf-8").splitlines() if (rel / "custom-patches.txt").is_file() else [])
-              if line.strip()
-          ]
-          lines = [
-              "## Fast Dry-Run Passed",
-              "",
-              "| Field | Result |",
-              "| --- | --- |",
-              f"| **Source** | `{os.environ['KERNEL_SOURCE']}` (`{os.environ['DEVICE']}`) |",
-              f"| **Manager / SUSFS** | `{os.environ['MANAGER']}` / `{os.environ['SUSFS_CHOICE']}` |",
-              f"| **NoMount / Droidspaces** | `{os.environ['NOMOUNT_CHOICE']}` / `{os.environ['ENABLE_DROIDSPACES']}` |",
-              f"| **Audit** | {audit.get('summary') or 'OK'} |",
-          ]
-          if ek:
-              lines.append(f"| **Extra Kconfig** | {ek} |")
-          if patches:
-              lines.append(f"| **Custom Patches** | {', '.join(f'`{p}`' for p in patches)} |")
-          lines.extend(["", "All patches and `make olddefconfig` checks succeeded without running full compilation.", ""])
-          with summary.open("a", encoding="utf-8") as fh:
-              fh.write("\n".join(lines))
-          PY
 
       - name: Extract failure diagnostics
         if: failure()
@@ -197,13 +201,74 @@ jobs:
             --search-dir . \
             --telegram-out release/build-error-summary.txt \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
-            --title "Dry-run failure (${{ inputs.kernel_source }} / ${{ inputs.manager }})"
+            --title "Dry-run failure (${{ matrix.kernel_source }} / ${{ inputs.manager }})"
+
+      - name: Record matrix result
+        if: always()
+        env:
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+          RESOLVED_TOOLCHAIN: ${{ steps.plan.outputs.toolchain }}
+        run: |
+          python3 scripts/summarize_dry_run.py \
+            --record-result \
+            --release-dir release \
+            --source "${KERNEL_SOURCE}" \
+            --device "${DEVICE}" \
+            --manager "${MANAGER}" \
+            --susfs "${SUSFS_CHOICE}" \
+            --nomount "${NOMOUNT_CHOICE}" \
+            --droidspaces "${ENABLE_DROIDSPACES}" \
+            --extra-kconfig "${EXTRA_KCONFIG}" \
+            --toolchain "${RESOLVED_TOOLCHAIN:-${TOOLCHAIN}}" \
+            --lto "${LTO}" \
+            --outcome "${CHECK_OUTCOME}"
 
       - name: Upload dry-run report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: dry-run-${{ inputs.device }}-${{ inputs.kernel_source }}-r${{ github.run_number }}
+          name: dry-run-${{ inputs.device }}-${{ matrix.kernel_source }}-r${{ github.run_number }}
           path: release/
           if-no-files-found: warn
           retention-days: 7
+
+  summary:
+    name: Compatibility Matrix Summary
+    needs: [plan, dry-run]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download dry-run reports
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: dry-run-${{ inputs.device }}-*-r${{ github.run_number }}
+          path: dry-run-results
+
+      - name: Render compatibility matrix & optional Telegram summary
+        env:
+          EXPECTED_SOURCES_JSON: ${{ needs.plan.outputs.sources }}
+          SEND_TELEGRAM: ${{ inputs.send_telegram }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ "${SEND_TELEGRAM}" == "true" ]]; then
+            extra_args+=(--send-telegram)
+          fi
+          python3 scripts/summarize_dry_run.py \
+            --summarize \
+            --results-dir dry-run-results \
+            --expected-sources-json "${EXPECTED_SOURCES_JSON}" \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --run-url "${RUN_URL}" \
+            "${extra_args[@]}"

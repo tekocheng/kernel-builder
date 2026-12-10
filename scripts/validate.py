@@ -376,7 +376,11 @@ def validate() -> list[str]:
                         f"auto-build.yml choice '{input_name}' mismatch. Expected {ab_choices[input_name]}, found {actual}",
                     )
             elif aux_wf_name == "dry-run.yml":
-                dr_choices = {**expected_choices, "manager": sorted(managers.keys())}
+                dr_choices = {
+                    **expected_choices,
+                    "kernel_source": sorted(["all", *expected_choices["kernel_source"]]),
+                    "manager": sorted(managers.keys()),
+                }
                 for input_name in ("device", "kernel_source", "manager", "susfs", "nomount", "toolchain", "lto"):
                     actual = sorted(workflow_choice_options(aux_text, input_name))
                     require(
@@ -486,6 +490,7 @@ def validate() -> list[str]:
         "scripts/validate.py",
         "scripts/safe_extract.py",
         "scripts/write_metadata.py",
+        "scripts/summarize_dry_run.py",
         "scripts/generate_release_notes.py",
         "scripts/redact_plan.py",
         "scripts/render_ak3.py",
