@@ -458,6 +458,7 @@ def collect_build_context(release: Path, env: Mapping[str, str], menu_variants: 
         "custom_patches": [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line],
         "audit": read_json_file(release, "kernel-audit.json"),
         "stats": read_json_file(release, "build-stats.json"),
+        "kmi": read_json_file(release, "kmi-check.json"),
         "anykernel_commit": read_text(release, "anykernel-commit.txt", ""),
         "skipped_techpack": [line for line in read_text(release, "skipped-techpack.txt", "").splitlines() if line],
     }
@@ -731,6 +732,8 @@ def write_standard_step_summary(
         rows.insert(-1, ("Kernel Audit", str(build["audit"]["summary"])))
     if build["stats"].get("summary"):
         rows.insert(-1, ("Build Stats", str(build["stats"]["summary"])))
+    if build["kmi"].get("summary"):
+        rows.insert(-1, ("KMI Check", str(build["kmi"]["summary"])))
     boot_entry = next((a for a in artifacts if str(a.get("name", "")).endswith(".img")), None)
     if boot_entry is not None:
         rows.append(

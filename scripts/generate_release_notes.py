@@ -265,6 +265,9 @@ def _render_standard_section(manifest: dict, managers_cfg: dict) -> list[str]:
     stats = build.get("stats") if isinstance(build.get("stats"), dict) else {}
     if stats.get("summary"):
         rows.insert(-1, ("Build Stats", str(stats["summary"])))
+    kmi = build.get("kmi") if isinstance(build.get("kmi"), dict) else {}
+    if kmi.get("summary") and kmi.get("status") != "skipped":
+        rows.insert(-1, ("KMI Check", str(kmi["summary"])))
     boot_entry = next((a for a in artifacts if str(a.get("name", "")).endswith(".img")), None)
     if boot_entry is not None:
         rows.append(

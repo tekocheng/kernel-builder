@@ -7,6 +7,33 @@ save_variant() {
   mkdir -p "${SRC}/variants"
   cp -f "${RELEASE}/Image" "${SRC}/variants/Image_${name}"
   log "Variant ${name}: $(sha1sum "${SRC}/variants/Image_${name}" | awk '{print $1}')"
+  # Keep this variant's exported-symbol CRCs for the KMI guard, then drop them from out/ so the next
+  # variant can never be compared against a stale file left by this build.
+  local sv
+  for sv in "${KERNEL_DIR}/out/vmlinux.symvers" "${KERNEL_DIR}/out/Module.symvers"; do
+    if [[ -s "${sv}" ]]; then
+      cp -f "${sv}" "${SRC}/variants/symvers_${name}"
+      break
+    fi
+  done
+  rm -f "${KERNEL_DIR}/out/vmlinux.symvers" "${KERNEL_DIR}/out/Module.symvers"
+}
+
+# KMI guard: a manager/SUSFS variant must not change or remove exported symbols of the stock Image.
+run_kmi_guard() {
+  local v="$1" f n
+  if [[ ! -s "${v}/symvers_stock" ]]; then
+    log "KMI check skipped: no stock vmlinux.symvers (CONFIG_MODULES off or old kernel)"
+    return 0
+  fi
+  local -a kmi_args=(--base "${v}/symvers_stock" --output "${RELEASE}/kmi-check.json")
+  [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && kmi_args+=(--step-summary "${GITHUB_STEP_SUMMARY}")
+  for f in "${v}"/symvers_*; do
+    n="${f##*/symvers_}"
+    [[ "${n}" == "stock" ]] && continue
+    kmi_args+=(--variant "${n}=${f}")
+  done
+  python3 "${ROOT}/scripts/check_kmi_symvers.py" "${kmi_args[@]}" || true
 }
 
 reset_kernel_tree() {
@@ -211,6 +238,7 @@ package_patch_zip() {
     shown+="${shown:+, }\`${key}.p\`"
     [[ "${wants}" == "true" ]] && shown+=", \`${key}-susfs.p\`"
   done < "${SRC}/menu/entries.txt"
+  run_kmi_guard "${v}"
 
   local -a menu_audit_args=(
     --image "${RELEASE}/Image"
