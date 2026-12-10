@@ -157,6 +157,102 @@ class OptionalPatchesTests(unittest.TestCase):
             res_up = cpc.check_optional_patches_on_repo(repo, registry, root=ROOT)
             self.assertEqual(res_up[0]["status"], "already-upstream")
 
+    def test_unified_patch_applies_inside_non_git_subdir_of_parent_git_repo(self) -> None:
+        # Regression: git apply inside a non-git subdir of a parent git repo exits 0
+        # with "Skipped patch" without touching any file. _apply_unified_patch must
+        # only invoke git apply when (kernel_dir / ".git").exists() and fall back to patch -p1.
+        with tempfile.TemporaryDirectory() as td:
+            parent_repo = Path(td) / "builder"
+            parent_repo.mkdir()
+            subprocess.run(["git", "init", "-q", str(parent_repo)], check=True)
+
+            kdir = parent_repo / "src" / "kernel"
+            (kdir / "drivers" / "misc").mkdir(parents=True)
+            (kdir / "drivers" / "misc" / "hello.c").write_text("int hello(void) { return 1; }\n", encoding="utf-8")
+
+            patch_file = parent_repo / "demo.patch"
+            patch_file.write_text(
+                "diff --git a/drivers/misc/hello.c b/drivers/misc/hello.c\n"
+                "--- a/drivers/misc/hello.c\n"
+                "+++ b/drivers/misc/hello.c\n"
+                "@@ -1 +1 @@\n"
+                "-int hello(void) { return 1; }\n"
+                "+int hello(void) { return 42; }\n",
+                encoding="utf-8",
+            )
+
+            status1 = aop._apply_unified_patch(kdir, patch_file)
+            self.assertEqual(status1, "applied")
+            self.assertIn("return 42;", (kdir / "drivers" / "misc" / "hello.c").read_text(encoding="utf-8"))
+
+            status2 = aop._apply_unified_patch(kdir, patch_file)
+            self.assertEqual(status2, "already_present")
+
+    def test_check_patch_conflicts_cleans_clones_between_sources_and_supports_sha_refs(self) -> None:
+        import check_patch_conflicts as cpc
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            seed = tmp / "seed"
+            seed.mkdir()
+            (seed / "drivers" / "misc").mkdir(parents=True)
+            (seed / "drivers" / "misc" / "Kconfig").write_text('menu "Misc"\nendmenu\n', encoding="utf-8")
+            (seed / "drivers" / "misc" / "Makefile").write_text("obj-y += dummy.o\n", encoding="utf-8")
+            subprocess.run(["git", "init", "-q", "-b", "main", str(seed)], check=True)
+            subprocess.run(["git", "-C", str(seed), "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", str(seed), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
+                check=True,
+            )
+            head_sha = subprocess.check_output(["git", "-C", str(seed), "rev-parse", "HEAD"], text=True).strip()
+
+            bare = tmp / "remote.git"
+            subprocess.run(["git", "clone", "--bare", "-q", str(seed), str(bare)], check=True)
+
+            sources_json = tmp / "sources.json"
+            sources_json.write_text(
+                json.dumps(
+                    {
+                        "src_branch": {"fetch": "git", "repo": f"file://{bare}", "ref": "refs/heads/main"},
+                        "src_sha": {"fetch": "git", "repo": f"file://{bare}", "ref": head_sha},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            patches_dir = tmp / "patches"
+            patches_dir.mkdir()
+
+            observed_clone_counts: list[int] = []
+            orig_opt = cpc.check_optional_patches_on_repo
+
+            def spy_opt(repo_dir: Path, opt_reg: dict, *, root: Path = ROOT) -> list[dict[str, str]]:
+                siblings = [p for p in repo_dir.parent.iterdir() if p.is_dir() and not p.name.startswith("manifest-")]
+                observed_clone_counts.append(len(siblings))
+                return orig_opt(repo_dir, opt_reg, root=root)
+
+            cpc.check_optional_patches_on_repo = spy_opt
+            try:
+                has_conflicts, reports = cpc.run_check(
+                    patches_dir,
+                    sources_json,
+                    only_sources=["src_branch", "src_sha"],
+                    optional_registry=ROOT / "config" / "optional-patches.json",
+                    root=ROOT,
+                )
+            finally:
+                cpc.check_optional_patches_on_repo = orig_opt
+
+            self.assertFalse(has_conflicts, reports)
+            self.assertEqual(len(reports), 2)
+            # Only 1 kernel checkout may exist at a time (previous clone deleted before next clone)
+            self.assertEqual(observed_clone_counts, [1, 1])
+            for rep in reports:
+                self.assertEqual(rep["head"], head_sha[:12])
+                self.assertEqual(rep["results"][0]["status"], "clean")
+
+        wf_text = (ROOT / ".github" / "workflows" / "check-updates.yml").read_text(encoding="utf-8")
+        self.assertIn("timeout-minutes: 25", wf_text)
+
 
 if __name__ == "__main__":
     unittest.main()

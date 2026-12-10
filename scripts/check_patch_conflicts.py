@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -207,6 +209,60 @@ def _send_telegram(message: str) -> None:
     )
 
 
+_SHA_REF_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+
+
+def _normalize_git_ref(ref: str) -> str:
+    clean = ref.strip()
+    for prefix in ("refs/heads/", "refs/tags/"):
+        if clean.startswith(prefix):
+            return clean[len(prefix) :]
+    return clean
+
+
+def _shallow_clone(repo_url: str, ref: str, dest: Path) -> tuple[bool, str]:
+    """Shallow-clone a branch, tag, or commit SHA into ``dest``."""
+    clean_ref = _normalize_git_ref(ref)
+    if not _SHA_REF_RE.fullmatch(clean_ref):
+        clone = subprocess.run(
+            ["git", "clone", "--depth=1", "--single-branch", "--branch", clean_ref, repo_url, str(dest)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if clone.returncode == 0:
+            return True, ""
+        shutil.rmtree(dest, ignore_errors=True)
+        first_err = (clone.stderr or clone.stdout or "clone failed").strip()
+    else:
+        first_err = ""
+
+    # Fallback for commit SHAs or non-branch refs (e.g. refs/pull/... or detached tags).
+    dest.mkdir(parents=True, exist_ok=True)
+    init = subprocess.run(["git", "init", "-q", str(dest)], capture_output=True, text=True, check=False)
+    if init.returncode != 0:
+        return False, (init.stderr or init.stdout or first_err or "git init failed").strip()
+    subprocess.run(["git", "-C", str(dest), "remote", "add", "origin", repo_url], capture_output=True, text=True, check=False)
+    fetch = subprocess.run(
+        ["git", "-C", str(dest), "fetch", "--depth=1", "origin", ref],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if fetch.returncode != 0:
+        detail = (fetch.stderr or fetch.stdout or first_err or "git fetch failed").strip()
+        return False, detail
+    chk = subprocess.run(
+        ["git", "-C", str(dest), "checkout", "-q", "--detach", "FETCH_HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if chk.returncode != 0:
+        return False, (chk.stderr or chk.stdout or "git checkout FETCH_HEAD failed").strip()
+    return True, ""
+
+
 def run_check(
     patches_dir: Path,
     sources_json: Path,
@@ -232,51 +288,54 @@ def run_check(
     with tempfile.TemporaryDirectory(prefix="patch-preflight-") as tmp:
         tmp_path = Path(tmp)
         for source_key, patch_list in sorted(targets.items()):
-            try:
-                repo_url, ref = source_repo_and_ref(source_key, sources_cfg, work_dir=tmp_path)
-            except Exception as exc:  # noqa: BLE001
-                has_conflicts = True
-                reports.append(
-                    {
-                        "source": source_key,
-                        "ref": "manifest",
-                        "head": "resolve-error",
-                        "results": [{"patch": "*", "status": "error", "detail": str(exc).splitlines()[0]}],
-                    }
-                )
-                continue
             clone_dir = tmp_path / source_key
-            clone = subprocess.run(
-                ["git", "clone", "--depth=1", "--single-branch", "--branch", ref, repo_url, str(clone_dir)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if clone.returncode != 0:
-                err = (clone.stderr or clone.stdout or "clone failed").strip().splitlines()[:2]
-                has_conflicts = True
-                reports.append(
-                    {
-                        "source": source_key,
-                        "ref": ref,
-                        "head": "clone-error",
-                        "results": [{"patch": "*", "status": "error", "detail": " | ".join(err)}],
-                    }
-                )
-                continue
+            manifest_dir = tmp_path / f"manifest-{source_key}"
+            try:
+                try:
+                    repo_url, ref = source_repo_and_ref(source_key, sources_cfg, work_dir=tmp_path)
+                except Exception as exc:  # noqa: BLE001
+                    has_conflicts = True
+                    reports.append(
+                        {
+                            "source": source_key,
+                            "ref": "manifest",
+                            "head": "resolve-error",
+                            "results": [{"patch": "*", "status": "error", "detail": str(exc).splitlines()[0]}],
+                        }
+                    )
+                    continue
 
-            head = subprocess.run(
-                ["git", "-C", str(clone_dir), "rev-parse", "--short=12", "HEAD"],
-                capture_output=True,
-                text=True,
-                check=False,
-            ).stdout.strip()
-            results = check_patches_on_repo(clone_dir, patch_list, patches_root=patches_dir) if patch_list else []
-            if opt_entries:
-                results.extend(check_optional_patches_on_repo(clone_dir, opt_entries, root=root))
-            if any(item["status"] in {"conflict", "error"} for item in results):
-                has_conflicts = True
-            reports.append({"source": source_key, "ref": ref, "head": head, "results": results})
+                ok, clone_err = _shallow_clone(repo_url, ref, clone_dir)
+                if not ok:
+                    err = clone_err.splitlines()[:2] if clone_err else ["clone failed"]
+                    has_conflicts = True
+                    reports.append(
+                        {
+                            "source": source_key,
+                            "ref": ref,
+                            "head": "clone-error",
+                            "results": [{"patch": "*", "status": "error", "detail": " | ".join(err)}],
+                        }
+                    )
+                    continue
+
+                head = subprocess.run(
+                    ["git", "-C", str(clone_dir), "rev-parse", "--short=12", "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).stdout.strip()
+                results = check_patches_on_repo(clone_dir, patch_list, patches_root=patches_dir) if patch_list else []
+                if opt_entries:
+                    results.extend(check_optional_patches_on_repo(clone_dir, opt_entries, root=root))
+                if any(item["status"] in {"conflict", "error"} for item in results):
+                    has_conflicts = True
+                reports.append({"source": source_key, "ref": ref, "head": head, "results": results})
+            finally:
+                # Reclaim each shallow kernel checkout immediately so 10 sequential
+                # source checks never accumulate ~15 GiB in /tmp on hosted runners.
+                shutil.rmtree(clone_dir, ignore_errors=True)
+                shutil.rmtree(manifest_dir, ignore_errors=True)
 
     return has_conflicts, reports
 

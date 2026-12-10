@@ -164,7 +164,10 @@ def _apply_unified_patch(kernel_dir: Path, patch_file: Path) -> str:
     if not patch_file.is_file():
         raise OptionalPatchError(f"Missing optional patch file: {patch_file}")
 
-    if shutil.which("git"):
+    has_git = shutil.which("git") is not None and (kernel_dir / ".git").exists()
+    has_patch = shutil.which("patch") is not None
+
+    if has_git:
         chk = subprocess.run(
             ["git", "apply", "--check", "--whitespace=nowarn", str(patch_file)],
             cwd=kernel_dir,
@@ -195,10 +198,11 @@ def _apply_unified_patch(kernel_dir: Path, patch_file: Path) -> str:
         if rev.returncode == 0:
             return "already_present"
 
-        detail = (chk.stderr or chk.stdout).strip()
-        raise OptionalPatchError(f"git apply --check failed for {patch_file.name}: {detail}")
+        if not has_patch:
+            detail = (chk.stderr or chk.stdout).strip()
+            raise OptionalPatchError(f"git apply --check failed for {patch_file.name}: {detail}")
 
-    if shutil.which("patch"):
+    if has_patch:
         dry = subprocess.run(
             ["patch", "-p1", "--batch", "--forward", "--dry-run", "-i", str(patch_file)],
             cwd=kernel_dir,
