@@ -8,11 +8,17 @@ name: Smart Auto-Build
 # Enable scheduled runs by setting repository variable:
 #   AUTOBUILD_ENABLED = true
 # Optional repository variables:
-#   AUTOBUILD_SOURCES = aospa-shadedark,evolutionx,lineage (comma-separated; overrides AUTOBUILD_SOURCE)
-#   AUTOBUILD_SOURCE  = evolutionx (single fallback source if AUTOBUILD_SOURCES is unset)
-#   AUTOBUILD_MANAGER = kernelsu-next
-#   AUTOBUILD_SUSFS   = stable
-#   AUTOBUILD_PUBLISH = false (true publishes release immediately; false creates a draft)
+#   AUTOBUILD_SOURCES       = aospa-shadedark,evolutionx,lineage (comma-separated; overrides AUTOBUILD_SOURCE)
+#   AUTOBUILD_SOURCE        = evolutionx (single fallback source if AUTOBUILD_SOURCES is unset)
+#   AUTOBUILD_MANAGER       = kernelsu-next
+#   AUTOBUILD_SUSFS         = stable
+#   AUTOBUILD_NOMOUNT       = none (none, stable, or dev)
+#   AUTOBUILD_DROIDSPACES   = false (true to enable Droidspaces container patches)
+#   AUTOBUILD_EXTRA_KCONFIG = "" (e.g. ntsync, mglru or winlator)
+#   AUTOBUILD_LTO           = thin (thin, none, or full)
+#   AUTOBUILD_UNAME_HASH    = true (false for clean uname without commit hash)
+#   AUTOBUILD_BOOT_IMG      = false (true to also build opt-in GKI v4 boot.img)
+#   AUTOBUILD_PUBLISH       = false (true publishes release immediately; false creates a draft)
 
 on:
   schedule:
@@ -55,6 +61,22 @@ on:
           - none
           - latest
           - stable
+      nomount:
+        description: "NoMount patches (none, dev, or stable)"
+        type: choice
+        default: none
+        options:
+          - none
+          - dev
+          - stable
+      droidspaces:
+        description: "Enable Droidspaces container support (GKI kABI patches + ABI-safe configs)"
+        type: boolean
+        default: false
+      extra_kconfig:
+        description: "Optional Kconfig presets, bundles, or overrides (e.g. ntsync, mglru, winlator, bbr)"
+        type: string
+        default: ""
       lto:
         description: "LTO mode"
         type: choice
@@ -63,6 +85,10 @@ on:
           - thin
           - none
           - full
+      uname_hash:
+        description: "Append commit hash to kernel uname (uncheck for clean uname)"
+        type: boolean
+        default: true
       build_boot_img:
         description: "Also package an opt-in GKI v4 fastboot boot.img"
         type: boolean
@@ -109,7 +135,11 @@ jobs:
           IN_SOURCE: ${{ inputs.kernel_source }}
           IN_MANAGER: ${{ inputs.manager }}
           IN_SUSFS: ${{ inputs.susfs }}
+          IN_NOMOUNT: ${{ inputs.nomount }}
+          IN_DROIDSPACES: ${{ inputs.droidspaces }}
+          IN_EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
           IN_LTO: ${{ inputs.lto }}
+          IN_UNAME_HASH: ${{ inputs.uname_hash }}
           IN_BOOT_IMG: ${{ inputs.build_boot_img }}
           IN_PUBLISH: ${{ inputs.publish_release }}
           FORCE_BUILD: ${{ inputs.force_build || false }}
@@ -117,6 +147,12 @@ jobs:
           VAR_SOURCE: ${{ vars.AUTOBUILD_SOURCE }}
           VAR_MANAGER: ${{ vars.AUTOBUILD_MANAGER }}
           VAR_SUSFS: ${{ vars.AUTOBUILD_SUSFS }}
+          VAR_NOMOUNT: ${{ vars.AUTOBUILD_NOMOUNT }}
+          VAR_DROIDSPACES: ${{ vars.AUTOBUILD_DROIDSPACES }}
+          VAR_EXTRA_KCONFIG: ${{ vars.AUTOBUILD_EXTRA_KCONFIG }}
+          VAR_LTO: ${{ vars.AUTOBUILD_LTO }}
+          VAR_UNAME_HASH: ${{ vars.AUTOBUILD_UNAME_HASH }}
+          VAR_BOOT_IMG: ${{ vars.AUTOBUILD_BOOT_IMG }}
           VAR_PUBLISH: ${{ vars.AUTOBUILD_PUBLISH }}
         run: |
           set -euo pipefail
@@ -125,7 +161,11 @@ jobs:
             sources_raw="${IN_SOURCE:-evolutionx}"
             manager="${IN_MANAGER:-kernelsu-next}"
             susfs="${IN_SUSFS:-stable}"
+            nomount="${IN_NOMOUNT:-none}"
+            droidspaces="${IN_DROIDSPACES:-false}"
+            extra_kconfig="${IN_EXTRA_KCONFIG:-}"
             lto="${IN_LTO:-thin}"
+            uname_hash="${IN_UNAME_HASH:-true}"
             boot_img="${IN_BOOT_IMG:-false}"
             publish="${IN_PUBLISH:-false}"
           else
@@ -133,11 +173,18 @@ jobs:
             sources_raw="${VAR_SOURCES:-${VAR_SOURCE:-evolutionx}}"
             manager="${VAR_MANAGER:-kernelsu-next}"
             susfs="${VAR_SUSFS:-stable}"
-            lto="thin"
-            boot_img="false"
+            nomount="${VAR_NOMOUNT:-none}"
+            droidspaces="${VAR_DROIDSPACES:-false}"
+            extra_kconfig="${VAR_EXTRA_KCONFIG:-}"
+            lto="${VAR_LTO:-thin}"
+            uname_hash="${VAR_UNAME_HASH:-true}"
+            boot_img="${VAR_BOOT_IMG:-false}"
             publish="${VAR_PUBLISH:-false}"
           fi
           extra_args=()
+          [[ "${droidspaces}" == "true" ]] && extra_args+=(--droidspaces)
+          [[ -n "${extra_kconfig}" ]] && extra_args+=(--extra-kconfig "${extra_kconfig}")
+          [[ "${uname_hash}" == "false" ]] && extra_args+=(--no-uname-hash)
           [[ "${boot_img}" == "true" ]] && extra_args+=(--build-boot-img)
           [[ "${publish}" == "true" ]] && extra_args+=(--publish-release)
           [[ "${FORCE_BUILD}" == "true" ]] && extra_args+=(--force)
@@ -146,6 +193,7 @@ jobs:
             --sources "${sources_raw}" \
             --manager "${manager}" \
             --susfs "${susfs}" \
+            --nomount "${nomount}" \
             --lto "${lto}" \
             --repository "${GITHUB_REPOSITORY}" \
             --github-output "${GITHUB_OUTPUT}" \
@@ -168,15 +216,16 @@ jobs:
       KERNEL_SOURCE: ${{ matrix.source }}
       MANAGER: ${{ matrix.manager }}
       SUSFS_CHOICE: ${{ matrix.susfs }}
-      NOMOUNT_CHOICE: none
-      ENABLE_DROIDSPACES: "false"
+      NOMOUNT_CHOICE: ${{ matrix.nomount }}
+      ENABLE_DROIDSPACES: ${{ matrix.droidspaces }}
+      EXTRA_KCONFIG: ${{ matrix.extra_kconfig }}
       TOOLCHAIN: auto
       LTO: ${{ matrix.lto }}
       BUILD_SCOPE: image-only
       USE_CCACHE: "true"
       CCACHE_MAXSIZE: "4G"
       MANIFEST_FETCH_JOBS: "4"
-      USE_UNAME_HASH: "true"
+      USE_UNAME_HASH: ${{ matrix.uname_hash }}
       USE_UNAME_RUN_ID: "auto"
       USE_UNAME_STYLE: ${{ matrix.source == 'aospa-shadedark' && 'aospa' || 'default' }}
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
@@ -196,6 +245,9 @@ jobs:
           lto: ${{ matrix.lto }}
           toolchain: ${{ matrix.toolchain }}
           susfs: ${{ matrix.susfs }}
+          nomount: ${{ matrix.nomount }}
+          droidspaces: ${{ matrix.droidspaces }}
+          extra_kconfig: ${{ matrix.extra_kconfig }}
           trigger_actor: ${{ github.event_name == 'schedule' && 'schedule' || github.actor }}
           telegram_notify_start: ${{ vars.TELEGRAM_NOTIFY_START }}
           telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -232,6 +284,8 @@ jobs:
       - name: Build kernel
         uses: ./.github/actions/build-single-kernel
         with:
+          nomount: ${{ matrix.nomount }}
+          droidspaces: ${{ matrix.droidspaces }}
           susfs: ${{ matrix.susfs }}
           manager: ${{ matrix.manager }}
 

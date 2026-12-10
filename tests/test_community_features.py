@@ -436,6 +436,62 @@ class CommunityFeaturesTests(unittest.TestCase):
             )
             self.assertIn("marble __PRO__ KernelSU", out_sh.read_text(encoding="utf-8"))
 
+    def test_autobuild_supports_nomount_droidspaces_kconfig_and_uname_hash(self) -> None:
+        calls: list[tuple[str, str]] = []
+
+        def fake_resolver(repo: str, ref: str) -> str:
+            calls.append((repo, ref))
+            if "nomount" in repo.lower():
+                return "9" * 40
+            if "susfs" in repo.lower():
+                return "2" * 40
+            return "1" * 40
+
+        base = check_autobuild.resolve_upstream_state(
+            device_key="marble",
+            source_key="evolutionx",
+            manager_key="kernelsu-next",
+            susfs_choice="stable",
+            resolver=fake_resolver,
+        )
+        with_features = check_autobuild.resolve_upstream_state(
+            device_key="marble",
+            source_key="evolutionx",
+            manager_key="kernelsu-next",
+            susfs_choice="stable",
+            nomount_choice="stable",
+            droidspaces=True,
+            extra_kconfig="  ntsync,   mglru ",
+            uname_hash=False,
+            resolver=fake_resolver,
+        )
+        self.assertNotEqual(base["fingerprint"], with_features["fingerprint"])
+        self.assertEqual(with_features["nomount"], "stable")
+        self.assertEqual(with_features["nomount_sha"], "9" * 40)
+        self.assertEqual(with_features["droidspaces"], "true")
+        self.assertEqual(with_features["extra_kconfig"], "ntsync, mglru")
+        self.assertEqual(with_features["uname_hash"], "false")
+
+        matrix, rows = check_autobuild.evaluate_autobuild_matrix(
+            device_key="marble",
+            sources_list=["evolutionx"],
+            manager_key="kernelsu-next",
+            susfs_choice="stable",
+            nomount_choice="stable",
+            droidspaces=True,
+            extra_kconfig="ntsync, mglru",
+            uname_hash=False,
+            state_resolver=lambda **kw: with_features,
+            fp_fetcher=lambda r, p, t: ("", ""),
+        )
+        self.assertEqual(len(matrix), 1)
+        entry = matrix[0]
+        self.assertEqual(entry["nomount"], "stable")
+        self.assertEqual(entry["droidspaces"], "true")
+        self.assertEqual(entry["extra_kconfig"], "ntsync, mglru")
+        self.assertEqual(entry["uname_hash"], "false")
+        self.assertEqual(len(rows), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -386,7 +386,7 @@ def validate() -> list[str]:
             require(len(aux_inputs) <= 25, f"{aux_wf_name} declares {len(aux_inputs)} workflow_dispatch inputs; GitHub allows at most 25")
             if aux_wf_name == "auto-build.yml":
                 ab_choices = {**expected_choices, "manager": sorted(key for key in managers if key != "none")}
-                for input_name in ("device", "kernel_source", "manager", "susfs", "lto"):
+                for input_name in ("device", "kernel_source", "manager", "susfs", "nomount", "lto"):
                     actual = sorted(workflow_choice_options(aux_text, input_name))
                     require(
                         actual == ab_choices[input_name],

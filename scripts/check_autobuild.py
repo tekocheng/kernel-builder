@@ -177,6 +177,10 @@ def resolve_upstream_state(
     source_key: str,
     manager_key: str,
     susfs_choice: str,
+    nomount_choice: str = "none",
+    droidspaces: bool = False,
+    extra_kconfig: str = "",
+    uname_hash: bool = True,
     resolver=ls_remote_sha,
     manifest_resolver=resolve_manifest_kernel_target,
 ) -> dict[str, str]:
@@ -215,6 +219,19 @@ def resolve_upstream_state(
         susfs_ref = str(susfs_patch.get("ref") or susfs_patch.get("branch") or "")
         susfs_sha = resolver(str(susfs_patch["repo"]), susfs_ref)
 
+    norm_nomount = str(nomount_choice or "none").strip().lower() or "none"
+    nomount_sha = "none"
+    if norm_nomount not in {"none", "false"}:
+        if source.get("builtin_nomount"):
+            nomount_sha = "builtin"
+        else:
+            nm_patch = plan_mod.resolve_patch("nomount", norm_nomount, device, source)
+            if nm_patch["enabled"]:
+                nm_ref = str(nm_patch.get("ref") or nm_patch.get("branch") or "")
+                nomount_sha = resolver(str(nm_patch["repo"]), nm_ref)
+
+    norm_kconfig = " ".join(str(extra_kconfig or "").split())
+
     components = {
         "device": device_key,
         "source": source_key,
@@ -226,6 +243,15 @@ def resolve_upstream_state(
     }
     if manifest_sha:
         components["manifest_sha"] = manifest_sha
+    if norm_nomount not in {"none", "false"}:
+        components["nomount"] = norm_nomount
+        components["nomount_sha"] = nomount_sha
+    if droidspaces:
+        components["droidspaces"] = "true"
+    if norm_kconfig:
+        components["extra_kconfig"] = norm_kconfig
+    if not uname_hash:
+        components["uname_hash"] = "false"
     components["fingerprint"] = compute_fingerprint(components)
     return components
 
@@ -257,6 +283,10 @@ def evaluate_autobuild_matrix(
     sources_list: list[str],
     manager_key: str,
     susfs_choice: str,
+    nomount_choice: str = "none",
+    droidspaces: bool = False,
+    extra_kconfig: str = "",
+    uname_hash: bool = True,
     lto: str = "thin",
     build_boot_img: bool = False,
     publish_release: bool = False,
@@ -276,20 +306,32 @@ def evaluate_autobuild_matrix(
         fetch_fn = fp_fetcher
     matrix_include: list[dict[str, str]] = []
     rows: list[dict[str, object]] = []
+    norm_nomount = str(nomount_choice or "none").strip().lower() or "none"
+    norm_kconfig = " ".join(str(extra_kconfig or "").split())
 
     for source_key in sources_list:
-        state = resolve_fn(
-            device_key=device_key,
-            source_key=source_key,
-            manager_key=manager_key,
-            susfs_choice=susfs_choice,
-        )
+        resolve_kw: dict[str, object] = {
+            "device_key": device_key,
+            "source_key": source_key,
+            "manager_key": manager_key,
+            "susfs_choice": susfs_choice,
+        }
+        if state_resolver is None or norm_nomount != "none" or droidspaces or norm_kconfig or not uname_hash:
+            resolve_kw.update(
+                {
+                    "nomount_choice": norm_nomount,
+                    "droidspaces": droidspaces,
+                    "extra_kconfig": norm_kconfig,
+                    "uname_hash": uname_hash,
+                }
+            )
+        state = resolve_fn(**resolve_kw)
         tag_prefix = f"autobuild-{device_key}-{source_key}-"
         last_tag, last_fp = fetch_fn(repository, tag_prefix, token)
 
         unresolved_fields = [
             f"{k}={state[k]}"
-            for k in ("kernel_sha", "manifest_sha", "manager_sha", "susfs_sha")
+            for k in ("kernel_sha", "manifest_sha", "manager_sha", "susfs_sha", "nomount_sha")
             if str(state.get(k, "")).startswith("unresolved:")
         ]
         if force:
@@ -330,6 +372,10 @@ def evaluate_autobuild_matrix(
                     "source": source_key,
                     "manager": manager_key,
                     "susfs": susfs_choice,
+                    "nomount": norm_nomount,
+                    "droidspaces": "true" if droidspaces else "false",
+                    "extra_kconfig": norm_kconfig,
+                    "uname_hash": "true" if uname_hash else "false",
                     "lto": lto,
                     "build_boot_img": "true" if build_boot_img else "false",
                     "publish_release": "true" if publish_release else "false",
@@ -350,6 +396,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sources", default="", help="Comma-separated kernel sources for multi-source auto-build")
     parser.add_argument("--manager", default="kernelsu")
     parser.add_argument("--susfs", default="stable")
+    parser.add_argument("--nomount", default="none")
+    parser.add_argument("--droidspaces", action="store_true")
+    parser.add_argument("--extra-kconfig", default="")
+    parser.add_argument("--no-uname-hash", action="store_true")
     parser.add_argument("--lto", default="thin")
     parser.add_argument("--build-boot-img", action="store_true")
     parser.add_argument("--publish-release", action="store_true")
@@ -367,6 +417,10 @@ def main(argv: list[str] | None = None) -> int:
         sources_list=sources_list,
         manager_key=args.manager,
         susfs_choice=args.susfs,
+        nomount_choice=args.nomount,
+        droidspaces=args.droidspaces,
+        extra_kconfig=args.extra_kconfig,
+        uname_hash=not args.no_uname_hash,
         lto=args.lto,
         build_boot_img=args.build_boot_img,
         publish_release=args.publish_release,
