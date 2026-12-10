@@ -1,0 +1,227 @@
+# Kernel Builder untuk Poco F5 / Redmi Note 12 Turbo (`marble` / `marblein`)
+
+> 🌐 **Bahasa:** [English](README.md) | **Bahasa Indonesia**
+
+[![Validate Builder](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml/badge.svg)](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml)
+[![Check Updates](https://github.com/tekocheng/kernel-builder/actions/workflows/check-updates.yml/badge.svg)](https://github.com/tekocheng/kernel-builder/actions/workflows/check-updates.yml)
+[![Device: marble / marblein](https://img.shields.io/badge/Device-Poco%20F5%20%28marble%29-success)](#sumber-kernel-yang-tersedia)
+[![Linux: 5.10 & 6.6](https://img.shields.io/badge/Linux-5.10%20%26%206.6%20GKI-informational)](#sumber-kernel-yang-tersedia)
+[![License: WTFPL](https://img.shields.io/badge/License-WTFPL-blue.svg)](LICENSE)
+
+Builder kernel GitHub Actions serba ada dan **siap-fork tanpa edit kode** untuk **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475) — mudah dikembangkan ke perangkat Android lain lewat `config/devices/*.env`.
+
+### Kenapa Memakai atau Fork Builder Ini?
+- **10 Tree ROM Siap Build**: Paranoid Android (`AOSPA`), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Shinkai, Lunaris, `Bouquet` (AOSP), dan `Melt` (HyperOS) — ditambah **Build Kernel Custom** untuk repo Git atau repo manifest apa pun.
+- **4 Root Manager + Menu Multi-Manager Tombol Volume**: `KernelSU` (resmi), `KernelSU-Next`, `SukiSU-Nova`, dan `BakaSU` — bisa build ZIP tunggal atau gabungkan Stock + banyak manager + SUSFS dalam satu ZIP menu interaktif **HDiffPatch** yang ringkas.
+- **Ekosistem Patch Bawaan**: **SUSFS** (`stable` dengan pin otomatis KernelSU resmi, atau `latest`), **NoMount**, **Droidspaces** (patch container aman-kABI), **28 preset Kconfig & bundle 1-kata** (`daily`, `gaming`, `winlator`, `container`, `otg_pro`, `bbr`, `ntsync`, `mglru`, `ntfs3`, `gamepads`, `uinput_uhid`, `usb_eth`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), `patches/optional/` berbasis config (`config/optional-patches.json`), serta `patches/` lokal dengan cek konflik harian otomatis.
+- **Siap Distribusi ke Pengguna**: **In-App OTA `ota.json`** otomatis (Franco Kernel Manager / SmartPack / Horizon Kernel Flasher), **Web Kernel Hub** (`docs/index.html` dengan **grafik SVG Build Stats**, **Interactive Build Composer**, badge fitur, link filter, & QR code untuk GitHub Pages 1-klik), **SLSA Build Provenance Attestations** (`actions/attest@v4`), **fastboot `boot.img` GKI v4 opt-in**, **Release Diff & Changelog Antar-Rilis**, **KMI / Symbol CRC Guard**, checksum SHA-256, notifikasi Telegram (start + hasil, tombol inline, & routing topik per-source), serta **Smart Auto-Build** opsional.
+- **CI Cepat & Tangguh**: `ccache` 4 GB terpisah per-toolchain + wrapper cache/thread ThinLTO aktif, **Auto-Retry Watcher** (`auto-retry.yml` saat runner terputus), **Retensi Rilis Per-Source** (`cleanup.yml`), **Fast Dry-Run Compatibility Matrix (mode `all`)**, **Reproduce 1-Klik** (`reproduce.yml`), **Auto-PR Update Toolchain** (`update-toolchain.yml`), pembersih disk paralel `rmz`, swapfile hingga 24 GB (+ zram) & proteksi OOM runner, perbaikan otomatis Full LTO + KCFI 6.6, serta 360+ pengujian unit/skema/lint otomatis.
+
+---
+
+## Fork & Jadikan Milikmu dalam 2 Menit
+
+Kamu bisa fork repositori ini dan build kernel dengan branding sendiri **tanpa mengedit satu pun file kode**:
+
+1. Klik **Fork** di kanan atas GitHub, lalu buka tab **Actions** pada fork kamu dan aktifkan workflows.
+2. *(Opsional — Identitas Build Kustom)* Buka **Settings → Secrets and variables → Actions → Variables** dan tambahkan:
+   - `KBUILD_BUILD_USER` — nama user di `/proc/version` (mis. `namamu`, menimpa default `marble.env` & source).
+   - `KBUILD_BUILD_HOST` — nama host build kamu (mis. `build-host`).
+3. *(Opsional — Pengiriman Telegram)* Di menu **Secrets**, tambahkan `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` (mendukung daftar dipisah koma dan format `chat_id:topic_id` untuk topik supergroup forum).
+4. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage` untuk pantauan multi-ROM, atau `AUTOBUILD_SOURCE` tunggal, plus `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_PUBLISH`).
+5. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **QR code**, dan **Trees & Presets** di `https://<user-kamu>.github.io/<repo-kamu>/` (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[🌐 Hub]` di Telegram).
+6. *(Opsional — Flasher Melt HyperOS Lengkap)* Upload file seed `Melt*.zip` / `Glow*.zip` ke sebuah Release bertag `melt-seed` di fork kamu (dideteksi otomatis oleh `build-pzqqt.yml`).
+7. Buka tab **Actions**, pilih workflow di bawah ini, lalu klik **Run workflow**.
+
+---
+
+## Workflow Mana yang Harus Dipilih?
+
+| Kebutuhan | Workflow | File | Keunggulan |
+| --- | --- | --- | --- |
+| Paranoid Android (`aospa-shadedark`) | **Build Kernel AOSPA** | `build-aospa.yml` | Workflow mandiri khusus AOSPA dengan format `uname` resmi AOSPA (toggle `uname_hash`), multi-manager `image-menu`, modul techpack `full`, dan `boot.img`. |
+| Evolution X 6.6, PixelOS 6.6, LineageOS, crDroid, InfinityX, Shinkai, Lunaris | **Build Kernel AOSP** | `build-aosp.yml` | Workflow khusus AOSP/LineageOS dengan multi-manager `image-menu`, modul techpack `full`, pilihan toolchain, LTO, `uname_run_id`, dan `boot.img`. |
+| Repo Git kernel eksternal atau repo manifest apa pun | **Build Kernel Custom** | `build-custom.yml` | Arahkan ke `owner/repo#branch` dengan pipeline patch, Kconfig, menu, dan OTA lengkap. |
+| Pzqqt `Bouquet` (AOSP) atau `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Builder Pzqqt terpadu dengan menu Stock + KernelSU + SUSFS, auto-deteksi `melt-seed`, pilihan toolchain, dan toggle `uname_hash`. |
+| Update harian otomatis hanya saat upstream berubah | **Smart Auto-Build** | `auto-build.yml` | Cek sidik jari `git ls-remote` tanpa clone; dilewati dalam ~15 detik jika tak berubah, langsung build + terbitkan `ota.json` jika ada update. |
+| Cek cepat patch & defconfig (satu atau matriks paralel `all`) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Uji satu source atau semua 8 source sekaligus (`kernel_source=all`), terapkan patch + `olddefconfig` + audit, hasilkan tabel matriks ✅/❌ + ringkasan Telegram opsional. |
+| Build ulang rilis atau run lama dalam 1 klik | **Reproduce Build** | `reproduce.yml` | Masukkan tag Release atau Run ID (plus override opsional) untuk otomatis menjalankan workflow yang persis sama via `reproduce.json`. |
+| Update toolchain dengan PR terverifikasi SHA-256 | **Update Toolchain (Auto-PR)** | `update-toolchain.yml` | Cek rilis upstream terbaru, hitung SHA-256 arsip, jalankan `validate.py` + unit test, lalu buka PR siap merge. |
+| Pemantauan kesehatan upstream, manager & patch *(harian)* | **Check SUSFS Stable Updates** | `check-updates.yml` | Pantau pin `susfs4ksu` (dengan Auto-PR), toolchain upstream, source, ke-4 root manager, dan uji konflik `patches/` + `patches/optional/`. |
+| Penjaga CI *(otomatis saat push/PR)* | **Validate Builder** | `validate.yml` | Menjalankan `scripts/validate.py`, unit test, `bash -n`, `shellcheck`, dan `actionlint` terverifikasi SHA-256. |
+| Pemulihan otomatis saat runner OOM / terputus *(otomatis)* | **Auto-Retry Watcher** | `auto-retry.yml` | Mendeteksi crash komunikasi runner GitHub dan mencoba ulang 1× otomatis (matikan via `vars.AUTO_RETRY_ENABLED=false`). |
+| Pembersihan storage, cache & retensi rilis *(harian)* | **Cleanup** | `cleanup.yml` | Bersihkan workflow run lama, entri `ccache` usang, dan opsional pangkas Release lama menyisakan N terbaru per-source (`vars.RELEASE_RETENTION_KEEP`, melindungi `melt-seed` & draft). |
+
+---
+
+## Cara Kerja Tahapan Build
+
+Setiap workflow membagi kompilasi ke dalam step Actions yang terpisah agar error langsung terlihat jelas:
+
+### `image-only` dan `full` (AOSPA, AOSP, Custom, Smart Auto-Build)
+1. **Prepare & Fetch**: menghasilkan `plan.env`, memasang paket host, clone kernel tree (depth 10 untuk changelog otomatis; paralel untuk repo manifest), dan mengekstrak/memverifikasi toolchain.
+2. **Patch NoMount** *(dilewati jika `nomount=none` atau `builtin_nomount=true`)*: menjalankan skrip setup NoMount dan memverifikasi `CONFIG_NOMOUNT=y` tetap aktif.
+3. **Patch Droidspaces** *(dilewati kecuali `droidspaces=true`)*: menerapkan relokasi padding GKI kABI (`scripts/apply_droidspaces.py`) dan mengaktifkan opsi container aman-ABI (`CONFIG_SYSVIPC`, `CONFIG_POSIX_MQUEUE`, `CONFIG_IPC_NS`, `CONFIG_PID_NS`, `CONFIG_DEVTMPFS`, `CONFIG_USER_NS`, NAT66/UFW/Fail2ban/tmpfs ACL). Bouquet dan Melt sudah menyertakan Droidspaces dari upstream.
+4. **Patch SUSFS** *(dilewati jika `susfs=none`)*: mengambil `susfs4ksu`, menjalankan `scripts/apply_susfs_compat.py` bila backport upstream bergeser, dan menerapkan patch SUSFS kernel + manager.
+5. **Build Kernel**: mengompilasi `Image` (plus DTB dan 17 modul techpack SM8450 pada mode `full`), mengemas ZIP AnyKernel3 (dan opsional `boot.img` GKI v4 jika `build_boot_img=true`), menulis `build-manifest.json` + `reproduce.json` + `kernel-audit.json` + `build-stats.json`, serta menampilkan tabel GitHub Step Summary.
+
+### `image-menu` (AOSPA, AOSP & Custom)
+1. **Prepare & Fetch** → **Patch NoMount** → **Patch Droidspaces** → **Build Kernel (Stock)** (`Image` dasar `CONFIG_KSU=n`).
+2. **Build Per-Manager** *(hanya untuk manager yang dicentang)*: build varian `<Manager>` polos dan `<Manager> + SUSFS` secara berurutan lalu menghitung diff biner HDiffPatch terverifikasi SHA-1 (`bs_patches/*.p`).
+3. **Kemas ZIP Menu & Metadata**: menggabungkan Stock `Image` + `bs_patches/*.p` + `anykernel-patch.sh` (pemilih Vol+ / Vol- di recovery atau aplikasi flasher) menjadi satu ZIP ringkas.
+
+### Pzqqt `Bouquet / Melt` (`build-pzqqt.yml`)
+1. Menentukan default varian, channel `susfs` (`latest`, `stable`, atau `none`) dari `config/patch.json`, `toolchain` pilihan (default `llvm-slim-23.1.7`), dan HDiffPatch dari `config/runner.json`.
+2. Mengompilasi Stock + modul, KernelSU polos (`ksu_ref`), dan opsional KernelSU + SUSFS (auto-pin `tiann/KernelSU` resmi saat `susfs=stable` dan `ksu_ref=main`, menerapkan ulang `patches/` secara bersih antar-varian, dan memverifikasi `CONFIG_KSU` / `CONFIG_KSU_SUSFS` pasca-`olddefconfig`).
+3. Mengemas `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) atau `Melt-marble-*.zip` — default `melt_release_zip_url=auto` mencari Release di repo kamu (memprioritaskan tag `melt-seed` dan file `Melt*.zip` / `Glow*.zip`, atau `vars.MELT_RELEASE_ZIP_URL`) sebelum fallback ke `Pzqqt/android_kernel_xiaomi_marble` atau mode menu boot-image `osm0sis/AnyKernel3`.
+
+---
+
+## Sumber Kernel yang Tersedia
+
+### Preset AOSP / LineageOS (`config/sources.json`)
+
+| Key | Repository / Branch | Fetch | Target ROM | Toolchain Default (`auto`) | Catatan |
+| --- | --- | --- | --- | --- | --- |
+| `aospa-shadedark` | `aospa-shadedark/kernel_manifest` (`calcite-xiaomi-sm8450`) | `manifest` | Paranoid Android (Calcite) | `android-r596125` | Melewati clang/gcc bawaan manifest; memakai toolchain pilihan. |
+| `infinityx` | `aosp-pablo/android_kernel_xiaomi_sm8450` (`17`) | `git` | InfinityX / AOSP | `android-r596125` | Termasuk modul & devicetree branch `17`. |
+| `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | `git` | Official LineageOS | `android-r596125` | Termasuk modul & devicetree `lineage-24.0`. |
+| `crdroid` | `crdroidandroid/android_kernel_xiaomi_sm8450` (`17.0`) | `git` | crDroid AOSP (Linux 5.10) | `android-r596125` | Modul/DT di `16.0-marble`; `source_ref=16.0-marble` untuk crDroid 12.x. |
+| `shinkai` | `nekoshirro/platform_kernel_xiaomi_marble` (`17`) | `git` | AOSP / Shinkai Project | `alchemist-llvm-23` | `builtin_nomount: true`; modul/DT di branch `16`. |
+| `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `android-r596125` | Backport 5.10.276 (`apply_susfs_compat.py` menangani konteks SUSFS). |
+| `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (Linux 6.6) | `android-r510928` | `susfs_branch: gki-android15-6.6`; uname stock `kleaf@build-host` & `-android15-8-g<sha>-4k`; perbaikan otomatis KCFI Full LTO. |
+| `pixelos` | `tgiraud2007/android_kernel_xiaomi_sm8450-6.6` (`seventeen`) | `git` | PixelOS (Linux 6.6) | `android-r510928` | `susfs_branch: gki-android15-6.6`; uname stock `kleaf@build-host` & `-android15-8-g<sha>-4k`; perbaikan otomatis KCFI Full LTO; termasuk modul & DT 6.6 `seventeen`. |
+
+### Sumber Pzqqt (`build-pzqqt.yml`)
+
+| Varian | Repository / Branch | Packaging | Target ROM | Toolchain |
+| --- | --- | --- | --- | --- |
+| `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | `Pzqqt/AnyKernel3` (`Marble-Bouquet`, DTB + modul) | AOSP | `llvm-slim-23.1.7` |
+| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | `Pzqqt/AnyKernel3` (`Marble-Melt`, modul + DTB) via `melt-seed`, fallback ke `osm0sis/AnyKernel3` | HyperOS | `llvm-slim-23.1.7` |
+
+> **Sesuaikan dengan ROM kamu:** Flash kernel AOSP/LOS (termasuk `bouquet`) hanya di ROM berbasis AOSP/LOS, dan `melt` hanya di HyperOS.
+
+---
+
+## Compiler Toolchain (`config/toolchains.json`)
+
+| Key | Sumber | Verifikasi | `max_jobs` | Catatan |
+| --- | --- | --- | --- | --- |
+| `android-r510928` | Google AOSP `android15-release` (`clang-r510928`, Clang 18.0.0) | Sparse Git checkout | `auto` | Compiler resmi Android 15 GKI 6.6; default untuk `evolutionx` dan `pixelos`. |
+| `android-r596125` *(default)* | Google AOSP `main-kernel` (`clang-r596125`) | Sparse Git checkout | `auto` | Default untuk AOSPA, LineageOS, crDroid, InfinityX, dan Lunaris. |
+| `android-r614150` | Google AOSP `main-kernel` (`clang-r614150`, Clang 23.0.1) | Sparse Git checkout | `auto` | Toolchain AOSP Clang 23 lebih baru; opsional via dropdown. |
+| `llvm-23.1.7` | Rilis GitHub `llvm/llvm-project` (`23.1.7`) | SHA-256 terpin | `2` | Job dibatasi agar aman di RAM runner 16 GB. |
+| `llvm-slim-23.1.7` | `mirrors.edge.kernel.org` slim LLVM `23.1.7` | SHA-256 terpin | `2` | Arsip lebih kecil khusus kernel; default untuk Bouquet & Melt. |
+| `alchemist-llvm-23` | `nekoshirro/Alchemist-LLVM` (`lto-20261128`, Alchemist-LLVM-24) | SHA-256 terpin | `2` | Default untuk `shinkai`. |
+
+---
+
+## Root Manager, Patch, Preset Kconfig & Format Output
+
+- **Manager (`config/managers.json`)**:
+  - `kernelsu` (`tiann/KernelSU`, `main`) — KernelSU Resmi.
+  - `kernelsu-next` (`pershoot/KernelSU-Next`, `dev-susfs`) — KSU_SUSFS bawaan sisi manager.
+  - `sukisu-nova` (`SukiSU-Nova/SukiSU-Nova`, `main`; otomatis pindah ke `builtin` saat SUSFS aktif).
+  - `bakasu` (`Baka-SU/BakaSU`, `main`) — KSU_SUSFS bawaan sisi manager.
+- **SUSFS (`config/patch.json`)**: `none`, `latest` (ujung branch `gki-android12-5.10` atau `gki-android15-6.6`), atau `stable` (commit terpin per-branch di `config/patch.json` dengan auto-pin commit KernelSU resmi pada varian SUSFS).
+- **NoMount (`config/patch.json`)**: `none`, `dev`, atau `stable` (`v2.3.1`). Otomatis dilewati di `shinkai` (`builtin_nomount: true`).
+- **Droidspaces (`scripts/apply_droidspaces.py`)**: Patch container GKI aman-kABI opt-in (`droidspaces=true`).
+- **Extra Kconfig (`config/kconfig-presets.json` & `scripts/apply_extra_kconfig.py`)**: 23 preset singkat tervalidasi, **5 meta-bundle 1-kata**, plus override mentah `CONFIG_NAME=y|n|m|<int>|"<str>"` yang diterapkan sebelum `olddefconfig` dan diverifikasi sesudahnya (`--verify`):
+  - **Bundle 1-Kata**: `daily` (`bbr + f2fs_compress + zstd + mglru`), `gaming` (`bbr + ntsync + gamepads + lz4 + uinput_uhid`), `winlator` (`ntsync + gamepads + uinput_uhid + lz4 + tmpfs_xattr`), `container` (`docker_lxc + overlayfs + tmpfs_xattr + bpf_jit + zram_writeback`), `otg_pro` (`ntfs3 + exfat + usb_serial + usb_eth + hid_gadget`)
+  - **Jaringan & VPN**: `bbr`, `westwood`, `wireguard`, `bpf_jit`, `ttl_hl`
+  - **Filesystem, Memori & ZRAM**: `mglru`, `ntfs3`, `exfat`, `erofs`, `lz4`, `zstd`, `f2fs_compress`, `zram_writeback`, `tmpfs_xattr`, `overlayfs`, `cifs_smb`
+  - **Gaming, Container & OTG**: `ntsync` (driver `/dev/ntsync` via `config/optional-patches.json` + `scripts/apply_optional_patches.py`), `gamepads` (Xbox / Sony DualShock & DualSense / Nintendo Switch), `uinput_uhid` (HID virtual scrcpy / Moonlight), `hid_gadget` (USB HID / NetHunter), `docker_lxc`, `usb_serial` (CH341 / CP210x / FTDI / PL2303), `usb_eth` (CDC/NCM/RNDIS/RTL8152/AX88179)
+- **Patch Kustom & Opsional ([patches/README.id.md](patches/README.id.md))**: Letakkan file `.patch` di `patches/common/` atau `patches/<source_key>/` agar diterapkan otomatis, atau daftarkan backport opt-in di `config/optional-patches.json` di bawah `patches/optional/`. `check-updates.yml` menjalankan `scripts/check_patch_conflicts.py` tiap hari untuk mendeteksi konflik upstream lebih awal.
+- **In-App OTA (`scripts/generate_ota_json.py`)**: Setiap GitHub Release otomatis mengunggah `ota.json` (dan `ota-*.json` per-varian untuk rilis multi-ZIP) yang kompatibel dengan **Franco Kernel Manager**, **SmartPack-Kernel Manager**, dan **Horizon Kernel Flasher**.
+- **Fastboot `boot.img` Opt-In (`scripts/make_boot_img.py`)**: Aktifkan `build_boot_img=true` di workflow build mana pun untuk ikut membuat `boot.img` AOSP **GKI v4** header-only + `.sha256` (tanpa ramdisk; cocok untuk perangkat GKI 2.0 seperti `marble`). Untuk flash harian lintas ROM, **AnyKernel3 ZIP tetap lebih disarankan** karena mempertahankan metadata header boot asli ROM kamu.
+
+---
+
+## Kecepatan, Cache, Keandalan & Provenance
+
+- **Turbo `ccache` (4 GB + Pisah Per-Toolchain)**: `ccache` berukuran `4G` dengan `CCACHE_BASEDIR`, `CCACHE_SLOPPINESS=file_macro,time_macros,include_file_mtime,include_file_ctime`, kompresi zstd (`compression_level=6`), dan key cache per-toolchain `ccache-v2-...-<toolchain>-...` sehingga ganti toolchain tidak merusak cache compiler lain.
+- **Pemaksimal Disk Runner & Proteksi OOM (`.github/actions/runner-setup`)**: Menggunakan penghapusan paralel `rmz` (`config/runner.json`) untuk membersihkan SDK/toolcache tak terpakai (`.NET`, Android SDK, Haskell, CodeQL, Boost, Swift, browser), menyiapkan swapfile hingga 24 GB (`20 GB` ThinLTO / `24 GB` Full LTO / `8 GB` no-LTO, memprioritaskan `zram0`), dan melindungi proses runner GitHub (`oom_score_adj = -1000`).
+- **Perbaikan Full LTO + KCFI pada Linux 6.6**: `scripts/apply_kcfi_full_lto.py` otomatis memindahkan `cpu_replace_ttbr1()` arm64 ke out-of-line saat `lto=full` + `CONFIG_CFI_CLANG=y` untuk mencegah error linker Clang.
+- **Unduhan Terverifikasi Checksum**: Semua URL toolchain dan `HDiffPatch v4.12.2` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`, diatur di `config/runner.json`) diverifikasi SHA-256 sebelum diekstrak.
+- **Preset `uname_run_id` Fleksibel**: `auto` (default source: bersih di GKI 6.6, `-ab<run_id>` di 5.10), `ab`, `dirty`, `run`, `date`, `off`, atau teks kustom.
+- **Backup Boot 1× Multi-Device, KMI Guard & Hard-Block Ganti Versi Mayor**: `ak3/anykernel.sh` dan `ak3/anykernel-patch.sh` mencadangkan `/sdcard/<device>-kernel-backup/boot-<device><slot>-<timestamp>.img` satu kali per slot aktif, menampilkan slot aktif serta perbandingan versi kernel saat ini vs yang akan di-flash, dan mewajibkan konfirmasi tombol **Vol+** eksplisit (atau file sekali-pakai `/sdcard/ak3-allow-major-change`) sebelum flash lintas seri mayor Linux (mis. `5.10 -> 6.6`), serta batal aman jika ditolak. Build `image-menu` multi-varian juga menjalankan `scripts/check_kmi_symvers.py` untuk menandai perubahan CRC simbol ekspor antara Stock dan varian KSU/SUSFS.
+- **Shared Release Action, SLSA Attestations, Release Diff & Changelog Antar-Rilis**: Semua 5 workflow build memakai `.github/actions/publish-release/action.yml` untuk menandatangani output ZIP/`boot.img` dengan **SLSA Build Provenance** (`actions/attest@v4`, bisa diverifikasi via `gh attestation verify`), menghasilkan `ota.json`, membandingkan ukuran `Image`, jumlah `.ko`/DTB, dan flag `.config` utama terhadap rilis sebelumnya, serta menyertakan changelog commit kernel antar-rilis (`scripts/diff_release_audit.py`). Setiap build juga menulis `build-manifest.json`, `build-info.txt`, `reproduce.json` (dipakai `reproduce.yml`), `kernel-audit.json`, `build-stats.json`, `kernel-changelog.txt`, dan `.sha256`.
+
+---
+
+## Notifikasi & Bot Telegram
+
+Tambahkan secrets berikut di GitHub untuk menerima notifikasi saat build mulai serta ringkasan saat build selesai (beserta ZIP siap flash selama ukurannya ≤ 50 MB):
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_CHAT_ID` *(mendukung daftar dipisah koma; tambahkan `:<topic_id>` seperti `-1001234567890:42` untuk topik forum supergroup)*
+- `TELEGRAM_TOPIC_ID` *(secret atau repository variable opsional untuk `message_thread_id` forum default)*
+
+Repository variables opsional:
+- `TELEGRAM_NOTIFY_START` — set ke `false` untuk mematikan notifikasi `🚀 Build started` saat build workflow baru dimulai (default `true`).
+- `TELEGRAM_TOPIC_MAP` — arahkan tiap source ke topik forum berbeda (mis. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
+- `TELEGRAM_INLINE_BUTTONS` — set ke `false` untuk menonaktifkan tombol inline `[📦 Releases]` / `[🌐 Hub]` (dan `[📋 Run Logs]` saat start/gagal) (default `true`).
+- `KERNEL_HUB_URL` — URL GitHub Pages Kernel Hub kamu agar tombol `[🌐 Hub]` muncul.
+- `TELEGRAM_SEND_ZIP=false` — kirim pesan teks saja tanpa mengunggah file ZIP.
+
+> Ingin menjalankan build, memantau (`/status`), dan membatalkan run langsung dari Telegram? Lihat bot Cloudflare Workers gratis & stateless di [`bot/README.id.md`](bot/README.id.md) ([English](bot/README.md)).
+
+---
+
+## Maintenance & Pengujian Lokal
+
+### Update SUSFS Stable
+`check-updates.yml` otomatis mendeteksi rilis stable `simonpunk/susfs4ksu` terbaru dan membuka/memperbarui PR untuk `config/patch.json` (aktifkan **Allow GitHub Actions to create and approve pull requests** di *Settings → Actions → General*). Update manual cukup mengedit `config/patch.json`.
+
+### Menambah Perangkat, Sumber Kernel, atau Toolchain
+1. **Perangkat baru**: salin `config/devices/marble.env` menjadi `config/devices/<codename>.env` lalu tambahkan `<codename>` ke dropdown `device` pada workflow.
+2. **Sumber atau toolchain baru**: tambahkan entri ke `config/sources.json` atau `config/toolchains.json` (beserta `sha256` 64-hex untuk URL arsip) lalu perbarui dropdown workflow.
+3. Jalankan rangkaian validasi lokal sebelum push:
+
+```bash
+python3 scripts/validate.py
+python3 -m unittest discover -s tests -v
+bash -n scripts/*.sh scripts/lib/*.sh
+shellcheck -x -S warning -e SC2154 scripts/*.sh
+```
+
+---
+
+## Masalah Umum & Solusi Cepat
+
+| Yang terlihat di log | Penyebab & Solusi |
+| --- | --- |
+| `Unable to fetch ... @ ...` | Salah ketik branch, tag, atau commit. Periksa kembali `source_ref`, `manager_ref`, atau `ksu_ref`. |
+| `SUSFS ... patch does not apply` | Backport upstream bergeser dari konteks GKI. Pastikan `susfs_compat_fixup` aktif (`scripts/apply_susfs_compat.py`) atau beralih ke `susfs=stable` (yang juga mem-pin KernelSU resmi). |
+| `undefined symbol: __kcfi_typeid_idmap_cpu_replace_ttbr1` | Masalah simbol inline Clang Full LTO + KCFI di 6.6. Ditangani otomatis oleh `scripts/apply_kcfi_full_lto.py`, atau pindah ke `lto=thin`. |
+| `CONFIG_NOMOUNT=y did not stay enabled` | `olddefconfig` menjatuhkan NoMount. Pastikan patch NoMount mendukung tree kernel tersebut. |
+| Runner OOM / terhenti saat `lto=full` | Linker melebihi kapasitas RAM + swap runner. Beralih ke `lto=thin`. |
+| `config/devices/marble.env` missing | Pastikan `config/devices/marble.env` (atau `.conf`) ter-track di Git dan tidak di-ignore. |
+
+---
+
+## Kredit
+
+Repositori ini mengotomatisasi dan menghubungkan karya para developer dan proyek di bawah ini. Kredit penuh milik penulis aslinya:
+
+- **Sumber kernel**:
+  - [aospa-shadedark](https://github.com/aospa-shadedark) (dengan tooling [pa-gr](https://github.com/pa-gr))
+  - [LineageOS](https://github.com/LineageOS)
+  - [aosp-pablo](https://github.com/aosp-pablo)
+  - [nekoshirro](https://github.com/nekoshirro)
+  - [dhanush281](https://github.com/dhanush281)
+  - [Evolution-X-Devices](https://github.com/Evolution-X-Devices)
+  - [Pzqqt](https://github.com/Pzqqt)
+- **Root manager & patch kernel**:
+  - [tiann/KernelSU](https://github.com/tiann/KernelSU)
+  - [pershoot/KernelSU-Next](https://github.com/pershoot/KernelSU-Next)
+  - [SukiSU-Nova/SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova)
+  - [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU)
+  - [simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu)
+  - [maxsteeel/nomount](https://github.com/maxsteeel/nomount)
+  - [ravindu644/Droidspaces-OSS](https://github.com/ravindu644/Droidspaces-OSS)
+- **Toolchain & packaging**:
+  - [Google Android Clang prebuilts](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86)
+  - [LLVM Project](https://github.com/llvm/llvm-project) & [kernel.org LLVM slim](https://mirrors.edge.kernel.org/pub/tools/llvm/files/)
+  - [nekoshirro/Alchemist-LLVM](https://github.com/nekoshirro/Alchemist-LLVM)
+  - [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) & [Pzqqt/AnyKernel3](https://github.com/Pzqqt/AnyKernel3)
+  - [sisong/HDiffPatch](https://github.com/sisong/HDiffPatch)

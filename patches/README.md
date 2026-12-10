@@ -1,5 +1,7 @@
 # Custom Kernel Patches (`patches/`)
 
+> 🌐 **Language:** **English** | [Bahasa Indonesia](README.id.md)
+
 Drop optional unified diff (`*.patch`) files here when an upstream kernel tree needs a temporary hotfix before compiling:
 
 ```text
