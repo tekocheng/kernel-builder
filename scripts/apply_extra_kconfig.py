@@ -30,7 +30,7 @@ DIRECTIVE_RE = re.compile(
     r'^CONFIG_([A-Z][A-Z0-9_]{0,127})=(y|n|m|[0-9]+|0x[0-9a-fA-F]+|"[^"\\$`\r\n]*")$'
 )
 PRESET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-MAX_DIRECTIVES = 64
+MAX_DIRECTIVES = 96
 
 
 class ExtraKconfigError(ValueError):
@@ -38,7 +38,7 @@ class ExtraKconfigError(ValueError):
 
 
 def load_presets(presets_file: Path = DEFAULT_PRESETS_JSON) -> dict[str, tuple[tuple[str, str], ...]]:
-    """Load and validate curated extra_kconfig presets from a JSON file."""
+    """Load, validate, and expand curated extra_kconfig presets and bundles from a JSON file."""
     try:
         raw = json.loads(presets_file.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -46,22 +46,78 @@ def load_presets(presets_file: Path = DEFAULT_PRESETS_JSON) -> dict[str, tuple[t
     if not isinstance(raw, dict):
         raise ExtraKconfigError(f"kconfig presets file {presets_file} must contain a JSON object")
 
-    presets: dict[str, tuple[tuple[str, str], ...]] = {}
+    direct_options: dict[str, list[tuple[str, str]]] = {}
+    includes_map: dict[str, list[str]] = {}
     for name, entry in raw.items():
         if not isinstance(name, str) or not PRESET_NAME_RE.fullmatch(name):
             raise ExtraKconfigError(f"Invalid preset name {name!r} in {presets_file}")
-        if not isinstance(entry, dict) or not isinstance(entry.get("options"), dict) or not entry["options"]:
-            raise ExtraKconfigError(f"Preset {name!r} in {presets_file} must define a non-empty 'options' object")
+        if not isinstance(entry, dict):
+            raise ExtraKconfigError(f"Preset {name!r} in {presets_file} must be a JSON object")
+
+        raw_opts = entry.get("options")
+        raw_inc = entry.get("includes")
+        if raw_opts is None and raw_inc is None:
+            raise ExtraKconfigError(
+                f"Preset {name!r} in {presets_file} must define a non-empty 'options' object or 'includes' list"
+            )
+
         pairs: list[tuple[str, str]] = []
-        for sym, val in entry["options"].items():
-            if not isinstance(sym, str) or not isinstance(val, str):
-                raise ExtraKconfigError(f"Preset {name!r} option {sym!r} must map string symbol to string value")
-            clean_sym = sym[7:] if sym.startswith("CONFIG_") else sym
-            if not DIRECTIVE_RE.fullmatch(f"CONFIG_{clean_sym}={val}"):
-                raise ExtraKconfigError(f"Preset {name!r} contains invalid Kconfig directive CONFIG_{clean_sym}={val}")
-            pairs.append((clean_sym, val))
-        presets[name] = tuple(pairs)
-    return presets
+        if raw_opts is not None:
+            if not isinstance(raw_opts, dict):
+                raise ExtraKconfigError(f"Preset {name!r} 'options' in {presets_file} must be a JSON object")
+            for sym, val in raw_opts.items():
+                if not isinstance(sym, str) or not isinstance(val, str):
+                    raise ExtraKconfigError(f"Preset {name!r} option {sym!r} must map string symbol to string value")
+                clean_sym = sym[7:] if sym.startswith("CONFIG_") else sym
+                if not DIRECTIVE_RE.fullmatch(f"CONFIG_{clean_sym}={val}"):
+                    raise ExtraKconfigError(
+                        f"Preset {name!r} contains invalid Kconfig directive CONFIG_{clean_sym}={val}"
+                    )
+                pairs.append((clean_sym, val))
+
+        inc_list: list[str] = []
+        if raw_inc is not None:
+            if not isinstance(raw_inc, list) or not raw_inc or any(not isinstance(item, str) for item in raw_inc):
+                raise ExtraKconfigError(
+                    f"Preset {name!r} 'includes' in {presets_file} must be a non-empty list of preset names"
+                )
+            inc_list = [item.strip().lower() for item in raw_inc]
+
+        if not pairs and not inc_list:
+            raise ExtraKconfigError(
+                f"Preset {name!r} in {presets_file} must define at least one option or included preset"
+            )
+        direct_options[name] = pairs
+        includes_map[name] = inc_list
+
+    resolved: dict[str, tuple[tuple[str, str], ...]] = {}
+
+    def _expand(name: str, stack: list[str]) -> tuple[tuple[str, str], ...]:
+        if name in resolved:
+            return resolved[name]
+        if name in stack:
+            cycle = " -> ".join([*stack, name])
+            raise ExtraKconfigError(f"Circular preset include detected in {presets_file}: {cycle}")
+        if name not in direct_options:
+            raise ExtraKconfigError(f"Unknown included preset {name!r} referenced in {presets_file}")
+
+        merged: dict[str, str] = {}
+        next_stack = [*stack, name]
+        for dep in includes_map[name]:
+            if dep not in direct_options:
+                raise ExtraKconfigError(
+                    f"Preset {name!r} in {presets_file} includes unknown preset {dep!r}"
+                )
+            for sym, val in _expand(dep, next_stack):
+                merged[sym] = val
+        for sym, val in direct_options[name]:
+            merged[sym] = val
+        resolved[name] = tuple(merged.items())
+        return resolved[name]
+
+    for name in raw:
+        _expand(name, [])
+    return resolved
 
 
 PRESETS: dict[str, tuple[tuple[str, str], ...]] = load_presets()

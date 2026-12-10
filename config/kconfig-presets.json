@@ -170,5 +170,81 @@
     "options": {
       "NTSYNC": "y"
     }
+  },
+  "mglru": {
+    "description": "Multi-Gen LRU memory reclamation for smoother multitasking (Linux 6.1+ or backported 5.10 trees)",
+    "options": {
+      "LRU_GEN": "y",
+      "LRU_GEN_ENABLED": "y"
+    }
+  },
+  "usb_eth": {
+    "description": "USB-to-Ethernet OTG adapters and CDC/NCM/RNDIS network tethering drivers",
+    "options": {
+      "USB_NET_DRIVERS": "y",
+      "USB_USBNET": "y",
+      "USB_NET_CDCETHER": "y",
+      "USB_NET_CDC_NCM": "y",
+      "USB_NET_RNDIS_HOST": "y",
+      "USB_NET_AX8817X": "y",
+      "USB_NET_AX88179_178A": "y",
+      "USB_RTL8152": "y"
+    }
+  },
+  "uinput_uhid": {
+    "description": "User-space virtual input and HID drivers (scrcpy OTG/HID, Sunshine/Moonlight, keymappers)",
+    "options": {
+      "INPUT_UINPUT": "y",
+      "UHID": "y"
+    }
+  },
+  "daily": {
+    "description": "Daily driver bundle: TCP BBR + F2FS compression + ZSTD ZRAM + MGLRU",
+    "includes": [
+      "bbr",
+      "f2fs_compress",
+      "zstd",
+      "mglru"
+    ]
+  },
+  "gaming": {
+    "description": "Gaming bundle: TCP BBR + NTSYNC + gamepads + LZ4 ZRAM + virtual input/HID",
+    "includes": [
+      "bbr",
+      "ntsync",
+      "gamepads",
+      "lz4",
+      "uinput_uhid"
+    ]
+  },
+  "winlator": {
+    "description": "Wine/Proton/Winlator bundle: NTSYNC + gamepads + virtual input/HID + LZ4 + tmpfs xattr",
+    "includes": [
+      "ntsync",
+      "gamepads",
+      "uinput_uhid",
+      "lz4",
+      "tmpfs_xattr"
+    ]
+  },
+  "container": {
+    "description": "Linux container/chroot bundle: Docker/LXC + OverlayFS + tmpfs xattr + eBPF JIT + ZRAM writeback",
+    "includes": [
+      "docker_lxc",
+      "overlayfs",
+      "tmpfs_xattr",
+      "bpf_jit",
+      "zram_writeback"
+    ]
+  },
+  "otg_pro": {
+    "description": "USB OTG power-user bundle: NTFS3 + exFAT + USB-Serial + USB-Ethernet + HID gadget",
+    "includes": [
+      "ntfs3",
+      "exfat",
+      "usb_serial",
+      "usb_eth",
+      "hid_gadget"
+    ]
   }
 }

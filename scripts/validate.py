@@ -101,17 +101,48 @@ def validate() -> list[str]:
             bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", preset_name)),
             f"config/kconfig-presets.json has invalid preset name '{preset_name}'",
         )
+        require(isinstance(preset_entry, dict), f"config/kconfig-presets.json preset '{preset_name}' must be an object")
+        opts = preset_entry.get("options")
+        incs = preset_entry.get("includes")
         require(
-            isinstance(preset_entry, dict) and isinstance(preset_entry.get("options"), dict) and bool(preset_entry["options"]),
-            f"config/kconfig-presets.json preset '{preset_name}' needs a non-empty 'options' object",
+            (isinstance(opts, dict) and bool(opts)) or (isinstance(incs, list) and bool(incs)),
+            f"config/kconfig-presets.json preset '{preset_name}' needs a non-empty 'options' object or 'includes' list",
         )
-        for sym, val in preset_entry["options"].items():
-            require(isinstance(sym, str) and isinstance(val, str), f"config/kconfig-presets.json preset '{preset_name}' option must map string to string")
-            clean_sym = sym[7:] if sym.startswith("CONFIG_") else sym
+        if opts is not None:
+            require(isinstance(opts, dict), f"config/kconfig-presets.json preset '{preset_name}' options must be an object")
+            for sym, val in opts.items():
+                require(isinstance(sym, str) and isinstance(val, str), f"config/kconfig-presets.json preset '{preset_name}' option must map string to string")
+                clean_sym = sym[7:] if sym.startswith("CONFIG_") else sym
+                require(
+                    bool(kconfig_directive_re.fullmatch(f"CONFIG_{clean_sym}={val}")),
+                    f"config/kconfig-presets.json preset '{preset_name}' has invalid directive CONFIG_{clean_sym}={val}",
+                )
+        if incs is not None:
             require(
-                bool(kconfig_directive_re.fullmatch(f"CONFIG_{clean_sym}={val}")),
-                f"config/kconfig-presets.json preset '{preset_name}' has invalid directive CONFIG_{clean_sym}={val}",
+                isinstance(incs, list) and bool(incs) and all(isinstance(item, str) for item in incs),
+                f"config/kconfig-presets.json preset '{preset_name}' includes must be a non-empty list of preset names",
             )
+            for dep in incs:
+                require(
+                    dep in kconfig_presets,
+                    f"config/kconfig-presets.json preset '{preset_name}' includes unknown preset '{dep}'",
+                )
+    # Detect circular includes across kconfig preset bundles.
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def _walk_preset(name: str) -> None:
+        if name in visited:
+            return
+        require(name not in visiting, f"config/kconfig-presets.json has circular preset include involving '{name}'")
+        visiting.add(name)
+        for dep in kconfig_presets[name].get("includes") or []:
+            _walk_preset(dep)
+        visiting.remove(name)
+        visited.add(name)
+
+    for preset_name in kconfig_presets:
+        _walk_preset(preset_name)
 
     disk_gib = runner.get("disk_threshold_gib")
     require(isinstance(disk_gib, int) and not isinstance(disk_gib, bool) and disk_gib > 0, "config/runner.json disk_threshold_gib must be a positive integer")

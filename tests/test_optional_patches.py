@@ -127,6 +127,36 @@ class OptionalPatchesTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("ntsync\tNTSYNC\tpatches/optional/ntsync.patch", proc.stdout)
 
+    def test_check_patch_conflicts_prechecks_optional_ntsync_and_rolls_back(self) -> None:
+        import check_patch_conflicts as cpc
+
+        registry = aop.load_optional_patches()
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "kernel"
+            (repo / "drivers" / "misc").mkdir(parents=True)
+            (repo / "drivers" / "misc" / "Kconfig").write_text('menu "Misc devices"\nendmenu\n', encoding="utf-8")
+            (repo / "drivers" / "misc" / "Makefile").write_text("obj-y += dummy.o\n", encoding="utf-8")
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
+                check=True,
+            )
+
+            res_clean = cpc.check_optional_patches_on_repo(repo, registry, root=ROOT)
+            self.assertEqual(len(res_clean), 1)
+            self.assertEqual(res_clean[0]["status"], "clean")
+            self.assertEqual(res_clean[0]["patch"], "optional/ntsync.patch")
+            # Repo must be rolled back cleanly
+            self.assertFalse((repo / "drivers" / "misc" / "ntsync.c").exists())
+
+            # When tree already carries ntsync upstream, report already-upstream
+            (repo / "drivers" / "misc" / "ntsync.c").write_text("// upstream\n", encoding="utf-8")
+            (repo / "include" / "uapi" / "linux").mkdir(parents=True)
+            (repo / "include" / "uapi" / "linux" / "ntsync.h").write_text("// upstream\n", encoding="utf-8")
+            res_up = cpc.check_optional_patches_on_repo(repo, registry, root=ROOT)
+            self.assertEqual(res_up[0]["status"], "already-upstream")
+
 
 if __name__ == "__main__":
     unittest.main()

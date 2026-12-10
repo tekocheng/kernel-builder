@@ -161,6 +161,7 @@ jobs:
           python3 scripts/check_patch_conflicts.py \
             --patches-dir patches \
             --sources config/sources.json \
+            --optional-registry config/optional-patches.json \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
             --github-output "${GITHUB_OUTPUT}" \
             --send-telegram \

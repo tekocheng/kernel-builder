@@ -16,6 +16,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+import apply_optional_patches  # noqa: E402
 import gh_http  # noqa: E402
 import plan as plan_mod  # noqa: E402
 PZQQT_TARGETS = {
@@ -24,14 +25,7 @@ PZQQT_TARGETS = {
 }
 
 
-def discover_patch_targets(patches_dir: Path, sources_cfg: dict) -> dict[str, list[Path]]:
-    """Map source keys that have applicable .patch files to their ordered patch lists."""
-    if not patches_dir.is_dir():
-        return {}
-
-    common_dir = patches_dir / "common"
-    common_patches = sorted(p for p in common_dir.glob("*.patch") if p.is_file()) if common_dir.is_dir() else []
-
+def _candidate_sources(sources_cfg: dict) -> list[str]:
     candidate_sources: list[str] = []
     for key, entry in sources_cfg.items():
         if key == "custom":
@@ -48,9 +42,19 @@ def discover_patch_targets(patches_dir: Path, sources_cfg: dict) -> dict[str, li
     for key in PZQQT_TARGETS:
         if key not in candidate_sources:
             candidate_sources.append(key)
+    return candidate_sources
+
+
+def discover_patch_targets(patches_dir: Path, sources_cfg: dict) -> dict[str, list[Path]]:
+    """Map source keys that have applicable .patch files to their ordered patch lists."""
+    if not patches_dir.is_dir():
+        return {}
+
+    common_dir = patches_dir / "common"
+    common_patches = sorted(p for p in common_dir.glob("*.patch") if p.is_file()) if common_dir.is_dir() else []
 
     result: dict[str, list[Path]] = {}
-    for key in candidate_sources:
+    for key in _candidate_sources(sources_cfg):
         src_dir = patches_dir / key
         src_patches = sorted(p for p in src_dir.glob("*.patch") if p.is_file()) if src_dir.is_dir() else []
         combined = [*common_patches, *src_patches]
@@ -160,6 +164,38 @@ def check_patches_on_repo(
     return results
 
 
+def check_optional_patches_on_repo(
+    repo_dir: Path,
+    optional_registry: dict[str, dict],
+    *,
+    root: Path = ROOT,
+) -> list[dict[str, str]]:
+    """Test applying each registered optional patch independently and roll back cleanly."""
+    results: list[dict[str, str]] = []
+    for key, entry in optional_registry.items():
+        label = str(entry["patch"])
+        if label.startswith("patches/"):
+            label = label[len("patches/") :]
+        detect_paths = [repo_dir / rel for rel in entry.get("detect_files", [])]
+        if detect_paths and all(p.is_file() for p in detect_paths):
+            results.append({"patch": label, "status": "already-upstream", "detail": f"optional ({key}) already present upstream"})
+            continue
+
+        try:
+            outcome = apply_optional_patches.apply_optional_patch(repo_dir, key, entry, root=root)
+            if outcome == "already_present":
+                results.append({"patch": label, "status": "already-upstream", "detail": f"optional ({key}) already present upstream"})
+            else:
+                results.append({"patch": label, "status": "clean", "detail": f"optional ({key}) applies cleanly"})
+        except Exception as exc:  # noqa: BLE001
+            detail = " | ".join(line.strip() for line in str(exc).splitlines()[:3])
+            results.append({"patch": label, "status": "conflict", "detail": f"optional ({key}): {detail}"})
+        finally:
+            subprocess.run(["git", "-C", str(repo_dir), "checkout", "--", "."], capture_output=True, check=False)
+            subprocess.run(["git", "-C", str(repo_dir), "clean", "-fdq"], capture_output=True, check=False)
+    return results
+
+
 def _send_telegram(message: str) -> None:
     gh_http.send_telegram_text(
         os.environ.get("TELEGRAM_BOT_TOKEN", ""),
@@ -176,9 +212,16 @@ def run_check(
     sources_json: Path,
     *,
     only_sources: list[str] | None = None,
+    optional_registry: Path | None = None,
+    root: Path = ROOT,
 ) -> tuple[bool, list[dict[str, object]]]:
     sources_cfg = json.loads(sources_json.read_text(encoding="utf-8"))
     targets = discover_patch_targets(patches_dir, sources_cfg)
+    opt_entries: dict[str, dict] = {}
+    if optional_registry is not None and optional_registry.is_file():
+        opt_entries = apply_optional_patches.load_optional_patches(optional_registry, root=root, check_files=True)
+        for src_key in _candidate_sources(sources_cfg):
+            targets.setdefault(src_key, [])
     if only_sources:
         allowed = {s.strip() for s in only_sources if s.strip()}
         targets = {k: v for k, v in targets.items() if k in allowed}
@@ -228,7 +271,9 @@ def run_check(
                 text=True,
                 check=False,
             ).stdout.strip()
-            results = check_patches_on_repo(clone_dir, patch_list, patches_root=patches_dir)
+            results = check_patches_on_repo(clone_dir, patch_list, patches_root=patches_dir) if patch_list else []
+            if opt_entries:
+                results.extend(check_optional_patches_on_repo(clone_dir, opt_entries, root=root))
             if any(item["status"] in {"conflict", "error"} for item in results):
                 has_conflicts = True
             reports.append({"source": source_key, "ref": ref, "head": head, "results": results})
@@ -260,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--patches-dir", type=Path, default=ROOT / "patches")
     parser.add_argument("--sources", type=Path, default=ROOT / "config" / "sources.json")
+    parser.add_argument("--optional-registry", type=Path, default=None, help="Optional config/optional-patches.json to pre-check")
     parser.add_argument("--source", action="append", default=[], help="Optional source key filter (repeatable)")
     parser.add_argument("--step-summary", type=Path, default=None)
     parser.add_argument("--github-output", type=Path, default=None)
@@ -267,7 +313,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-url", default="")
     args = parser.parse_args(argv)
 
-    has_conflicts, reports = run_check(args.patches_dir, args.sources, only_sources=args.source or None)
+    has_conflicts, reports = run_check(
+        args.patches_dir,
+        args.sources,
+        only_sources=args.source or None,
+        optional_registry=args.optional_registry,
+    )
     summary_md = render_summary(reports)
     print(summary_md)
 

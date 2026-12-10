@@ -204,6 +204,58 @@ class ExtraKconfigTests(unittest.TestCase):
             listed = set(proc.stdout.splitlines())
             self.assertTrue({"bbr", "wireguard", "bpf_jit", "ttl_hl", "f2fs_compress"}.issubset(listed))
 
+    def test_bundles_and_new_presets_expand_and_reject_cycles(self) -> None:
+        daily = dict(ek.parse_extra_kconfig("daily"))
+        self.assertEqual(daily["TCP_CONG_BBR"], "y")
+        self.assertEqual(daily["F2FS_FS_ZSTD"], "y")
+        self.assertEqual(daily["ZRAM_DEF_COMP_ZSTD"], "y")
+        self.assertEqual(daily["LRU_GEN"], "y")
+        self.assertEqual(daily["LRU_GEN_ENABLED"], "y")
+
+        gaming = dict(ek.parse_extra_kconfig("gaming"))
+        self.assertEqual(gaming["NTSYNC"], "y")
+        self.assertEqual(gaming["JOYSTICK_XPAD"], "y")
+        self.assertEqual(gaming["INPUT_UINPUT"], "y")
+        self.assertEqual(gaming["UHID"], "y")
+        self.assertEqual(gaming["ZRAM_DEF_COMP_LZ4"], "y")
+
+        winlator = dict(ek.parse_extra_kconfig("winlator"))
+        self.assertEqual(winlator["NTSYNC"], "y")
+        self.assertEqual(winlator["TMPFS_XATTR"], "y")
+
+        container = dict(ek.parse_extra_kconfig("container"))
+        self.assertEqual(container["USER_NS"], "y")
+        self.assertEqual(container["OVERLAY_FS_REDIRECT_DIR"], "y")
+        self.assertEqual(container["BPF_JIT_ALWAYS_ON"], "y")
+        self.assertEqual(container["ZRAM_WRITEBACK"], "y")
+
+        otg = dict(ek.parse_extra_kconfig("otg_pro"))
+        self.assertEqual(otg["NTFS3_FS"], "y")
+        self.assertEqual(otg["USB_NET_CDC_NCM"], "y")
+        self.assertEqual(otg["USB_RTL8152"], "y")
+        self.assertEqual(otg["USB_CONFIGFS_F_HID"], "y")
+
+        # Explicit directive after a bundle can override a bundled option cleanly
+        override = dict(ek.parse_extra_kconfig("daily, CONFIG_LRU_GEN_ENABLED=n"))
+        self.assertEqual(override["LRU_GEN_ENABLED"], "n")
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            bad_cycle = Path(tmp_str) / "cycle.json"
+            bad_cycle.write_text(
+                '{"a": {"description": "a", "includes": ["b"]}, "b": {"description": "b", "includes": ["a"]}}\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ek.ExtraKconfigError, "Circular"):
+                ek.load_presets(bad_cycle)
+
+            bad_missing = Path(tmp_str) / "missing.json"
+            bad_missing.write_text(
+                '{"a": {"description": "a", "includes": ["does_not_exist"]}}\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ek.ExtraKconfigError, "unknown preset"):
+                ek.load_presets(bad_missing)
+
 
 if __name__ == "__main__":
     unittest.main()
