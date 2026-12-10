@@ -9,6 +9,7 @@ OUTPUT_DIR="${OUTPUT_DIR:-$HOME/melt-out}"
 CLANG_PATH="${CLANG_PATH:-$HOME/build_toolchain/llvm-23.1.7-x86_64/bin}"
 KERNELSU_REPO="${KERNELSU_REPO:-$HOME/KernelSU}"
 SUSFS_REPO="${SUSFS_REPO:-$HOME/susfs4ksu}"
+SUSFS_BRANCH="${SUSFS_BRANCH:-gki-android12-5.10}"
 USE_CCACHE="${USE_CCACHE:-true}"
 USE_UNAME_HASH="${USE_UNAME_HASH:-true}"
 CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION:-}"
@@ -117,7 +118,7 @@ if $with_ksu; then
   if $with_susfs; then
     cp -f "${SUSFS_REPO}"/kernel_patches/fs/* "${KDIR}/fs/"
     cp -f "${SUSFS_REPO}"/kernel_patches/include/linux/* "${KDIR}/include/linux/"
-    git apply "${SUSFS_REPO}/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch"
+    git apply "${SUSFS_REPO}/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch"
     sed -e 's|a/kernel/|a/drivers/kernelsu/kernel/|g' \
         -e 's|b/kernel/|b/drivers/kernelsu/kernel/|g' \
         "${SUSFS_REPO}/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch" | git apply

@@ -386,7 +386,7 @@ stage_build_susfs() {
   if [[ "${INPUT_SUSFS_COMPAT}" == "true" ]]; then
     python3 scripts/apply_susfs_compat.py \
       --kernel-dir pzqqt-kernel \
-      --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_${SUSFS_BRANCH}.patch"
+      --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch"
   fi
   if [[ "${VARIANT}" == "bouquet" ]]; then
     configure_bouquet_defconfig
@@ -405,6 +405,7 @@ stage_build_susfs() {
     TOOLCHAIN_MAX_JOBS="${TOOLCHAIN_MAX_JOBS}" \
     KERNELSU_REPO="${HOME}/KernelSU" \
     SUSFS_REPO="${HOME}/susfs4ksu" \
+    SUSFS_BRANCH="${SUSFS_BRANCH}" \
     USE_CCACHE="${INPUT_CCACHE}" \
     USE_UNAME_HASH="${USE_UNAME_HASH:-true}" \
     CUSTOM_LOCALVERSION="${CUSTOM_LOCALVERSION}" \
@@ -456,8 +457,8 @@ stage_package() {
   git -C pzqqt-ak3 rev-parse HEAD > release/anykernel-commit.txt 2>/dev/null || true
   gzip -cdf "${DIST_DIR}/Image" 2>/dev/null | grep -a -m1 -o 'Linux version [0-9][[:print:]]*' > release/proc-version.txt || true
   awk 'NR==1 {print $3}' release/proc-version.txt > release/kernel-release.txt || true
-  if [[ ! -f "${DIST_DIR}/Image_susfs" ]]; then
-    rm -f release/susfs-commit.txt release/susfs-version.txt
+  if [[ ! -s "${DIST_DIR}/Image_susfs" ]]; then
+    rm -f release/susfs-commit.txt release/susfs-version.txt release/manager-susfs-commit.txt
   fi
 
   local build_ver="ci-${BUILD_DATE}-${SHORT_SHA}"
@@ -499,7 +500,7 @@ stage_package() {
     for required in anykernel.sh Image.7z _modules_hyperos.7z _dtb.7z bs_patches/ksu.p; do
       grep -Fxq "${required}" <<< "${listing}" || { echo "::error::ZIP missing ${required}" >&2; exit 1; }
     done
-    if [[ -f "${DIST_DIR}/Image_susfs" ]]; then
+    if [[ -s "${DIST_DIR}/Image_susfs" ]]; then
       grep -Fxq "bs_patches/susfs.p" <<< "${listing}" || { echo "::error::ZIP missing bs_patches/susfs.p" >&2; exit 1; }
     fi
   else
@@ -510,7 +511,7 @@ stage_package() {
     ak_string="marble Melt"
     [[ -n "${CUSTOM_LOCALVERSION:-}" ]] && ak_string="${ak_string} (${CUSTOM_LOCALVERSION#-})"
     ak_string="${ak_string} menu: KernelSU"
-    if [[ -f "${DIST_DIR}/Image_susfs" ]]; then
+    if [[ -s "${DIST_DIR}/Image_susfs" ]]; then
       ak_string="${ak_string} + susfs"
       [[ -n "${susfs_ver}" ]] && ak_string="${ak_string} ${susfs_ver}"
     fi
@@ -528,7 +529,7 @@ stage_package() {
     printf 'SHA1_STOCK="%s"\n' "${sha_stock}" > pzqqt-ak3/bs_patches/sha1.env
 
     make_melt_diff "ksu" "${DIST_DIR}/Image_ksu" "${sha_ksu}"
-    if [[ -f "${DIST_DIR}/Image_susfs" ]]; then
+    if [[ -s "${DIST_DIR}/Image_susfs" ]]; then
       sha_susfs="$(sha1sum "${DIST_DIR}/Image_susfs" | awk '{print $1}')"
       [[ "${sha_susfs}" != "${sha_stock}" ]] || { echo "::error::SUSFS image is identical to Stock image" >&2; exit 1; }
       make_melt_diff "ksu-susfs" "${DIST_DIR}/Image_susfs" "${sha_susfs}"
@@ -590,11 +591,7 @@ stage_package() {
       --write-sha256
   fi
 
-  if [[ ! -s "${DIST_DIR}/Image_susfs" ]]; then
-    rm -f release/susfs-commit.txt release/susfs-version.txt release/manager-susfs-commit.txt
-  fi
-
-  SUSFS_INCLUDED="$([[ -f "${DIST_DIR}/Image_susfs" ]] && echo true || echo false)" \
+  SUSFS_INCLUDED="$([[ -s "${DIST_DIR}/Image_susfs" ]] && echo true || echo false)" \
   KSU_REF="${INPUT_KSU_REF}" \
     python3 scripts/write_metadata.py \
       --release-dir release \
