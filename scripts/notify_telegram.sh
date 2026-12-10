@@ -138,6 +138,9 @@ PY
     text+=$'\n'"${susfs_line}"
   fi
   ksu_susfs_version="$(tr -d '[:space:]' < "${release}/manager-susfs-version.txt" 2>/dev/null || true)"
+  if [[ ! "${ksu_susfs_version}" =~ ^[0-9]+$ && -r "${release}/manager-version.txt" ]]; then
+    ksu_susfs_version="$(tr ',' '\n' < "${release}/manager-version.txt" 2>/dev/null | sed -n 's/^[[:space:]]*kernelsu-susfs=\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1 || true)"
+  fi
   if [[ "${ksu_susfs_version}" =~ ^[0-9]+$ ]]; then
     text+=$'\n'"KernelSU (+SUSFS pin): ${ksu_susfs_version}"
   fi

@@ -432,6 +432,51 @@ class PrepareMarbleMeltTests(unittest.TestCase):
             "",
         )
 
+    def test_resolve_release_zip_url_finds_old_melt_seed_via_direct_tag_lookup(self) -> None:
+        seed_url = "https://github.com/tekocheng/kernel-builder/releases/download/melt-seed/Glow-Kernel-v5.3.zip"
+        list_calls: list[str] = []
+
+        def fake_tag_fetch(repo: str, tag: str) -> dict | None:
+            if repo == "tekocheng/kernel-builder" and tag == "melt-seed":
+                return {
+                    "tag_name": "melt-seed",
+                    "draft": False,
+                    "assets": [{"name": "Glow-Kernel-v5.3.zip", "browser_download_url": seed_url}],
+                }
+            return None
+
+        def fake_list_fetch(repo: str) -> list[dict]:
+            list_calls.append(repo)
+            # Simulate >50 newer non-Melt releases pushing melt-seed off page 1
+            return [{"tag_name": f"marble-r{i}", "draft": False, "assets": []} for i in range(60)]
+
+        resolved = prep.resolve_release_zip_url(
+            "auto",
+            repos=["tekocheng/kernel-builder", "Pzqqt/android_kernel_xiaomi_marble"],
+            seed_tag="melt-seed",
+            allow_missing=True,
+            fetcher=fake_list_fetch,
+            tag_fetcher=fake_tag_fetch,
+        )
+        self.assertEqual(resolved, seed_url)
+        self.assertEqual(list_calls, [], "Direct tag hit should skip scanning paginated releases")
+
+        # Also verify gh_http.fetch_github_release_by_tag handles 200 and 404 cleanly
+        import io
+        import json
+        import urllib.error
+        from scripts import gh_http
+
+        def mock_getter(url: str, headers: dict[str, str] | None = None) -> bytes:
+            if url.endswith("/releases/tags/melt-seed"):
+                return json.dumps({"tag_name": "melt-seed", "assets": []}).encode("utf-8")
+            raise urllib.error.HTTPError(url, 404, "Not Found", hdrs=None, fp=io.BytesIO(b"{}"))
+
+        found = gh_http.fetch_github_release_by_tag("tekocheng/kernel-builder", "melt-seed", getter=mock_getter)
+        self.assertIsNotNone(found)
+        self.assertEqual(found["tag_name"], "melt-seed")
+        self.assertIsNone(gh_http.fetch_github_release_by_tag("tekocheng/kernel-builder", "missing-tag", getter=mock_getter))
+
 
 if __name__ == "__main__":
     unittest.main()

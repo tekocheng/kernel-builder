@@ -174,6 +174,40 @@ def fetch_github_releases(
     return [rel for rel in payload if isinstance(rel, dict)]
 
 
+def fetch_github_release_by_tag(
+    repository: str,
+    tag: str,
+    *,
+    token: str = "",
+    timeout: int = 20,
+    retries: int = 3,
+    user_agent: str = DEFAULT_USER_AGENT,
+    getter: Callable[..., bytes | str] | None = None,
+) -> dict[str, Any] | None:
+    """Fetch a single published GitHub release by tag name, returning None on HTTP 404."""
+    if not GITHUB_REPO_RE.fullmatch(repository or ""):
+        raise ValueError(f"Invalid GitHub repository: {repository!r}")
+    clean_tag = str(tag or "").strip()
+    if not clean_tag:
+        return None
+    quoted_tag = urllib.parse.quote(clean_tag, safe="")
+    url = f"https://api.github.com/repos/{repository}/releases/tags/{quoted_tag}"
+    try:
+        payload = http_get_json(
+            url,
+            token=token,
+            timeout=timeout,
+            retries=retries,
+            user_agent=user_agent,
+            getter=getter,
+        )
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+    return payload if isinstance(payload, dict) else None
+
+
 def stream_sha256(
     url: str,
     *,

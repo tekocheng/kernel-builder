@@ -217,9 +217,12 @@ if susfs_enabled:
         raise SystemExit(f"Unknown susfs choice '{susfs_choice}'; expected none or {', '.join(channels)}")
     ch = channels[susfs_choice]
     susfs_branch = ch.get("branch") or susfs_branch
-    susfs_ref = susfs_ref_override or ch.get("refs", {}).get(susfs_branch) or ch.get("ref", "")
+    ch_susfs_ref = ch.get("refs", {}).get(susfs_branch) or ch.get("ref", "")
+    susfs_ref = susfs_ref_override or ch_susfs_ref
     pinned_ksu = ch.get("ksu_refs", {}).get(susfs_branch) or ch.get("ksu_ref", "")
-    if pinned_ksu and ksu_repo.lower() == "tiann/kernelsu" and ksu_ref == "main":
+    if pinned_ksu and ksu_repo.lower() == "tiann/kernelsu" and (
+        ksu_ref == "main" or (ch_susfs_ref and susfs_ref == ch_susfs_ref)
+    ):
         susfs_ksu_ref = pinned_ksu
 
 values = {

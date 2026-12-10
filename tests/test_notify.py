@@ -439,6 +439,30 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("KernelSU (+SUSFS pin):", args2)
             self.assertNotIn("g019a3c01", args2)
 
+            # In image-menu mode, menu.sh stores kernelsu-susfs=<num> in manager-version.txt
+            tmp3 = Path(d) / "menu-pin-ver"
+            tmp3.mkdir()
+            rel3 = self.make_release(tmp3).parent
+            (rel3 / "manager-version.txt").write_text(
+                "kernelsu=32762,kernelsu-susfs=32598,kernelsu-next=33760\n",
+                encoding="utf-8",
+            )
+            result3 = self.run_script(
+                tmp3,
+                JOB_STATUS="success",
+                BUILD_SCOPE="image-menu",
+                SEND_ZIP="false",
+                MANAGER="kernelsu,kernelsu-next",
+                MANAGERS_JSON=self.managers_file(tmp3),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(result3.returncode, 0)
+            args3 = (tmp3 / "args.txt").read_text()
+            self.assertIn("KernelSU app: https://example.invalid/ksu (32762)", args3)
+            self.assertIn("KernelSU-Next app: https://example.invalid/next (33760)", args3)
+            self.assertIn("KernelSU (+SUSFS pin): 32598", args3)
+
     def test_extra_kconfig_is_reported_on_success(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)

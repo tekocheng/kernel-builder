@@ -202,10 +202,16 @@ make_kernel() {
     mkdir -p "${cache}"
     cat > "${wrapper}" <<EOF
 #!/bin/bash
+for arg in "\$@"; do
+  if [[ "\$arg" == "--version" || "\$arg" == "-v" || "\$arg" == "-V" ]]; then
+    exec ld.lld "\$@"
+  fi
+done
 exec ld.lld "\$@" --thinlto-jobs=${jobs_lto} --thinlto-cache-dir=${cache}
 EOF
     chmod +x "${wrapper}"
-    export LD="${wrapper}" HOSTLD="${wrapper}"
+    export LD="${wrapper}"
+    common+=(LD="${wrapper}")
     log "ThinLTO jobs=${jobs_lto} (host RAM ~${mem_gib} GiB)"
   elif [[ "${LTO}" == "full" ]]; then
     local default_full_threads=2 mem_gib=0
@@ -227,7 +233,8 @@ done
 exec ld.lld "\$@" --threads=${lld_threads}
 EOF
     chmod +x "${full_wrapper}"
-    export LD="${full_wrapper}" HOSTLD="${full_wrapper}"
+    export LD="${full_wrapper}"
+    common+=(LD="${full_wrapper}")
     log "Full LTO ld.lld threads=${lld_threads} (host RAM ~${mem_gib} GiB)"
   fi
 

@@ -304,9 +304,12 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertEqual(title_out.read_text(encoding="utf-8").strip(), "marble kernel r99")
 
         # publish-release action wires --title-out release-title.txt into gh release create
+        # and falls back to --target ${GITHUB_REF_NAME:-main} on HTTP 403 integration errors.
         pub_action = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
         self.assertIn("--title-out release-title.txt", pub_action)
         self.assertIn('--title "${effective_title}"', pub_action)
+        self.assertIn("Resource not accessible by integration|HTTP 403", pub_action)
+        self.assertIn('--target "${fallback_target}"', pub_action)
 
 
 if __name__ == "__main__":

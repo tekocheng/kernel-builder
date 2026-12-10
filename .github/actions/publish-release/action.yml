@@ -106,8 +106,25 @@ runs:
         if [[ "${RELEASE_DRAFT}" == "true" ]]; then
           release_flags+=(--draft)
         fi
-        gh release create "${RELEASE_TAG}" "${files[@]}" \
+        gh_err="$(mktemp "${RUNNER_TEMP:-/tmp}/gh-release-err.XXXXXX")"
+        if ! gh release create "${RELEASE_TAG}" "${files[@]}" \
           "${release_flags[@]}" \
           --target "${GITHUB_SHA}" \
           --title "${effective_title}" \
-          --notes-file release-notes.md
+          --notes-file release-notes.md 2>"${gh_err}"; then
+          cat "${gh_err}" >&2
+          fallback_target="${GITHUB_REF_NAME:-main}"
+          if [[ "${fallback_target}" != "${GITHUB_SHA}" ]] && grep -qiE 'Resource not accessible by integration|HTTP 403' "${gh_err}"; then
+            echo "::warning::gh release create returned HTTP 403 for --target ${GITHUB_SHA} (often caused by a workflow file commit); retrying with --target ${fallback_target}"
+            rm -f "${gh_err}"
+            gh release create "${RELEASE_TAG}" "${files[@]}" \
+              "${release_flags[@]}" \
+              --target "${fallback_target}" \
+              --title "${effective_title}" \
+              --notes-file release-notes.md
+          else
+            rm -f "${gh_err}"
+            exit 1
+          fi
+        fi
+        rm -f "${gh_err}"

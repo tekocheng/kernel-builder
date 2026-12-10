@@ -185,7 +185,7 @@ def render_table_summary(
     return "\n".join(lines)
 
 
-def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> None:
+def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path | None) -> None:
     zip_path = release / zip_name
     if not zip_path.is_file():
         raise SystemExit(f"ZIP output not found: {zip_path}")
@@ -360,15 +360,16 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path) -> Non
         encoding="utf-8",
     )
 
-    markdown = render_table_summary(
-        zip_name,
-        rows,
-        proc_version=proc_version,
-        reproduce_md=reproduce_md,
-        changelog=kernel_changelog,
-    )
-    with summary_path.open("a", encoding="utf-8") as fh:
-        fh.write(markdown)
+    if summary_path is not None:
+        markdown = render_table_summary(
+            zip_name,
+            rows,
+            proc_version=proc_version,
+            reproduce_md=reproduce_md,
+            changelog=kernel_changelog,
+        )
+        with summary_path.open("a", encoding="utf-8") as fh:
+            fh.write(markdown)
 
 
 def _sanitize_toolchain_url(url: str) -> str:
@@ -762,8 +763,11 @@ def main() -> None:
 
     release = args.release_dir.resolve()
     if args.pzqqt_summary:
-        if args.step_summary:
-            write_pzqqt_summary(release, args.zip_name, Path(args.step_summary))
+        write_pzqqt_summary(
+            release,
+            args.zip_name,
+            Path(args.step_summary) if args.step_summary else None,
+        )
         return
 
     zip_path = release / args.zip_name

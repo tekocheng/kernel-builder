@@ -180,6 +180,49 @@ class PzqqtWorkflowTests(unittest.TestCase):
             self.assertIn("custom_localversion=-MyMelt", out_text)
             self.assertIn("toolchain=llvm-slim-23.1.7", out_text)
 
+    def test_pzqqt_ci_resolve_pins_susfs_ksu_ref_during_reproduce_replay(self) -> None:
+        patch_cfg = json.loads((ROOT / "config" / "patch.json").read_text(encoding="utf-8"))
+        stable = patch_cfg["susfs"]["channels"]["stable"]
+        stable_susfs_ref = stable["refs"]["gki-android12-5.10"]
+        stable_ksu_ref = stable["ksu_refs"]["gki-android12-5.10"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gh_out = Path(tmp) / "out.txt"
+            gh_env = Path(tmp) / "env.txt"
+            gh_out.write_text("", encoding="utf-8")
+            gh_env.write_text("", encoding="utf-8")
+            # Reproducing a prior build-pzqqt.yml susfs=stable run passes the resolved 40-char
+            # main KSU SHA alongside the pinned stable susfs_ref.
+            env = {
+                **os.environ,
+                "GITHUB_OUTPUT": str(gh_out),
+                "GITHUB_ENV": str(gh_env),
+                "GITHUB_REPOSITORY": "tekocheng/kernel-builder",
+                "INPUT_VARIANT": "bouquet",
+                "INPUT_TOOLCHAIN": "llvm-slim-23.1.7",
+                "INPUT_KSU_REPO": "tiann/KernelSU",
+                "INPUT_KSU_REF": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "INPUT_SUSFS": "stable",
+                "INPUT_SUSFS_REF": stable_susfs_ref,
+            }
+            res = subprocess.run(["bash", str(PZQQT_CI), "resolve"], cwd=ROOT, env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            out_text = gh_out.read_text(encoding="utf-8")
+            self.assertIn(f"susfs_ref={stable_susfs_ref}", out_text)
+            self.assertIn(f"susfs_ksu_ref={stable_ksu_ref}", out_text)
+
+            # A custom susfs_ref paired with a custom ksu_ref must not be overridden
+            gh_out.write_text("", encoding="utf-8")
+            gh_env.write_text("", encoding="utf-8")
+            env_custom = {
+                **env,
+                "INPUT_KSU_REF": "v1.0.5",
+                "INPUT_SUSFS_REF": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+            }
+            res2 = subprocess.run(["bash", str(PZQQT_CI), "resolve"], cwd=ROOT, env=env_custom, capture_output=True, text=True)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertIn("susfs_ksu_ref=\n", gh_out.read_text(encoding="utf-8"))
+
     def test_uname_hash_toggle_disables_trailing_hash_for_melt_and_bouquet(self) -> None:
         wf_text = WORKFLOW.read_text(encoding="utf-8")
         melt_text = MELT_SCRIPT.read_text(encoding="utf-8")

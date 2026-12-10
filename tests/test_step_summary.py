@@ -284,6 +284,46 @@ class StepSummaryTests(unittest.TestCase):
             self.assertEqual(repro["workflow"], "build-pzqqt.yml")
             self.assertEqual(repro["inputs"]["ksu_ref"], "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 
+    def test_pzqqt_summary_writes_manifests_even_without_step_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            release = Path(tmp) / "release"
+            release.mkdir()
+            zip_name = "Melt-marble-ci-20261210-abc123def456.zip"
+            (release / zip_name).write_bytes(b"PK\x05\x06" + b"\x00" * 512)
+            (release / "kernel-release.txt").write_text("5.10.275-Glow\n", encoding="utf-8")
+            (release / "manager-commit.txt").write_text("cccccccccccccccccccccccccccccccccccccccc\n", encoding="utf-8")
+
+            env = {
+                **os.environ,
+                "VARIANT_LABEL": "Melt",
+                "KERNEL_REF": "melt-rebase-4LazyGoogle",
+                "SHORT_SHA": "abc123def456",
+                "AK3_REPO": "Pzqqt/AnyKernel3",
+                "AK3_REF": "Marble-Melt",
+                "KSU_REPO": "tiann/KernelSU",
+                "KSU_REF": "main",
+                "SUSFS_CHANNEL": "none",
+                "SUSFS_INCLUDED": "false",
+            }
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--release-dir",
+                    str(release),
+                    "--zip-name",
+                    zip_name,
+                    "--pzqqt-summary",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue((release / "pzqqt-manifest.json").is_file())
+            self.assertTrue((release / "reproduce.json").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

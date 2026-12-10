@@ -31,10 +31,18 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parent.parent
 
 try:
-    from scripts.gh_http import env_github_token, fetch_github_releases as _gh_fetch_releases
+    from scripts.gh_http import (
+        env_github_token,
+        fetch_github_release_by_tag as _gh_fetch_release_by_tag,
+        fetch_github_releases as _gh_fetch_releases,
+    )
 except ImportError:  # pragma: no cover - direct script invocation
     sys.path.insert(0, str(ROOT))
-    from scripts.gh_http import env_github_token, fetch_github_releases as _gh_fetch_releases
+    from scripts.gh_http import (
+        env_github_token,
+        fetch_github_release_by_tag as _gh_fetch_release_by_tag,
+        fetch_github_releases as _gh_fetch_releases,
+    )
 
 DEFAULT_MELT_RELEASES_REPO = "Pzqqt/android_kernel_xiaomi_marble"
 DEFAULT_MELT_SEED_TAG = "melt-seed"
@@ -86,7 +94,7 @@ def validate_release_zip_url(raw_url: str) -> str:
     return url
 
 
-def fetch_github_releases(repo: str, per_page: int = 20) -> list[dict]:
+def fetch_github_releases(repo: str, per_page: int = 50) -> list[dict]:
     """Fetch recent GitHub releases for owner/repo."""
     if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
         raise PrepareError(f"Invalid GitHub repository for Melt releases: {repo!r}")
@@ -99,6 +107,24 @@ def fetch_github_releases(repo: str, per_page: int = 20) -> list[dict]:
         )
     except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as exc:
         raise PrepareError(f"Failed to query GitHub releases for {repo}: {exc}") from exc
+
+
+def fetch_github_release_by_tag(repo: str, tag: str) -> dict | None:
+    """Fetch a single published GitHub release by exact tag name, returning None on 404."""
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        raise PrepareError(f"Invalid GitHub repository for Melt releases: {repo!r}")
+    clean_tag = tag.strip()
+    if not clean_tag:
+        return None
+    try:
+        return _gh_fetch_release_by_tag(
+            repo,
+            clean_tag,
+            token=env_github_token(),
+            user_agent="kernel-builder-marble-melt/1.0",
+        )
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as exc:
+        raise PrepareError(f"Failed to query GitHub release tag {clean_tag!r} for {repo}: {exc}") from exc
 
 
 def _pick_melt_asset_url(releases: list[dict], *, seed_tag: str = DEFAULT_MELT_SEED_TAG) -> str:
@@ -139,6 +165,7 @@ def resolve_latest_melt_release_zip_url(
     seed_tag: str = DEFAULT_MELT_SEED_TAG,
     allow_missing: bool = False,
     fetcher: Callable[[str], list[dict]] = fetch_github_releases,
+    tag_fetcher: Callable[[str, str], dict | None] | None = None,
 ) -> str:
     """Resolve the newest non-draft Melt/Glow flasher ZIP asset URL from GitHub Releases."""
     raw_repos = list(repos) if repos else [repo]
@@ -150,8 +177,27 @@ def resolve_latest_melt_release_zip_url(
     if not candidates:
         candidates = [DEFAULT_MELT_RELEASES_REPO]
 
+    effective_tag_fetcher = (
+        tag_fetcher
+        if tag_fetcher is not None
+        else (fetch_github_release_by_tag if fetcher is fetch_github_releases else None)
+    )
+    clean_seed_tag = seed_tag.strip()
+
     errors: list[str] = []
     for candidate in candidates:
+        if effective_tag_fetcher is not None and clean_seed_tag:
+            try:
+                seed_release = effective_tag_fetcher(candidate, clean_seed_tag)
+            except PrepareError as exc:
+                errors.append(str(exc))
+                print(f"::warning::{exc}", file=sys.stderr)
+                seed_release = None
+            if seed_release is not None:
+                matched = _pick_melt_asset_url([seed_release], seed_tag=seed_tag)
+                if matched:
+                    return matched
+
         try:
             releases = fetcher(candidate)
         except PrepareError as exc:
@@ -185,6 +231,7 @@ def resolve_release_zip_url(
     seed_tag: str = DEFAULT_MELT_SEED_TAG,
     allow_missing: bool = False,
     fetcher: Callable[[str], list[dict]] = fetch_github_releases,
+    tag_fetcher: Callable[[str, str], dict | None] | None = None,
 ) -> str:
     """Resolve 'auto' to the latest Melt/Glow release ZIP URL, or validate an explicit HTTPS URL."""
     val = raw_value.strip()
@@ -197,6 +244,7 @@ def resolve_release_zip_url(
             seed_tag=seed_tag,
             allow_missing=allow_missing,
             fetcher=fetcher,
+            tag_fetcher=tag_fetcher,
         )
     return validate_release_zip_url(val)
 
