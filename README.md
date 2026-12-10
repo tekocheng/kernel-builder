@@ -161,6 +161,8 @@ Optional repository variables:
 - `KERNEL_HUB_URL` — your GitHub Pages Kernel Hub URL to include a `[🌐 Hub]` inline button.
 - `TELEGRAM_SEND_ZIP=false` — send text-only notifications without uploading the ZIP.
 
+> Want to trigger, monitor (`/status`), and cancel builds directly from Telegram? See the free, stateless Cloudflare Workers bot in [`bot/README.md`](bot/README.md).
+
 ---
 
 ## Maintenance & Local Testing
