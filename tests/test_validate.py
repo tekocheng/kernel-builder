@@ -65,7 +65,7 @@ class WorkflowConsistencyTests(unittest.TestCase):
 
     def test_an_input_that_is_not_used_in_jobs_is_rejected(self):
         text = self.simple.read_text(encoding="utf-8")
-        self.simple.write_text(text.replace("SOURCE_REF: ${{ inputs.source_ref }}", 'SOURCE_REF: ""'), encoding="utf-8")
+        self.simple.write_text(text.replace("${{ inputs.source_ref }}", '""'), encoding="utf-8")
         self.assert_rejected("never used in jobs")
 
     def test_referencing_an_undeclared_input_is_rejected(self):

@@ -172,6 +172,28 @@ jobs:
           BUILD_SCOPE: ${{ inputs.build_scope }}
         run: bash scripts/build.sh
 
+      - name: Notify Telegram (build started)
+        uses: ./.github/actions/notify-build-start
+        with:
+          device: ${{ inputs.device }}
+          source: ${{ inputs.kernel_source }}
+          manager: ${{ env.MANAGER }}
+          build_scope: ${{ inputs.build_scope }}
+          lto: ${{ inputs.lto }}
+          toolchain: ${{ steps.gen.outputs.toolchain }}
+          susfs: ${{ inputs.susfs }}
+          nomount: ${{ inputs.nomount }}
+          droidspaces: ${{ inputs.droidspaces }}
+          extra_kconfig: ${{ inputs.extra_kconfig }}
+          source_ref: ${{ inputs.source_ref }}
+          telegram_notify_start: ${{ vars.TELEGRAM_NOTIFY_START }}
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
+          telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
+          telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
+          kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
+
   build:
     name: ${{ matrix.source }} / ${{ matrix.manager }}
     needs: matrix

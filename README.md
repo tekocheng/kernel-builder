@@ -149,14 +149,15 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 
 ## Telegram Notifications
 
-Add these repository secrets in GitHub to receive build summaries (and the flashable ZIP whenever it is 50 MB or smaller):
+Add these repository secrets in GitHub to receive build-start alerts and finished build summaries (plus the flashable ZIP whenever it is 50 MB or smaller):
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID` *(comma-separated list supported; append `:<topic_id>` such as `-1001234567890:42` for a forum supergroup topic)*
 - `TELEGRAM_TOPIC_ID` *(optional secret or repository variable for a default forum `message_thread_id`)*
 
 Optional repository variables:
+- `TELEGRAM_NOTIFY_START` — set to `false` to mute the `🚀 Build started` notification sent when build workflows begin (default `true`).
 - `TELEGRAM_TOPIC_MAP` — route different sources to dedicated forum topics (e.g. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
-- `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable the inline `[📦 Releases]` / `[🌐 Hub]` (and `[📋 Run Logs]` on failure) buttons (default `true`).
+- `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable the inline `[📦 Releases]` / `[🌐 Hub]` (and `[📋 Run Logs]` on start/failure) buttons (default `true`).
 - `KERNEL_HUB_URL` — your GitHub Pages Kernel Hub URL to include a `[🌐 Hub]` inline button.
 - `TELEGRAM_SEND_ZIP=false` — send text-only notifications without uploading the ZIP.
 

@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
-# Send a Telegram message about a finished build job. A successful build also sends its zip.
+# Send a Telegram message about a started or finished build job. A successful build also sends its zip.
 # Does nothing when the bot secrets are not set, and never fails the job.
 set -uo pipefail
 
 if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
   echo "Telegram notification skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set"
   exit 0
+fi
+
+if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
+  notify_start_lc="${TELEGRAM_NOTIFY_START:-true}"
+  notify_start_lc="${notify_start_lc,,}"
+  if [[ "${notify_start_lc}" == "false" || "${notify_start_lc}" == "0" || "${notify_start_lc}" == "no" ]]; then
+    echo "Telegram start notification skipped: TELEGRAM_NOTIFY_START=${TELEGRAM_NOTIFY_START}"
+    exit 0
+  fi
 fi
 
 # TELEGRAM_CHAT_ID may hold several chats separated by commas (for example
@@ -65,23 +74,76 @@ if [[ -n "${topic_id}" && ! "${topic_id}" =~ ^[0-9]+$ ]]; then
 fi
 
 case "${JOB_STATUS:-unknown}" in
+  started) icon="🚀"; word="Build started" ;;
   success) icon="✅"; word="Build succeeded" ;;
   cancelled) icon="⚠️"; word="Build cancelled" ;;
   *) icon="❌"; word="Build failed" ;;
 esac
 
 release="${RELEASE_DIR:-release}"
-uname_line="$(head -n1 "${release}/kernel-release.txt" 2>/dev/null || true)"
-zip_path="$(find "${release}" -maxdepth 1 -name '*.zip' -print 2>/dev/null | head -n1)"
-zip_name="${zip_path##*/}"
+uname_line=""
+zip_path=""
+zip_name=""
+if [[ "${JOB_STATUS:-unknown}" != "started" ]]; then
+  uname_line="$(head -n1 "${release}/kernel-release.txt" 2>/dev/null || true)"
+  zip_path="$(find "${release}" -maxdepth 1 -name '*.zip' -print 2>/dev/null | head -n1)"
+  zip_name="${zip_path##*/}"
+fi
 # The Bot API accepts uploads up to 50 MB. Stay a little below it.
 max_zip_bytes="${MAX_ZIP_BYTES:-51380224}"
 
 text="${icon} ${word}: ${DEVICE:-?} / ${SOURCE:-?} / ${MANAGER:-?}"
 [[ -n "${uname_line}" ]] && text+=$'\n'"uname: ${uname_line}"
-# The ZIP is sent as the attachment, so its name is not repeated in the text.
-# A successful build needs no run link; a failed or cancelled one keeps it for the logs.
-if [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
+# Started builds report concise run configuration; finished builds omit the run link on success
+# (the ZIP is attached) and keep it on failure/cancellation for debugging.
+if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
+  wf_line=""
+  if [[ -n "${WORKFLOW_NAME:-}" ]]; then
+    wf_line="${WORKFLOW_NAME}"
+    [[ -n "${RUN_NUMBER:-}" ]] && wf_line+=" (#${RUN_NUMBER})"
+  elif [[ -n "${RUN_NUMBER:-}" ]]; then
+    wf_line="#${RUN_NUMBER}"
+  fi
+  [[ -n "${wf_line}" ]] && text+=$'\n'"Workflow: ${wf_line}"
+
+  cfg_parts=()
+  [[ -n "${BUILD_SCOPE:-}" ]] && cfg_parts+=("${BUILD_SCOPE}")
+  [[ -n "${LTO:-}" ]] && cfg_parts+=("lto=${LTO}")
+  [[ -n "${TOOLCHAIN:-}" ]] && cfg_parts+=("${TOOLCHAIN}")
+  if (( ${#cfg_parts[@]} > 0 )); then
+    cfg_line="$(printf '%s · ' "${cfg_parts[@]}")"
+    cfg_line="${cfg_line% · }"
+    text+=$'\n'"Config: ${cfg_line}"
+  fi
+
+  feat_parts=()
+  if [[ -n "${SUSFS_CHOICE:-}" && "${SUSFS_CHOICE}" != "none" && "${SUSFS_CHOICE}" != "false" ]]; then
+    feat_parts+=("SUSFS=${SUSFS_CHOICE}")
+  fi
+  if [[ -n "${NOMOUNT_CHOICE:-}" && "${NOMOUNT_CHOICE}" != "none" && "${NOMOUNT_CHOICE}" != "false" ]]; then
+    feat_parts+=("NoMount=${NOMOUNT_CHOICE}")
+  fi
+  if [[ "${ENABLE_DROIDSPACES:-false}" == "true" ]]; then
+    feat_parts+=("Droidspaces")
+  fi
+  if (( ${#feat_parts[@]} > 0 )); then
+    feat_line="$(printf '%s · ' "${feat_parts[@]}")"
+    feat_line="${feat_line% · }"
+    text+=$'\n'"Features: ${feat_line}"
+  fi
+
+  extra_kconfig_line="$(printf '%s' "${EXTRA_KCONFIG:-}" | tr '\r\n' '  ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
+  [[ -n "${extra_kconfig_line}" ]] && text+=$'\n'"Extra Kconfig: ${extra_kconfig_line}"
+
+  source_ref_line="$(printf '%s' "${SOURCE_REF:-}" | tr '\r\n' '  ' | sed -E 's#(https?://)[^/@[:space:]]+@#\1#g; s/[[:space:]]+/ /g; s/^ //; s/ $//')"
+  [[ -n "${source_ref_line}" ]] && text+=$'\n'"Ref: ${source_ref_line}"
+
+  [[ -n "${TRIGGER_ACTOR:-}" ]] && text+=$'\n'"Trigger: ${TRIGGER_ACTOR}"
+
+  if [[ "${TELEGRAM_INLINE_BUTTONS:-true}" == "false" && -n "${RUN_URL:-}" ]]; then
+    text+=$'\n'"${RUN_URL}"
+  fi
+elif [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
   [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"${RUN_URL}"
   if [[ "${JOB_STATUS:-unknown}" != "cancelled" && -s "${release}/build-error-summary.txt" ]]; then
     err_excerpt="$(head -n 5 "${release}/build-error-summary.txt" 2>/dev/null | cut -c1-140 || true)"
@@ -222,6 +284,11 @@ if status == "success":
         row.append({"text": "📦 Releases", "url": repo_url.rstrip("/") + "/releases"})
     if is_https(ota_url):
         row.append({"text": "🔄 OTA", "url": ota_url})
+    if is_https(hub_url):
+        row.append({"text": "🌐 Hub", "url": hub_url})
+elif status == "started":
+    if is_https(run_url):
+        row.append({"text": "📋 Run Logs", "url": run_url})
     if is_https(hub_url):
         row.append({"text": "🌐 Hub", "url": hub_url})
 else:

@@ -186,6 +186,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Notify Telegram (build started)
+        uses: ./.github/actions/notify-build-start
+        with:
+          device: ${{ matrix.device }}
+          source: ${{ matrix.source }}
+          manager: ${{ matrix.manager }}
+          build_scope: image-only
+          lto: ${{ matrix.lto }}
+          toolchain: ${{ matrix.toolchain }}
+          susfs: ${{ matrix.susfs }}
+          trigger_actor: ${{ github.event_name == 'schedule' && 'schedule' || github.actor }}
+          telegram_notify_start: ${{ vars.TELEGRAM_NOTIFY_START }}
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
+          telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
+          telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
+          kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
+
       - name: Configure runner resources
         uses: ./.github/actions/runner-setup
         with:

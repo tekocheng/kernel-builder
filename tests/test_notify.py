@@ -576,6 +576,109 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("message_thread_id=42", args)
             self.assertIn("chat_id=@channel3", args)
 
+    def test_started_status_sends_minimalist_start_message_with_buttons(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            # Even if stale release files exist, started must not attach ZIP or read uname/error.
+            self.make_release(tmp)
+            result = self.run_script(
+                tmp,
+                JOB_STATUS="started",
+                WORKFLOW_NAME="Build Kernel AOSPA",
+                BUILD_SCOPE="image-only",
+                LTO="full",
+                TOOLCHAIN="android-r596125",
+                SUSFS_CHOICE="stable",
+                NOMOUNT_CHOICE="stable",
+                ENABLE_DROIDSPACES="true",
+                EXTRA_KCONFIG="ntsync, mglru",
+                SOURCE_REF="uvite-staging",
+                TRIGGER_ACTOR="tekocheng",
+                RUN_URL="https://github.com/tekocheng/kernel-builder/actions/runs/999",
+                KERNEL_HUB_URL="https://tekocheng.github.io/kernel-builder/",
+                TELEGRAM_TOPIC_MAP="aospa-shadedark=12,evolutionx=34",
+                TELEGRAM_BOT_TOKEN="123:SECRET",
+                TELEGRAM_CHAT_ID="-100999",
+            )
+            self.assertEqual(result.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            stdin = (tmp / "stdin.txt").read_text()
+            self.assertIn("sendMessage", stdin)
+            self.assertNotIn("sendDocument", stdin)
+            self.assertNotIn("SECRET", args)
+            self.assertIn("message_thread_id=12", args)
+            self.assertIn("\U0001f680 Build started: marble / aospa-shadedark / kernelsu", args)
+            self.assertIn("Workflow: Build Kernel AOSPA (#62)", args)
+            self.assertIn("Config: image-only · lto=full · android-r596125", args)
+            self.assertIn("Features: SUSFS=stable · NoMount=stable · Droidspaces", args)
+            self.assertIn("Extra Kconfig: ntsync, mglru", args)
+            self.assertIn("Ref: uvite-staging", args)
+            self.assertIn("Trigger: tekocheng", args)
+            self.assertNotIn("uname:", args)
+            self.assertNotIn("app:", args)
+            self.assertNotIn("Error:", args)
+            self.assertIn("Run Logs", args)
+            self.assertIn("https://github.com/tekocheng/kernel-builder/actions/runs/999", args)
+            self.assertIn("Hub", args)
+            self.assertIn("https://tekocheng.github.io/kernel-builder/", args)
+
+    def test_started_status_respects_opt_out_and_inline_buttons_false_and_redacts_url_creds(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            result = self.run_script(
+                tmp,
+                JOB_STATUS="started",
+                TELEGRAM_NOTIFY_START="false",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="111, 222",
+            )
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("start notification skipped", result.stdout)
+            self.assertFalse((tmp / "args.txt").exists())
+
+            tmp2 = Path(d) / "no-buttons"
+            tmp2.mkdir()
+            res2 = self.run_script(
+                tmp2,
+                JOB_STATUS="started",
+                SUSFS_CHOICE="none",
+                NOMOUNT_CHOICE="none",
+                ENABLE_DROIDSPACES="false",
+                SOURCE_REF="https://user:secretpass@github.com/org/repo#main",
+                TELEGRAM_INLINE_BUTTONS="false",
+                RUN_URL="https://github.com/tekocheng/kernel-builder/actions/runs/555",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(res2.returncode, 0)
+            args2 = (tmp2 / "args.txt").read_text()
+            self.assertNotIn("Features:", args2)
+            self.assertNotIn("reply_markup=", args2)
+            self.assertNotIn("secretpass", args2)
+            self.assertIn("Ref: https://github.com/org/repo#main", args2)
+            self.assertIn("https://github.com/tekocheng/kernel-builder/actions/runs/555", args2)
+
+    def test_all_build_workflows_wire_notify_build_start_action(self) -> None:
+        action = ROOT / ".github" / "actions" / "notify-build-start" / "action.yml"
+        self.assertTrue(action.is_file(), "Missing .github/actions/notify-build-start/action.yml")
+        action_text = action.read_text(encoding="utf-8")
+        self.assertIn("JOB_STATUS: started", action_text)
+        self.assertIn("bash scripts/notify_telegram.sh", action_text)
+        for wf_name in (
+            "build-aospa.yml",
+            "build-aosp.yml",
+            "build-custom.yml",
+            "build-pzqqt.yml",
+            "auto-build.yml",
+        ):
+            wf_text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+            self.assertEqual(
+                wf_text.count("./.github/actions/notify-build-start"),
+                1,
+                f"{wf_name} should invoke ./.github/actions/notify-build-start exactly once",
+            )
+            self.assertIn("telegram_notify_start: ${{ vars.TELEGRAM_NOTIFY_START }}", wf_text)
+
 
 if __name__ == "__main__":
     unittest.main()

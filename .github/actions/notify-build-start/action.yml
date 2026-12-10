@@ -1,0 +1,114 @@
+name: Notify Build Start
+description: Send a minimalist Telegram notification when a kernel build workflow starts.
+
+inputs:
+  device:
+    description: Device key (e.g. marble)
+    required: true
+  source:
+    description: Kernel source key or Pzqqt variant
+    required: true
+  manager:
+    description: Root manager key or comma-separated manager list
+    required: true
+  workflow_name:
+    description: Workflow display name
+    required: false
+    default: ""
+  build_scope:
+    description: Build scope (image-only, full, image-menu)
+    required: false
+    default: ""
+  lto:
+    description: LTO mode (thin, full, none)
+    required: false
+    default: ""
+  toolchain:
+    description: Resolved toolchain key
+    required: false
+    default: ""
+  susfs:
+    description: SUSFS channel (none, latest, stable)
+    required: false
+    default: ""
+  nomount:
+    description: NoMount channel (none, dev, stable)
+    required: false
+    default: ""
+  droidspaces:
+    description: Whether Droidspaces is enabled
+    required: false
+    default: ""
+  extra_kconfig:
+    description: Optional custom Kconfig tweaks or presets
+    required: false
+    default: ""
+  source_ref:
+    description: Optional kernel branch/tag/commit or custom source
+    required: false
+    default: ""
+  trigger_actor:
+    description: Actor or event that started the workflow
+    required: false
+    default: ""
+  telegram_notify_start:
+    description: Set to false to mute build-start Telegram alerts (default true)
+    required: false
+    default: ""
+  telegram_bot_token:
+    description: Telegram bot token secret
+    required: false
+    default: ""
+  telegram_chat_id:
+    description: Telegram chat ID secret
+    required: false
+    default: ""
+  telegram_topic_id:
+    description: Default Telegram forum topic/thread ID
+    required: false
+    default: ""
+  telegram_topic_map:
+    description: Per-source Telegram forum topic mapping
+    required: false
+    default: ""
+  telegram_inline_buttons:
+    description: Enable compact inline URL buttons on Telegram messages
+    required: false
+    default: ""
+  kernel_hub_url:
+    description: Optional Web Kernel Hub URL for the Telegram Hub button
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Notify Telegram (build started)
+      continue-on-error: true
+      shell: bash
+      env:
+        JOB_STATUS: started
+        TELEGRAM_NOTIFY_START: ${{ inputs.telegram_notify_start }}
+        TELEGRAM_BOT_TOKEN: ${{ inputs.telegram_bot_token }}
+        TELEGRAM_CHAT_ID: ${{ inputs.telegram_chat_id }}
+        TELEGRAM_TOPIC_ID: ${{ inputs.telegram_topic_id }}
+        TELEGRAM_TOPIC_MAP: ${{ inputs.telegram_topic_map }}
+        TELEGRAM_INLINE_BUTTONS: ${{ inputs.telegram_inline_buttons }}
+        KERNEL_HUB_URL: ${{ inputs.kernel_hub_url }}
+        REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        DEVICE: ${{ inputs.device }}
+        SOURCE: ${{ inputs.source }}
+        MANAGER: ${{ inputs.manager }}
+        WORKFLOW_NAME: ${{ inputs.workflow_name || github.workflow }}
+        BUILD_SCOPE: ${{ inputs.build_scope }}
+        LTO: ${{ inputs.lto }}
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        SUSFS_CHOICE: ${{ inputs.susfs }}
+        NOMOUNT_CHOICE: ${{ inputs.nomount }}
+        ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}
+        EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
+        SOURCE_REF: ${{ inputs.source_ref }}
+        TRIGGER_ACTOR: ${{ inputs.trigger_actor || github.actor }}
+        RUN_NUMBER: ${{ github.run_number }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: bash scripts/notify_telegram.sh
