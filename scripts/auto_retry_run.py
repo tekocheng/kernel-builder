@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Inspect a failed GitHub Actions build run and auto-retry once if the hosted runner crashed.
+
+Detects infrastructure/OOM runner crashes (e.g. "The hosted runner lost communication with the server"
+or a job that failed mid-step without reporting any failed step) via GitHub REST API check-run
+annotations and job step states. Never retries normal compiler/patch failures or runs already on
+attempt >= max_attempts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parent.parent
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+import dispatch_reproduce  # noqa: E402
+import gh_http  # noqa: E402
+
+USER_AGENT = "kernel-builder-auto-retry"
+DEFAULT_MAX_ATTEMPTS = 2
+
+RUNNER_CRASH_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"lost communication with the server", re.IGNORECASE),
+    re.compile(r"runner has received a shutdown signal", re.IGNORECASE),
+    re.compile(r"runner.*(?:terminated|disconnected|died|vanished)", re.IGNORECASE),
+    re.compile(r"failed to start the runner", re.IGNORECASE),
+)
+
+WATCHED_WORKFLOW_FILES = frozenset(
+    {
+        "build-aospa.yml",
+        "build-advanced.yml",
+        "build-custom.yml",
+        "build-pzqqt.yml",
+        "auto-build.yml",
+    }
+)
+
+
+def _api_post(
+    url: str,
+    *,
+    token: str,
+    payload: dict[str, Any] | None = None,
+    timeout: int = 20,
+) -> tuple[int, str]:
+    headers = gh_http.github_headers(token, user_agent=USER_AGENT)
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return int(getattr(resp, "status", 200)), resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace") if exc.fp is not None else ""
+        raise RuntimeError(f"POST {url} returned HTTP {exc.code}: {body[:300]}") from exc
+
+
+def is_runner_crash_annotation(message: str) -> bool:
+    text = str(message or "")
+    return any(pat.search(text) for pat in RUNNER_CRASH_PATTERNS)
+
+
+def detect_runner_crash(
+    jobs: list[dict[str, Any]],
+    annotations_by_job: dict[int, list[dict[str, Any]]],
+) -> tuple[bool, list[str]]:
+    """Return (is_crash, reasons) from failed job records and their check-run annotations."""
+    reasons: list[str] = []
+    for job in jobs:
+        if not isinstance(job, dict) or job.get("conclusion") != "failure":
+            continue
+        job_id = int(job.get("id") or 0)
+        job_name = str(job.get("name") or f"job-{job_id}")
+
+        matched_annotation = False
+        for ann in annotations_by_job.get(job_id, []):
+            msg = str((ann or {}).get("message") or "").strip()
+            if is_runner_crash_annotation(msg):
+                first_line = msg.splitlines()[0][:180]
+                reasons.append(f"{job_name}: {first_line}")
+                matched_annotation = True
+                break
+        if matched_annotation:
+            continue
+
+        steps = job.get("steps") if isinstance(job.get("steps"), list) else []
+        if steps:
+            failed_steps = [s for s in steps if isinstance(s, dict) and s.get("conclusion") == "failure"]
+            interrupted_steps = [
+                s
+                for s in steps
+                if isinstance(s, dict)
+                and (s.get("status") == "in_progress" or s.get("conclusion") in (None, "cancelled"))
+            ]
+            if not failed_steps and interrupted_steps:
+                step_name = str(interrupted_steps[-1].get("name") or "unknown step")
+                reasons.append(f"{job_name}: job failed with no failed step (interrupted during '{step_name}')")
+
+    return bool(reasons), reasons
+
+
+def _workflow_basename(run: dict[str, Any]) -> str:
+    raw = str(run.get("path") or "").strip()
+    return Path(raw).name if raw else ""
+
+
+def evaluate_and_retry(
+    repository: str,
+    run_id: str,
+    *,
+    token: str = "",
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    fallback_lto_thin: bool = True,
+    dry_run: bool = False,
+    getter: Callable[..., bytes | str] | None = None,
+    poster: Callable[..., tuple[int, str]] | None = None,
+) -> dict[str, Any]:
+    """Inspect a workflow run and retry it once if it failed due to a runner crash."""
+    if not gh_http.GITHUB_REPO_RE.fullmatch(repository or ""):
+        raise ValueError(f"Invalid repository: {repository!r}")
+    clean_id = str(run_id or "").strip()
+    if not clean_id.isdigit():
+        raise ValueError(f"Invalid run_id: {run_id!r}")
+
+    post_fn = poster or _api_post
+    run_url = f"https://api.github.com/repos/{repository}/actions/runs/{clean_id}"
+    run = gh_http.http_get_json(run_url, token=token, user_agent=USER_AGENT, getter=getter)
+    if not isinstance(run, dict):
+        raise RuntimeError(f"Unexpected run payload for {clean_id}")
+
+    wf_file = _workflow_basename(run)
+    wf_name = str(run.get("name") or wf_file or "workflow")
+    run_number = str(run.get("run_number") or "")
+    conclusion = str(run.get("conclusion") or "")
+    attempt = int(run.get("run_attempt") or 1)
+    html_url = str(run.get("html_url") or f"https://github.com/{repository}/actions/runs/{clean_id}")
+    head_branch = str(run.get("head_branch") or "main")
+
+    base_report: dict[str, Any] = {
+        "repository": repository,
+        "run_id": clean_id,
+        "run_number": run_number,
+        "workflow": wf_name,
+        "workflow_file": wf_file,
+        "attempt": attempt,
+        "conclusion": conclusion,
+        "html_url": html_url,
+        "action": "skip",
+        "reason": "",
+        "crash_reasons": [],
+    }
+
+    if wf_file and wf_file not in WATCHED_WORKFLOW_FILES:
+        base_report["reason"] = f"workflow '{wf_file}' is not in watched build workflows"
+        return base_report
+    if conclusion != "failure":
+        base_report["reason"] = f"run conclusion is '{conclusion or 'unknown'}' (only 'failure' is retried)"
+        return base_report
+    if attempt >= max_attempts:
+        base_report["reason"] = f"already on attempt {attempt} (limit {max_attempts}); refusing to loop"
+        return base_report
+
+    jobs_url = f"https://api.github.com/repos/{repository}/actions/runs/{clean_id}/jobs?per_page=100"
+    jobs_payload = gh_http.http_get_json(jobs_url, token=token, user_agent=USER_AGENT, getter=getter)
+    jobs = jobs_payload.get("jobs", []) if isinstance(jobs_payload, dict) else []
+
+    annotations_by_job: dict[int, list[dict[str, Any]]] = {}
+    for job in jobs:
+        if not isinstance(job, dict) or job.get("conclusion") != "failure":
+            continue
+        jid = int(job.get("id") or 0)
+        if jid <= 0:
+            continue
+        ann_url = f"https://api.github.com/repos/{repository}/check-runs/{jid}/annotations"
+        try:
+            anns = gh_http.http_get_json(ann_url, token=token, user_agent=USER_AGENT, getter=getter)
+            if isinstance(anns, list):
+                annotations_by_job[jid] = anns
+        except (urllib.error.URLError, ValueError, OSError):
+            annotations_by_job[jid] = []
+
+    is_crash, crash_reasons = detect_runner_crash(jobs, annotations_by_job)
+    base_report["crash_reasons"] = crash_reasons
+    if not is_crash:
+        base_report["reason"] = "failure does not match a runner-loss / infrastructure crash"
+        return base_report
+
+    # Optional lto=full -> lto=thin fallback if reproduce.json was already uploaded by a sibling job.
+    if fallback_lto_thin and wf_file in {"build-aospa.yml", "build-advanced.yml", "build-custom.yml"}:
+        try:
+            repro_items = dispatch_reproduce.load_from_run_id(repository, clean_id, token=token, getter=getter)
+        except (Exception, SystemExit):  # noqa: BLE001
+            repro_items = []
+        full_lto_items = [
+            it
+            for it in repro_items
+            if it.get("workflow") == wf_file and str((it.get("inputs") or {}).get("lto") or "").lower() == "full"
+        ]
+        if len(full_lto_items) == 1:
+            inputs = dict(full_lto_items[0]["inputs"])
+            inputs["lto"] = "thin"
+            filtered, _ = dispatch_reproduce.filter_and_apply_overrides(wf_file, inputs)
+            dispatch_url = f"https://api.github.com/repos/{repository}/actions/workflows/{wf_file}/dispatches"
+            if dry_run:
+                base_report["action"] = "dry-run-dispatch-thin"
+                base_report["reason"] = "would re-dispatch with lto=thin fallback"
+                base_report["dispatch_inputs"] = filtered
+                return base_report
+            post_fn(dispatch_url, token=token, payload={"ref": head_branch, "inputs": filtered})
+            base_report["action"] = "dispatched-thin"
+            base_report["reason"] = "re-dispatched workflow with lto=thin fallback after runner crash"
+            base_report["dispatch_inputs"] = filtered
+            return base_report
+
+    rerun_url = f"https://api.github.com/repos/{repository}/actions/runs/{clean_id}/rerun-failed-jobs"
+    if dry_run:
+        base_report["action"] = "dry-run-rerun"
+        base_report["reason"] = f"would call rerun-failed-jobs (attempt {attempt + 1})"
+        return base_report
+    post_fn(rerun_url, token=token)
+    base_report["action"] = "rerun-failed-jobs"
+    base_report["reason"] = f"triggered rerun-failed-jobs (attempt {attempt + 1})"
+    return base_report
+
+
+def render_step_summary(report: dict[str, Any]) -> str:
+    lines = [
+        "### Auto-Retry Watcher",
+        "",
+        "| Field | Value |",
+        "| --- | --- |",
+        f"| **Target Run** | `{report['workflow']}` ([#{report['run_number'] or report['run_id']}]({report['html_url']})) |",
+        f"| **Attempt / Conclusion** | `{report['attempt']}` / `{report['conclusion'] or 'unknown'}` |",
+        f"| **Action** | `{report['action']}` |",
+        f"| **Reason** | {report['reason']} |",
+    ]
+    if report.get("crash_reasons"):
+        lines.append(f"| **Detected Signals** | {'; '.join(report['crash_reasons'])} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repository", required=True, help="GitHub repository (owner/repo)")
+    parser.add_argument("--run-id", required=True, help="Failed workflow run ID")
+    parser.add_argument("--max-attempts", type=int, default=DEFAULT_MAX_ATTEMPTS, help="Max total attempts (default: 2)")
+    parser.add_argument("--fallback-lto-thin", action="store_true", help="Fallback lto=full to thin when reproduce.json is available")
+    parser.add_argument("--dry-run", action="store_true", help="Preview decision without calling retry endpoints")
+    parser.add_argument("--step-summary", type=Path, default=None, help="Optional GITHUB_STEP_SUMMARY path")
+    parser.add_argument("--send-telegram", action="store_true", help="Notify Telegram when a retry is dispatched")
+    args = parser.parse_args(argv)
+
+    token = gh_http.env_github_token()
+    report = evaluate_and_retry(
+        args.repository,
+        args.run_id,
+        token=token,
+        max_attempts=max(1, args.max_attempts),
+        fallback_lto_thin=args.fallback_lto_thin,
+        dry_run=args.dry_run,
+    )
+    print(f"Auto-retry [{report['action']}]: {report['reason']}")
+    if args.step_summary is not None:
+        with args.step_summary.open("a", encoding="utf-8") as fh:
+            fh.write(render_step_summary(report))
+
+    if args.send_telegram and report["action"] in {"rerun-failed-jobs", "dispatched-thin"}:
+        msg = (
+            f"🔁 Auto-retry triggered\n"
+            f"Workflow: {report['workflow']} (#{report['run_number'] or report['run_id']})\n"
+            f"Action: {report['reason']}\n"
+            f"Run: {report['html_url']}"
+        )
+        gh_http.send_telegram_text(
+            os.environ.get("TELEGRAM_BOT_TOKEN", ""),
+            os.environ.get("TELEGRAM_CHAT_ID", ""),
+            msg,
+            default_topic=os.environ.get("TELEGRAM_TOPIC_ID", ""),
+            label="Telegram auto-retry notification",
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
