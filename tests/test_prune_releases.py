@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/prune_releases.py and cleanup.yml release retention."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import diff_release_audit as dra  # noqa: E402
+import prune_releases as pr  # noqa: E402
+
+
+def _make_rel(rel_id: int, tag: str, pub: str, *, source: str = "", draft: bool = False) -> dict:
+    body = ""
+    if source:
+        body = dra.encode_marker("release-audit", {"v": 1, "device": "marble", "source": source, "entries": []})
+    return {
+        "id": rel_id,
+        "tag_name": tag,
+        "name": tag,
+        "published_at": pub,
+        "created_at": pub,
+        "draft": draft,
+        "body": body,
+        "assets": [],
+    }
+
+
+class PruneReleasesTests(unittest.TestCase):
+    def test_retains_newest_n_per_source_and_protects_seed_and_drafts(self) -> None:
+        releases = [
+            _make_rel(1, "melt-seed", "2026-01-01T00:00:00Z"),
+            _make_rel(2, "marble-aospa-r1", "2026-12-01T00:00:00Z", source="aospa-shadedark"),
+            _make_rel(3, "marble-aospa-r2", "2026-12-02T00:00:00Z", source="aospa-shadedark"),
+            _make_rel(4, "marble-aospa-r3", "2026-12-03T00:00:00Z", source="aospa-shadedark"),
+            _make_rel(5, "marble-aospa-draft", "2026-11-01T00:00:00Z", source="aospa-shadedark", draft=True),
+            _make_rel(6, "marble-melt-r1", "2026-12-01T00:00:00Z"),
+            _make_rel(7, "marble-melt-r2", "2026-12-04T00:00:00Z"),
+            _make_rel(8, "marble-melt-r3", "2026-12-05T00:00:00Z"),
+        ]
+        plan = pr.plan_release_pruning(releases, keep_per_source=2)
+        self.assertEqual(plan["protected"], ["melt-seed"])
+        self.assertEqual(plan["skipped_drafts"], ["marble-aospa-draft"])
+        pruned_tags = sorted(r["tag_name"] for r in plan["to_delete"])
+        self.assertEqual(pruned_tags, ["marble-aospa-r1", "marble-melt-r1"])
+        self.assertEqual(plan["groups"]["marble/aospa-shadedark"]["kept"], ["marble-aospa-r3", "marble-aospa-r2"])
+        self.assertEqual(plan["groups"]["marble/melt"]["kept"], ["marble-melt-r3", "marble-melt-r2"])
+
+    def test_prune_releases_deletes_release_and_tag_and_honors_dry_run(self) -> None:
+        releases = [
+            _make_rel(10, "marble-evox-r1", "2026-12-01T00:00:00Z", source="evolutionx"),
+            _make_rel(11, "marble-evox-r2", "2026-12-02T00:00:00Z", source="evolutionx"),
+        ]
+
+        def fake_get(url: str, **_kw: object) -> str:
+            if "page=1" in url:
+                return json.dumps(releases)
+            return "[]"
+
+        deleted_urls: list[str] = []
+
+        def fake_del(url: str, **_kw: object) -> int:
+            deleted_urls.append(url)
+            return 204
+
+        dry = pr.prune_releases("o/r", keep_per_source=1, dry_run=True, getter=fake_get, deleter=fake_del)
+        self.assertEqual(deleted_urls, [])
+        self.assertEqual(dry["deleted_releases"], ["marble-evox-r1"])
+
+        live = pr.prune_releases("o/r", keep_per_source=1, dry_run=False, getter=fake_get, deleter=fake_del)
+        self.assertEqual(live["deleted_releases"], ["marble-evox-r1"])
+        self.assertEqual(live["deleted_tags"], ["marble-evox-r1"])
+        self.assertEqual(
+            deleted_urls,
+            [
+                "https://api.github.com/repos/o/r/releases/10",
+                "https://api.github.com/repos/o/r/git/refs/tags/marble-evox-r1",
+            ],
+        )
+        md = pr.render_step_summary(live)
+        self.assertIn("`marble/evolutionx`", md)
+
+    def test_cleanup_workflow_wires_prune_releases(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "cleanup.yml").read_text(encoding="utf-8")
+        self.assertIn("prune_releases:", wf)
+        self.assertIn("keep_releases_per_source:", wf)
+        self.assertIn("RELEASE_RETENTION_KEEP", wf)
+        self.assertIn("scripts/prune_releases.py", wf)
+        self.assertIn("contents: write", wf)
+
+
+if __name__ == "__main__":
+    unittest.main()

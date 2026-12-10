@@ -17,6 +17,14 @@ on:
         description: "Clean up older ccache entries (keeps the newest one per source and leaves toolchain caches alone)"
         type: boolean
         default: true
+      prune_releases:
+        description: "Prune older GitHub Releases while keeping the newest N per kernel source (protects melt-seed & drafts)"
+        type: boolean
+        default: false
+      keep_releases_per_source:
+        description: "How many newest releases to retain per source/variant when pruning releases (0 disables)"
+        type: string
+        default: "5"
 
 permissions:
   actions: write
@@ -116,3 +124,36 @@ jobs:
                       check=False,
                   )
           PY
+
+  prune-releases:
+    name: Retain newest N releases per source
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.prune_releases) ||
+      (github.event_name == 'schedule' && vars.RELEASE_RETENTION_KEEP != '' && vars.RELEASE_RETENTION_KEEP != '0')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Prune older releases per kernel source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_PER_SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.keep_releases_per_source || vars.RELEASE_RETENTION_KEEP }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          [[ "${KEEP_PER_SOURCE}" =~ ^[0-9]+$ ]] || { echo "::error::keep_releases_per_source must be a non-negative integer"; exit 1; }
+          args=(
+            --repository "${GITHUB_REPOSITORY}"
+            --keep-per-source "${KEEP_PER_SOURCE}"
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+          )
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 scripts/prune_releases.py "${args[@]}"

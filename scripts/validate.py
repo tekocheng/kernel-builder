@@ -475,6 +475,7 @@ def validate() -> list[str]:
         "scripts/check_autobuild.py",
         "scripts/auto_retry_run.py",
         "scripts/diff_release_audit.py",
+        "scripts/prune_releases.py",
         "scripts/dispatch_reproduce.py",
         "scripts/bump_toolchain.py",
         "scripts/make_boot_img.py",
