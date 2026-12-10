@@ -93,6 +93,12 @@ package_zip() {
   done
   [[ -n "${image}" ]] || die "No packaged kernel image found in ${RELEASE}"
   cp -f "${image}" "${ak}/"
+  # keycheck lets the installer ask for Vol+ confirmation before a kernel-series change (e.g. 5.10 -> 6.6).
+  if [[ -f "${ROOT}/ak3/tools-extra/keycheck" ]]; then
+    mkdir -p "${ak}/tools"
+    cp -f "${ROOT}/ak3/tools-extra/keycheck" "${ak}/tools/keycheck"
+    chmod 755 "${ak}/tools/keycheck"
+  fi
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
   local name="${DEVICE}-${SOURCE_KEY}-${MANAGER}-${BUILD_DATE}.zip"
   (

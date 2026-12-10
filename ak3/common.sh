@@ -116,6 +116,50 @@ show_flash_info() {
       ui_print " ";
       ui_print "WARNING: Kernel major version changed ($old_mm -> $new_mm)!";
       ui_print "Make sure this kernel ZIP matches your installed ROM.";
+      confirm_major_change "$old_mm" "$new_mm" || abort "! Aborted: kernel $new_mm does not match installed kernel $old_mm. Nothing was flashed.";
     fi
   fi
+}
+
+# confirm_major_change <old major.minor> <new major.minor>
+# Flashing a different kernel series (e.g. 5.10 -> 6.6) on the wrong ROM almost always bootloops, so it needs an
+# explicit Vol+ confirmation. Vol-, no key within MAJOR_KEY_TIMEOUT seconds, or a flasher without key input
+# (no tools/keycheck) all return 1 and abort the install. A one-shot override file allows key-less flashers:
+#   touch /sdcard/ak3-allow-major-change   (deleted again after it is used)
+confirm_major_change() {
+  local old_mm="$1" new_mm="$2" override timeout_s rc1 rc2 keybin;
+  override="${MAJOR_OVERRIDE_FILE:-/sdcard/ak3-allow-major-change}";
+  timeout_s="${MAJOR_KEY_TIMEOUT:-15}";
+  if [ -f "$override" ]; then
+    rm -f "$override" 2>/dev/null || true;
+    ui_print "- Override file found: allowing $old_mm -> $new_mm once.";
+    return 0;
+  fi;
+  keybin="${BIN:-${AKHOME:-.}/tools}/keycheck";
+  if [ ! -x "$keybin" ]; then
+    ui_print "- No volume key support in this flasher.";
+    ui_print "- To force it: touch $override and flash again.";
+    return 1;
+  fi;
+  ui_print " ";
+  ui_print "# Flash kernel $new_mm over $old_mm anyway?";
+  ui_print "# Vol+ = Yes, Vol- = No (no key in ${timeout_s}s = No).";
+  while true; do
+    timeout "$timeout_s" "$keybin" </dev/null; rc1=$?;
+    case $rc1 in
+      42|41) ;;
+      *)
+        ui_print "- No key pressed. Aborting.";
+        ui_print "- To force without volume keys: touch $override and flash again.";
+        return 1;;
+    esac;
+    timeout "$timeout_s" "$keybin" </dev/null; rc2=$?;
+    [ "$rc1" = "$rc2" ] || continue;
+    if [ "$rc2" = "42" ]; then
+      ui_print "- Confirmed. Continuing with $new_mm.";
+      return 0;
+    fi;
+    ui_print "- You chose No.";
+    return 1;
+  done;
 }

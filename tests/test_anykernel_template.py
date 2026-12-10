@@ -112,39 +112,81 @@ class AnyKernelTemplateTests(unittest.TestCase):
             text = render_ak3.render_template(tpl_path, RENDER_VALUES)
             ext_m = re.search(r"(?ms)^extract_kernel_ver\(\) \{.*?^\}", text)
             show_m = re.search(r"(?ms)^show_flash_info\(\) \{.*?^\}", text)
+            conf_m = re.search(r"(?ms)^confirm_major_change\(\) \{.*?^\}", text)
             self.assertIsNotNone(ext_m, f"extract_kernel_ver() missing in {tpl_path.name}")
             self.assertIsNotNone(show_m, f"show_flash_info() missing in {tpl_path.name}")
-            helpers = ext_m.group(0) + "\n" + show_m.group(0)
+            self.assertIsNotNone(conf_m, f"confirm_major_change() missing in {tpl_path.name}")
+            helpers = ext_m.group(0) + "\n" + show_m.group(0) + "\n" + conf_m.group(0)
 
             with tempfile.TemporaryDirectory() as tmp_str:
                 tmp = Path(tmp_str)
                 split_dir = tmp / "split_img"
                 split_dir.mkdir()
+                tools = tmp / "tools"
+                tools.mkdir()
                 (split_dir / "kernel").write_bytes(
                     b"\x00\x015Linux version 5.10.272-calcite (user@host)\x00"
                 )
                 (tmp / "Image").write_bytes(
                     b"\x00\x02Linux version 6.6.144-android15-8-g123456-4k (kleaf@build-host)\x00"
                 )
+                override = tmp / "allow-major"
                 script = (
                     'ui_print() { echo "$1"; }\n'
+                    'abort() { echo "ABORT: $1"; exit 3; }\n'
                     f'AKHOME="{tmp}"\n'
+                    f'BIN="{tools}"\n'
+                    f'MAJOR_OVERRIDE_FILE="{override}"\n'
+                    "MAJOR_KEY_TIMEOUT=2\n"
                     'SLOT="_a"\n'
                     f"{helpers}\n"
                     "show_flash_info\n"
+                    'echo "FLASH_CONTINUES"\n'
                 )
-                mismatch = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
-                self.assertIn("Active slot: _a", mismatch.stdout)
-                self.assertIn("Current kernel: 5.10.272-calcite", mismatch.stdout)
-                self.assertIn("Flashing kernel: 6.6.144-android15-8-g123456-4k", mismatch.stdout)
-                self.assertIn("WARNING: Kernel major version changed (5.10 -> 6.6)!", mismatch.stdout)
 
-                # Same major.minor (5.10 -> 5.10) should NOT print the mismatch warning.
+                # 1) No keycheck available -> hard block (abort, nothing flashed).
+                blocked = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=False)
+                self.assertEqual(blocked.returncode, 3, blocked.stdout + blocked.stderr)
+                self.assertIn("Active slot: _a", blocked.stdout)
+                self.assertIn("Current kernel: 5.10.272-calcite", blocked.stdout)
+                self.assertIn("Flashing kernel: 6.6.144-android15-8-g123456-4k", blocked.stdout)
+                self.assertIn("WARNING: Kernel major version changed (5.10 -> 6.6)!", blocked.stdout)
+                self.assertIn("ABORT: ! Aborted: kernel 6.6", blocked.stdout)
+                self.assertNotIn("FLASH_CONTINUES", blocked.stdout)
+
+                # 2) One-shot override file -> continues and the file is removed.
+                override.write_text("", encoding="utf-8")
+                allowed = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
+                self.assertIn("FLASH_CONTINUES", allowed.stdout)
+                self.assertFalse(override.exists())
+
+                # 3) Vol+ (42 press + 42 release) confirms; Vol- (41) aborts.
+                keycheck = tools / "keycheck"
+                for code, should_continue in (("42", True), ("41", False)):
+                    keycheck.write_text(f"#!/bin/sh\nexit {code}\n", encoding="utf-8")
+                    keycheck.chmod(0o755)
+                    res = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=False)
+                    if should_continue:
+                        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                        self.assertIn("Confirmed. Continuing with 6.6", res.stdout)
+                        self.assertIn("FLASH_CONTINUES", res.stdout)
+                    else:
+                        self.assertEqual(res.returncode, 3, res.stdout + res.stderr)
+                        self.assertNotIn("FLASH_CONTINUES", res.stdout)
+                keycheck.unlink()
+
+                # Same major.minor (5.10 -> 5.10) should NOT print the mismatch warning or block.
                 (tmp / "Image").write_bytes(b"\x00\x02Linux version 5.10.276-lunaris (user@host)\x00")
                 same = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
                 self.assertIn("Flashing kernel: 5.10.276-lunaris", same.stdout)
                 self.assertIn("Kernel image size:", same.stdout)
                 self.assertNotIn("WARNING: Kernel major version changed", same.stdout)
+                self.assertIn("FLASH_CONTINUES", same.stdout)
+
+    def test_plain_zip_ships_keycheck_for_major_change_confirmation(self):
+        pkg = (ROOT / "scripts" / "lib" / "package.sh").read_text(encoding="utf-8")
+        self.assertIn('cp -f "${ROOT}/ak3/tools-extra/keycheck" "${ak}/tools/keycheck"', pkg)
+        self.assertTrue((ROOT / "ak3" / "tools-extra" / "keycheck").is_file())
 
     def test_backup_checks_free_space_and_prints_restore_hint(self):
         text = render_ak3.render_template(TEMPLATE, RENDER_VALUES)
