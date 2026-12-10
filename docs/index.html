@@ -22,7 +22,8 @@
 
     <nav class="tabs" aria-label="Hub sections">
       <button id="tab-releases" class="tab-btn active" type="button">Releases</button>
-      <button id="tab-catalog" class="tab-btn" type="button">Supported Trees &amp; Kconfig Presets</button>
+      <button id="tab-composer" class="tab-btn" type="button">Build Composer</button>
+      <button id="tab-catalog" class="tab-btn" type="button">Trees &amp; Presets</button>
     </nav>
 
     <div id="panel-releases">
@@ -39,16 +40,132 @@
 
       <div class="status-bar">
         <span id="status-text">Loading releases...</span>
-        <span id="repo-pill"></span>
+        <div class="status-actions">
+          <button id="share-filter-btn" class="btn btn-sm" type="button">Share Filter Link</button>
+          <span id="repo-pill"></span>
+        </div>
       </div>
 
       <main id="releases-grid" class="grid"></main>
     </div>
 
+    <div id="panel-composer" class="hidden">
+      <section class="card composer-card" aria-label="Interactive Build Composer">
+        <div class="card-top">
+          <div>
+            <h2 class="card-title">Interactive Build Composer</h2>
+            <p class="composer-sub">Configure a kernel build or dry-run matrix and copy a ready-to-run <code>gh workflow run</code> command.</p>
+          </div>
+          <div class="asset-actions">
+            <a id="composer-open-wf" class="btn" href="https://github.com/tekocheng/kernel-builder/actions" target="_blank" rel="noopener">Open Workflow</a>
+            <button id="composer-reset" class="btn" type="button">Reset</button>
+          </div>
+        </div>
+
+        <div class="composer-grid">
+          <label class="field">
+            <span class="field-label">Workflow</span>
+            <select id="cmp-workflow" class="input-ctrl">
+              <option value="build-aospa.yml">Build Kernel AOSPA (5.10)</option>
+              <option value="build-advanced.yml">Build Kernel Advanced (All Sources)</option>
+              <option value="build-pzqqt.yml">Build Kernel Bouquet / Melt</option>
+              <option value="dry-run.yml">Fast Dry-Run (Single / All Matrix)</option>
+            </select>
+          </label>
+
+          <label class="field" id="wrap-source">
+            <span class="field-label">Source / Variant</span>
+            <select id="cmp-source" class="input-ctrl"></select>
+          </label>
+
+          <label class="field" id="wrap-manager">
+            <span class="field-label">Root Manager</span>
+            <select id="cmp-manager" class="input-ctrl">
+              <option value="kernelsu-next">KernelSU-Next</option>
+              <option value="kernelsu">KernelSU</option>
+              <option value="sukisu-nova">SukiSU Nova</option>
+              <option value="bakasu">BakaSU</option>
+              <option value="none">No manager (stock)</option>
+            </select>
+          </label>
+
+          <label class="field" id="wrap-susfs">
+            <span class="field-label">SUSFS Channel</span>
+            <select id="cmp-susfs" class="input-ctrl">
+              <option value="latest">latest</option>
+              <option value="stable">stable</option>
+              <option value="none">none</option>
+            </select>
+          </label>
+
+          <label class="field" id="wrap-nomount">
+            <span class="field-label">NoMount</span>
+            <select id="cmp-nomount" class="input-ctrl">
+              <option value="none">none</option>
+              <option value="dev">dev</option>
+              <option value="stable">stable</option>
+            </select>
+          </label>
+
+          <label class="field" id="wrap-lto">
+            <span class="field-label">LTO Mode</span>
+            <select id="cmp-lto" class="input-ctrl">
+              <option value="thin">thin</option>
+              <option value="full">full</option>
+              <option value="none">none</option>
+            </select>
+          </label>
+
+          <label class="field" id="wrap-scope">
+            <span class="field-label">Build Scope</span>
+            <select id="cmp-scope" class="input-ctrl">
+              <option value="image-only">image-only</option>
+              <option value="image-menu">image-menu</option>
+              <option value="full">full</option>
+            </select>
+          </label>
+
+          <label class="field" id="wrap-kname">
+            <span class="field-label">Custom uname (optional)</span>
+            <input id="cmp-kname" class="input-ctrl" type="text" placeholder="e.g. MyKernel" maxlength="48" />
+          </label>
+        </div>
+
+        <div class="composer-checks" id="cmp-checks">
+          <label class="chk" id="wrap-uname-hash"><input id="cmp-uname-hash" type="checkbox" checked /> <span>Include uname hash</span></label>
+          <label class="chk" id="wrap-droidspaces"><input id="cmp-droidspaces" type="checkbox" /> <span>Droidspaces</span></label>
+          <label class="chk" id="wrap-boot-img"><input id="cmp-boot-img" type="checkbox" /> <span>Fastboot boot.img</span></label>
+          <label class="chk" id="wrap-draft"><input id="cmp-draft" type="checkbox" checked /> <span>Draft release</span></label>
+          <label class="chk hidden" id="wrap-send-tg"><input id="cmp-send-tg" type="checkbox" /> <span>Send Telegram summary</span></label>
+        </div>
+
+        <div class="composer-presets">
+          <span class="field-label">Quick Kconfig Bundles (tap to toggle)</span>
+          <div id="cmp-bundle-chips" class="filter-row"></div>
+          <span class="field-label">Individual Kconfig Presets</span>
+          <div id="cmp-preset-chips" class="filter-row"></div>
+          <label class="field">
+            <span class="field-label">extra_kconfig value</span>
+            <input id="cmp-extra-kconfig" class="input-ctrl mono-input" type="text" placeholder="e.g. gaming, bbr, CONFIG_FOO=y" />
+          </label>
+        </div>
+
+        <div class="composer-output">
+          <div class="mini-card-head">
+            <span class="field-label">Generated GitHub CLI command</span>
+            <button id="composer-copy" class="btn btn-primary" type="button">Copy Command</button>
+          </div>
+          <pre id="cmp-cmd-out" class="notes-pre"></pre>
+        </div>
+      </section>
+    </div>
+
     <div id="panel-catalog" class="hidden">
       <h2 class="section-title">Configured Kernel Trees</h2>
       <div id="sources-grid" class="two-col"></div>
-      <h2 class="section-title">Kconfig Shorthand Presets (click to copy)</h2>
+      <h2 class="section-title">Kconfig Meta-Bundles (1-word presets, click to copy)</h2>
+      <div id="bundles-grid" class="two-col"></div>
+      <h2 class="section-title">Individual Kconfig Presets (click to copy)</h2>
       <div id="presets-grid" class="two-col"></div>
     </div>
   </div>

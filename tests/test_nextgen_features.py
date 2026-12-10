@@ -411,10 +411,14 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
         self.assertIn('src="qr.js"', html_text)
         self.assertIn('src="app.js"', html_text)
         self.assertIn("latest-strip", html_text)
+        self.assertIn("tab-composer", html_text)
         self.assertIn("tab-catalog", html_text)
+        self.assertIn("share-filter-btn", html_text)
         self.assertIn("gh attestation verify", app_text)
         self.assertIn("ota.json", app_text)
         self.assertIn("openQrModal", app_text)
+        self.assertIn("buildGhWorkflowCommand", app_text)
+        self.assertIn("parseFeatureBadges", app_text)
 
         node = shutil.which("node")
         if node:
@@ -432,10 +436,17 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
                 "if (!app.matchManager('marble-evolutionx-kernelsu-next', 'KernelSU-Next')) process.exit(6);"
                 "if (app.matchManager('marble-evolutionx-kernelsu-next', 'KernelSU')) process.exit(7);"
                 "if (!app.matchManager('marble-aospa-multi kernelsu, kernelsu-next', 'KernelSU')) process.exit(8);"
-                "const evoxRel = { tag_name: 'marble-r10', name: 'Evolution X', assets: [{ name: 'marble-evolutionx-20261210.zip' }], body: '| Target ROM | Evolution X |\\n<details>\\n- abc1234 Merge aospa and melt backports\\n</details>' };"
+                "const evoxRel = { tag_name: 'marble-r10', name: 'Evolution X', assets: [{ name: 'marble-evolutionx-20261210.zip', download_count: 15 }, { name: 'boot-evox.img', download_count: 4 }], body: '| Target ROM | Evolution X |\\n| Kernel `uname` | `6.6.144-android15` |\\n| Scope & LTO | `image-only · lto=thin` |\\n| SUSFS | `latest` |\\n| Kernel Audit | Image 40.00 MiB · NTSYNC=y · MGLRU=y |\\n<details>\\n- abc1234 Merge aospa and melt backports\\n</details>' };"
                 "const srcHay = app.classifySourceText(evoxRel);"
                 "if (!app.matchSource(srcHay, 'Evolution X')) process.exit(9);"
                 "if (app.matchSource(srcHay, 'AOSPA') || app.matchSource(srcHay, 'Melt')) process.exit(10);"
+                "if (app.totalDownloads(evoxRel) !== 19) process.exit(13);"
+                "const badges = app.parseFeatureBadges(evoxRel).map(b => b.label);"
+                "for (const want of ['Linux 6.6', 'LTO=thin', 'SUSFS', 'NTSYNC', 'MGLRU', 'boot.img']) { if (!badges.includes(want)) process.exit(14); }"
+                "const cmd = app.buildGhWorkflowCommand({ workflow: 'dry-run.yml', repo: 'tekocheng/kernel-builder', source: 'all', manager: 'kernelsu-next', susfs: 'latest', extraKconfig: 'gaming, bbr', sendTelegram: true });"
+                "if (!cmd.includes('gh workflow run dry-run.yml') || !cmd.includes('kernel_source=all') || !cmd.includes(\"'extra_kconfig=gaming, bbr'\") || !cmd.includes('send_telegram=true')) process.exit(15);"
+                "const sum = app.formatPresetSummary({ includes: ['bbr', 'ntsync'] });"
+                "if (!sum.includes('bbr + ntsync')) process.exit(16);"
             )
             proc = subprocess.run([node, "-e", js_check], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)

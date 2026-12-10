@@ -4,6 +4,36 @@
   const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "Menu"];
   const IGNORED_TAGS = new Set(["melt-seed"]);
 
+  const FALLBACK_SOURCES = [
+    "aospa-shadedark",
+    "crdroid",
+    "evolutionx",
+    "infinityx",
+    "lineage",
+    "lunaris",
+    "pixelos",
+    "shinkai",
+  ];
+
+  const FALLBACK_PRESETS = {
+    daily: { description: "TCP BBR + F2FS compression + ZSTD + MGLRU", includes: ["bbr", "f2fs_compress", "zstd", "mglru"] },
+    gaming: { description: "TCP BBR + NTSYNC + gamepads + LZ4 + uinput/uhid", includes: ["bbr", "ntsync", "gamepads", "lz4", "uinput_uhid"] },
+    winlator: { description: "NTSYNC + gamepads + uinput/uhid + LZ4 + tmpfs xattr", includes: ["ntsync", "gamepads", "uinput_uhid", "lz4", "tmpfs_xattr"] },
+    container: { description: "Docker/LXC + OverlayFS + tmpfs xattr + eBPF JIT + ZRAM writeback", includes: ["docker_lxc", "overlayfs", "tmpfs_xattr", "bpf_jit", "zram_writeback"] },
+    otg_pro: { description: "NTFS3 + exFAT + USB-Serial + USB-Ethernet + HID gadget", includes: ["ntfs3", "exfat", "usb_serial", "usb_eth", "hid_gadget"] },
+    bbr: { description: "TCP BBR congestion control", options: { TCP_CONG_BBR: "y" } },
+    ntsync: { description: "Windows NT sync driver (/dev/ntsync)", options: { NTSYNC: "y" } },
+    mglru: { description: "Multi-Gen LRU memory reclamation", options: { LRU_GEN: "y" } },
+    ntfs3: { description: "NTFS3 filesystem", options: { NTFS3_FS: "y" } },
+    zstd: { description: "ZSTD ZRAM compressor", options: { ZRAM_DEF_COMP_ZSTD: "y" } },
+    lz4: { description: "LZ4 ZRAM compressor", options: { ZRAM_DEF_COMP_LZ4: "y" } },
+    wireguard: { description: "In-kernel WireGuard VPN", options: { WIREGUARD: "y" } },
+    gamepads: { description: "Xbox/PlayStation/Switch controllers", options: { JOYSTICK_XPAD: "y" } },
+    uinput_uhid: { description: "Virtual input & HID (scrcpy/Moonlight)", options: { INPUT_UINPUT: "y", UHID: "y" } },
+    usb_eth: { description: "USB-to-Ethernet OTG drivers", options: { USB_NET_CDC_NCM: "y" } },
+    docker_lxc: { description: "Container/LXC/Docker essentials", options: { USER_NS: "y" } },
+  };
+
   function fmtMiB(bytes) {
     if (!bytes || bytes <= 0) return "0 MiB";
     return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
@@ -75,6 +105,137 @@
     return true;
   }
 
+  function totalDownloads(rel) {
+    const assets = (rel && rel.assets) || [];
+    return assets.reduce((sum, a) => {
+      if (a && /\.(zip|img)$/i.test(a.name || "")) {
+        return sum + (Number(a.download_count) || 0);
+      }
+      return sum;
+    }, 0);
+  }
+
+  function parseFeatureBadges(rel) {
+    const bodyNoDetails = stripMarkers((rel && rel.body) || "").replace(/<details>[\s\S]*?<\/details>/gi, " ");
+    const badges = [];
+    const seen = new Set();
+    const push = (label, kind = "feat") => {
+      if (!seen.has(label)) {
+        seen.add(label);
+        badges.push({ label, kind });
+      }
+    };
+
+    const uname = parseUname((rel && rel.body) || "");
+    const verMatch = uname.match(/^(\d+\.\d+)\./);
+    if (verMatch) push(`Linux ${verMatch[1]}`, "accent");
+
+    const ltoMatch = bodyNoDetails.match(/\blto=(thin|full|none)\b/i);
+    if (ltoMatch) push(`LTO=${ltoMatch[1].toLowerCase()}`);
+
+    const susfsRow = bodyNoDetails.match(/\|\s*SUSFS\s*\|\s*([^\n|]+)/i);
+    if ((susfsRow && !/\b(disabled|none)\b/i.test(susfsRow[1])) || /\bSUSFS=y\b/.test(bodyNoDetails)) {
+      push("SUSFS", "accent");
+    }
+    if (/\bNoMount\b/i.test(bodyNoDetails) && !/NoMount\s*\|\s*disabled/i.test(bodyNoDetails)) {
+      push("NoMount");
+    }
+    if (/\bNTSYNC=y\b/i.test(bodyNoDetails) || /\bntsync\b/i.test(bodyNoDetails)) {
+      push("NTSYNC", "accent");
+    }
+    if (/\bDroidspaces\b/i.test(bodyNoDetails)) {
+      push("Droidspaces");
+    }
+    if (/\bMGLRU=y\b/i.test(bodyNoDetails)) {
+      push("MGLRU");
+    }
+    const assets = (rel && rel.assets) || [];
+    if (assets.some((a) => a && /\.img$/i.test(a.name || ""))) {
+      push("boot.img");
+    }
+    return badges;
+  }
+
+  function shQuote(val) {
+    const s = String(val);
+    if (/^[A-Za-z0-9._/@:+-]+$/.test(s)) return s;
+    return `'${s.replace(/'/g, "'\\''")}'`;
+  }
+
+  function buildGhWorkflowCommand(opts) {
+    const wf = opts.workflow || "build-aospa.yml";
+    const repo = opts.repo || "tekocheng/kernel-builder";
+    const fields = [];
+    const add = (k, v) => {
+      const s = String(v == null ? "" : v).trim();
+      if (s !== "") fields.push([k, s]);
+    };
+
+    if (wf === "build-aospa.yml") {
+      add("device", opts.device || "marble");
+      add("manager", opts.manager || "kernelsu-next");
+      add("susfs", opts.susfs || "latest");
+      add("nomount", opts.nomount || "none");
+      if (opts.droidspaces) add("droidspaces", "true");
+      if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
+      add("lto", opts.lto || "thin");
+      if (opts.kernelName) add("kernel_name", opts.kernelName);
+      if (opts.unameHash === false) add("uname_hash", "false");
+      if (opts.buildBootImg) add("build_boot_img", "true");
+      if (opts.draftRelease === false) add("draft_release", "false");
+    } else if (wf === "build-advanced.yml") {
+      add("device", opts.device || "marble");
+      add("kernel_source", opts.source || "evolutionx");
+      const mgr = opts.manager || "kernelsu-next";
+      add("build_kernelsu", mgr === "kernelsu" ? "true" : "false");
+      add("build_kernelsu_next", mgr === "kernelsu-next" ? "true" : "false");
+      add("build_sukisu_nova", mgr === "sukisu-nova" ? "true" : "false");
+      add("build_bakasu", mgr === "bakasu" ? "true" : "false");
+      add("susfs", opts.susfs || "latest");
+      add("nomount", opts.nomount || "none");
+      if (opts.droidspaces) add("droidspaces", "true");
+      if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
+      add("lto", opts.lto || "thin");
+      add("build_scope", opts.buildScope || "image-only");
+      if (opts.kernelName) add("kernel_name", opts.kernelName);
+      if (opts.unameHash === false) add("uname_hash", "false");
+      if (opts.buildBootImg) add("build_boot_img", "true");
+      if (opts.draftRelease === false) add("draft_release", "false");
+    } else if (wf === "build-pzqqt.yml") {
+      add("variant", opts.source === "melt" ? "melt" : "bouquet");
+      add("susfs", opts.susfs || "latest");
+      if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
+      if (opts.kernelName) add("kernel_name", opts.kernelName);
+      if (opts.unameHash === false) add("uname_hash", "false");
+      if (opts.buildBootImg) add("build_boot_img", "true");
+      if (opts.draftRelease === false) add("draft_release", "false");
+    } else if (wf === "dry-run.yml") {
+      add("device", opts.device || "marble");
+      add("kernel_source", opts.source || "all");
+      add("manager", opts.manager || "kernelsu-next");
+      add("susfs", opts.susfs || "latest");
+      add("nomount", opts.nomount || "none");
+      if (opts.droidspaces) add("droidspaces", "true");
+      if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
+      add("lto", opts.lto || "thin");
+      if (opts.sendTelegram) add("send_telegram", "true");
+    }
+
+    const args = fields.map(([k, v]) => `-f ${shQuote(`${k}=${v}`)}`);
+    return `gh workflow run ${wf} -R ${shQuote(repo)}${args.length ? " \\\n  " + args.join(" \\\n  ") : ""}`;
+  }
+
+  function formatPresetSummary(entry) {
+    if (!entry || typeof entry !== "object") return "";
+    const parts = [];
+    if (Array.isArray(entry.includes) && entry.includes.length) {
+      parts.push("includes: " + entry.includes.join(" + "));
+    }
+    const opts = Object.entries(entry.options || {}).map(([sym, val]) => `${sym}=${val}`);
+    if (opts.length) parts.push(opts.join(" "));
+    return parts.join(" · ");
+  }
+
   const helpers = {
     SOURCES,
     MANAGERS,
@@ -87,6 +248,10 @@
     classifySourceText,
     matchSource,
     matchManager,
+    totalDownloads,
+    parseFeatureBadges,
+    buildGhWorkflowCommand,
+    formatPresetSummary,
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -174,8 +339,49 @@
   let allReleases = [];
   let activeSource = "All";
   let activeManager = "All";
+  let activeTab = "releases";
   let catalogLoaded = false;
   let catalogLoading = false;
+  let loadedSourcesData = null;
+  let loadedPresetsData = FALLBACK_PRESETS;
+
+  function syncUrlState() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (activeTab !== "releases") params.set("tab", activeTab);
+      else params.delete("tab");
+      if (activeSource !== "All") params.set("source", activeSource);
+      else params.delete("source");
+      if (activeManager !== "All") params.set("manager", activeManager);
+      else params.delete("manager");
+      const q = (document.getElementById("search-input").value || "").trim();
+      if (q) params.set("q", q);
+      else params.delete("q");
+      const qs = params.toString();
+      const nextUrl = `${window.location.pathname}${qs ? "?" + qs : ""}`;
+      window.history.replaceState(null, "", nextUrl);
+    } catch {
+      // Ignore history API restrictions in sandboxed viewers.
+    }
+  }
+
+  function initFromUrlParams() {
+    const params = new URLSearchParams(window.location.search);
+    const src = params.get("source");
+    if (src) {
+      const found = SOURCES.find((s) => s.toLowerCase() === src.trim().toLowerCase());
+      if (found) activeSource = found;
+    }
+    const mgr = params.get("manager");
+    if (mgr) {
+      const found = MANAGERS.find((m) => m.toLowerCase() === mgr.trim().toLowerCase());
+      if (found) activeManager = found;
+    }
+    const q = params.get("q");
+    if (q) document.getElementById("search-input").value = q;
+    const tab = (params.get("tab") || "").trim().toLowerCase();
+    if (tab === "composer" || tab === "catalog") activeTab = tab;
+  }
 
   function createButton(label, onClick, primary = false) {
     const btn = document.createElement("button");
@@ -204,8 +410,10 @@
     const cards = [];
 
     for (const rom of romList) {
-      const rel = allReleases.find((r) => matchSource(classifySourceText(r), rom));
+      const romRels = allReleases.filter((r) => matchSource(classifySourceText(r), rom));
+      const rel = romRels[0];
       if (!rel) continue;
+      const romDl = romRels.reduce((sum, r) => sum + totalDownloads(r), 0);
       const zip = (rel.assets || []).find((a) => a.name.endsWith(".zip"));
       const ota = (rel.assets || []).find((a) => a.name === "ota.json");
       const card = document.createElement("div");
@@ -218,7 +426,8 @@
       rEl.textContent = rom;
       const dEl = document.createElement("span");
       dEl.className = "mini-date";
-      dEl.textContent = (rel.published_at || rel.created_at || "").slice(0, 10);
+      const dateStr = (rel.published_at || rel.created_at || "").slice(0, 10);
+      dEl.textContent = romDl > 0 ? `${dateStr} · ↓ ${romDl}` : dateStr;
       head.appendChild(rEl);
       head.appendChild(dEl);
       card.appendChild(head);
@@ -263,6 +472,7 @@
       btn.textContent = item;
       btn.addEventListener("click", () => {
         onSelect(item);
+        syncUrlState();
         renderFilters();
         renderReleases();
       });
@@ -288,7 +498,10 @@
       return true;
     });
 
-    status.textContent = `Showing ${filtered.length} of ${allReleases.length} release(s)`;
+    const totalDl = filtered.reduce((sum, r) => sum + totalDownloads(r), 0);
+    status.textContent =
+      `Showing ${filtered.length} of ${allReleases.length} release(s)` +
+      (totalDl > 0 ? ` · ${totalDl} total downloads` : "");
     grid.textContent = "";
 
     if (!filtered.length) {
@@ -351,6 +564,19 @@
       topActions.appendChild(createLink("GitHub Release", rel.html_url));
       top.appendChild(topActions);
       card.appendChild(top);
+
+      const featBadges = parseFeatureBadges(rel);
+      if (featBadges.length) {
+        const featRow = document.createElement("div");
+        featRow.className = "feature-row";
+        for (const fb of featBadges) {
+          const b = document.createElement("span");
+          b.className = fb.kind === "accent" ? "badge badge-accent" : "badge badge-feat";
+          b.textContent = fb.label;
+          featRow.appendChild(b);
+        }
+        card.appendChild(featRow);
+      }
 
       const uname = parseUname(rel.body || "");
       if (uname) {
@@ -422,13 +648,199 @@
     });
   }
 
+  // ---- Interactive Build Composer ----
+  function getExtraTokens() {
+    const raw = (document.getElementById("cmp-extra-kconfig").value || "").trim();
+    if (!raw) return [];
+    return raw.split(/[,\s]+/).map((t) => t.trim()).filter(Boolean);
+  }
+
+  function toggleExtraToken(name) {
+    const tokens = getExtraTokens();
+    const idx = tokens.findIndex((t) => t.toLowerCase() === name.toLowerCase());
+    if (idx >= 0) tokens.splice(idx, 1);
+    else tokens.push(name);
+    document.getElementById("cmp-extra-kconfig").value = tokens.join(", ");
+    renderComposerChips();
+    updateComposerCommand();
+  }
+
+  function populateComposerSources() {
+    const wf = document.getElementById("cmp-workflow").value;
+    const sel = document.getElementById("cmp-source");
+    const prev = sel.value;
+    sel.textContent = "";
+
+    let items = [];
+    if (wf === "build-pzqqt.yml") {
+      items = [
+        ["bouquet", "Bouquet (AOSP, modules + DTB)"],
+        ["melt", "Melt (HyperOS, modules + DTB / menu)"],
+      ];
+    } else {
+      const keys = loadedSourcesData
+        ? Object.keys(loadedSourcesData).filter((k) => k !== "custom").sort()
+        : FALLBACK_SOURCES;
+      if (wf === "dry-run.yml") {
+        items.push(["all", "all (Parallel Compatibility Matrix)"]);
+      }
+      for (const k of keys) {
+        const display = loadedSourcesData && loadedSourcesData[k] ? `${loadedSourcesData[k].display} (${k})` : k;
+        items.push([k, display]);
+      }
+    }
+    for (const [val, label] of items) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      sel.appendChild(opt);
+    }
+    if (items.some(([v]) => v === prev)) sel.value = prev;
+  }
+
+  function renderComposerChips() {
+    const selected = new Set(getExtraTokens().map((t) => t.toLowerCase()));
+    const bundleWrap = document.getElementById("cmp-bundle-chips");
+    const presetWrap = document.getElementById("cmp-preset-chips");
+    bundleWrap.textContent = "";
+    presetWrap.textContent = "";
+
+    for (const [name, entry] of Object.entries(loadedPresetsData || FALLBACK_PRESETS)) {
+      const isBundle = Array.isArray(entry.includes) && entry.includes.length > 0;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill" + (selected.has(name.toLowerCase()) ? " active" : "");
+      btn.textContent = name;
+      btn.title = entry.description || name;
+      btn.addEventListener("click", () => toggleExtraToken(name));
+      (isBundle ? bundleWrap : presetWrap).appendChild(btn);
+    }
+  }
+
+  function updateComposerVisibility() {
+    const wf = document.getElementById("cmp-workflow").value;
+    const show = (id, vis) => document.getElementById(id).classList.toggle("hidden", !vis);
+    show("wrap-source", wf !== "build-aospa.yml");
+    show("wrap-manager", wf !== "build-pzqqt.yml");
+    show("wrap-nomount", wf !== "build-pzqqt.yml");
+    show("wrap-lto", wf !== "build-pzqqt.yml");
+    show("wrap-scope", wf === "build-advanced.yml");
+    show("wrap-kname", wf !== "dry-run.yml");
+    show("wrap-uname-hash", wf !== "dry-run.yml");
+    show("wrap-droidspaces", wf !== "build-pzqqt.yml");
+    show("wrap-boot-img", wf !== "dry-run.yml");
+    show("wrap-draft", wf !== "dry-run.yml");
+    show("wrap-send-tg", wf === "dry-run.yml");
+    document.getElementById("composer-open-wf").href = `${repoUrl}/actions/workflows/${wf}`;
+  }
+
+  function updateComposerCommand() {
+    const wf = document.getElementById("cmp-workflow").value;
+    const cmd = buildGhWorkflowCommand({
+      workflow: wf,
+      repo,
+      device: "marble",
+      source: document.getElementById("cmp-source").value,
+      manager: document.getElementById("cmp-manager").value,
+      susfs: document.getElementById("cmp-susfs").value,
+      nomount: document.getElementById("cmp-nomount").value,
+      lto: document.getElementById("cmp-lto").value,
+      buildScope: document.getElementById("cmp-scope").value,
+      kernelName: document.getElementById("cmp-kname").value.trim(),
+      unameHash: document.getElementById("cmp-uname-hash").checked,
+      droidspaces: document.getElementById("cmp-droidspaces").checked,
+      buildBootImg: document.getElementById("cmp-boot-img").checked,
+      draftRelease: document.getElementById("cmp-draft").checked,
+      sendTelegram: document.getElementById("cmp-send-tg").checked,
+      extraKconfig: document.getElementById("cmp-extra-kconfig").value.trim(),
+    });
+    document.getElementById("cmp-cmd-out").textContent = cmd;
+  }
+
+  function initComposer() {
+    populateComposerSources();
+    updateComposerVisibility();
+    renderComposerChips();
+    updateComposerCommand();
+
+    document.getElementById("cmp-workflow").addEventListener("change", () => {
+      populateComposerSources();
+      updateComposerVisibility();
+      updateComposerCommand();
+    });
+    for (const id of [
+      "cmp-source", "cmp-manager", "cmp-susfs", "cmp-nomount", "cmp-lto",
+      "cmp-scope", "cmp-kname", "cmp-uname-hash", "cmp-droidspaces",
+      "cmp-boot-img", "cmp-draft", "cmp-send-tg",
+    ]) {
+      document.getElementById(id).addEventListener("change", updateComposerCommand);
+      document.getElementById(id).addEventListener("input", updateComposerCommand);
+    }
+    document.getElementById("cmp-extra-kconfig").addEventListener("input", () => {
+      renderComposerChips();
+      updateComposerCommand();
+    });
+    document.getElementById("composer-copy").addEventListener("click", () => {
+      copyText(document.getElementById("cmp-cmd-out").textContent, "gh workflow command");
+    });
+    document.getElementById("composer-reset").addEventListener("click", () => {
+      document.getElementById("cmp-workflow").value = "build-aospa.yml";
+      document.getElementById("cmp-manager").value = "kernelsu-next";
+      document.getElementById("cmp-susfs").value = "latest";
+      document.getElementById("cmp-nomount").value = "none";
+      document.getElementById("cmp-lto").value = "thin";
+      document.getElementById("cmp-scope").value = "image-only";
+      document.getElementById("cmp-kname").value = "";
+      document.getElementById("cmp-extra-kconfig").value = "";
+      document.getElementById("cmp-uname-hash").checked = true;
+      document.getElementById("cmp-droidspaces").checked = false;
+      document.getElementById("cmp-boot-img").checked = false;
+      document.getElementById("cmp-draft").checked = true;
+      document.getElementById("cmp-send-tg").checked = false;
+      populateComposerSources();
+      updateComposerVisibility();
+      renderComposerChips();
+      updateComposerCommand();
+      showToast("Composer reset");
+    });
+  }
+
+  function renderPresetCard(name, entry) {
+    const c = document.createElement("div");
+    c.className = "mini-card";
+    const head = document.createElement("div");
+    head.className = "mini-card-head";
+    const k = document.createElement("span");
+    k.className = "mini-rom";
+    k.textContent = name;
+    head.appendChild(k);
+    head.appendChild(createButton("Copy", () => copyText(name, `preset '${name}'`)));
+    c.appendChild(head);
+
+    const desc = document.createElement("div");
+    desc.className = "asset-size";
+    desc.textContent = entry.description || "";
+    c.appendChild(desc);
+
+    const summary = formatPresetSummary(entry);
+    if (summary) {
+      const opts = document.createElement("div");
+      opts.className = "mini-tag";
+      opts.textContent = summary;
+      c.appendChild(opts);
+    }
+    return c;
+  }
+
   async function loadCatalog() {
     if (catalogLoaded || catalogLoading) return;
     catalogLoading = true;
     const base = `https://raw.githubusercontent.com/${repo}/HEAD/config`;
     const srcGrid = document.getElementById("sources-grid");
+    const bunGrid = document.getElementById("bundles-grid");
     const preGrid = document.getElementById("presets-grid");
     srcGrid.textContent = "Loading kernel trees...";
+    bunGrid.textContent = "Loading Kconfig bundles...";
     preGrid.textContent = "Loading Kconfig presets...";
 
     try {
@@ -441,6 +853,11 @@
       }
       const sources = await sResp.json();
       const presets = await pResp.json();
+      loadedSourcesData = sources;
+      loadedPresetsData = presets;
+      populateComposerSources();
+      renderComposerChips();
+      updateComposerCommand();
 
       const allSources = {
         ...sources,
@@ -491,52 +908,40 @@
         srcGrid.appendChild(c);
       }
 
+      bunGrid.textContent = "";
       preGrid.textContent = "";
       for (const [name, entry] of Object.entries(presets)) {
-        const c = document.createElement("div");
-        c.className = "mini-card";
-        const head = document.createElement("div");
-        head.className = "mini-card-head";
-        const k = document.createElement("span");
-        k.className = "mini-rom";
-        k.textContent = name;
-        head.appendChild(k);
-        head.appendChild(createButton("Copy", () => copyText(name, `preset '${name}'`)));
-        c.appendChild(head);
-
-        const desc = document.createElement("div");
-        desc.className = "asset-size";
-        desc.textContent = entry.description || "";
-        c.appendChild(desc);
-
-        const opts = document.createElement("div");
-        opts.className = "mini-tag";
-        opts.textContent = Object.entries(entry.options || {})
-          .map(([sym, val]) => `${sym}=${val}`)
-          .join(" ");
-        c.appendChild(opts);
-        preGrid.appendChild(c);
+        const isBundle = Array.isArray(entry.includes) && entry.includes.length > 0;
+        (isBundle ? bunGrid : preGrid).appendChild(renderPresetCard(name, entry));
       }
       catalogLoaded = true;
     } catch {
       srcGrid.textContent = "Could not load config/sources.json from GitHub raw.";
+      bunGrid.textContent = "Could not load config/kconfig-presets.json from GitHub raw.";
       preGrid.textContent = "Could not load config/kconfig-presets.json from GitHub raw.";
     } finally {
       catalogLoading = false;
     }
   }
 
-  function switchTab(tab) {
-    const isRel = tab === "releases";
-    document.getElementById("tab-releases").classList.toggle("active", isRel);
-    document.getElementById("tab-catalog").classList.toggle("active", !isRel);
-    document.getElementById("panel-releases").classList.toggle("hidden", !isRel);
-    document.getElementById("panel-catalog").classList.toggle("hidden", isRel);
-    if (!isRel) loadCatalog();
+  function switchTab(tab, updateUrl = true) {
+    activeTab = tab;
+    for (const key of ["releases", "composer", "catalog"]) {
+      document.getElementById(`tab-${key}`).classList.toggle("active", tab === key);
+      document.getElementById(`panel-${key}`).classList.toggle("hidden", tab !== key);
+    }
+    if (tab !== "releases") loadCatalog();
+    if (updateUrl) syncUrlState();
   }
 
   document.getElementById("tab-releases").addEventListener("click", () => switchTab("releases"));
+  document.getElementById("tab-composer").addEventListener("click", () => switchTab("composer"));
   document.getElementById("tab-catalog").addEventListener("click", () => switchTab("catalog"));
+
+  document.getElementById("share-filter-btn").addEventListener("click", () => {
+    syncUrlState();
+    copyText(window.location.href, "filtered hub link");
+  });
 
   async function loadReleases() {
     const status = document.getElementById("status-text");
@@ -562,7 +967,14 @@
     }
   }
 
-  document.getElementById("search-input").addEventListener("input", renderReleases);
+  document.getElementById("search-input").addEventListener("input", () => {
+    syncUrlState();
+    renderReleases();
+  });
+
+  initFromUrlParams();
+  initComposer();
   renderFilters();
+  switchTab(activeTab, false);
   loadReleases();
 })(typeof globalThis !== "undefined" ? globalThis : window);
