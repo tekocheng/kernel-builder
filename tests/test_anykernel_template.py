@@ -143,7 +143,71 @@ class AnyKernelTemplateTests(unittest.TestCase):
                 (tmp / "Image").write_bytes(b"\x00\x02Linux version 5.10.276-lunaris (user@host)\x00")
                 same = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
                 self.assertIn("Flashing kernel: 5.10.276-lunaris", same.stdout)
+                self.assertIn("Kernel image size:", same.stdout)
                 self.assertNotIn("WARNING: Kernel major version changed", same.stdout)
+
+    def test_backup_checks_free_space_and_prints_restore_hint(self):
+        text = render_ak3.render_template(TEMPLATE, RENDER_VALUES)
+        match = re.search(r"(?ms)^backup_current_boot\(\) \{.*?^\}", text)
+        self.assertIsNotNone(match)
+        func_body = match.group(0)
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            ak_home = tmp / "ak"
+            ak_home.mkdir()
+            (ak_home / "anykernel.sh").write_text("device.name1=marble\n", encoding="utf-8")
+            backup_base = tmp / "sdcard"
+            backup_base.mkdir()
+            boot_img = tmp / "boot.img"
+            boot_img.write_bytes(b"original-stock-boot")
+
+            # Simulate an impossibly high free-space requirement -> skips cleanly without partial file
+            low_space = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BACKUP_BASE_DIR="{backup_base}"\n'
+                        'BACKUP_MIN_FREE_KB="999999999999"\n'
+                        f'BOOTIMG="{boot_img}"\n'
+                        'SLOT="_a"\n'
+                        f"{func_body}\n"
+                        "backup_current_boot\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("low free space", low_space.stdout)
+            self.assertEqual(list((backup_base / "marble-kernel-backup").glob("*")) if (backup_base / "marble-kernel-backup").exists() else [], [])
+
+            # Normal run prints restore hint both on first backup and on subsequent skip
+            ok_run = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BACKUP_BASE_DIR="{backup_base}"\n'
+                        'BACKUP_MIN_FREE_KB="1"\n'
+                        f'BOOTIMG="{boot_img}"\n'
+                        'SLOT="_a"\n'
+                        f"{func_body}\n"
+                        "backup_current_boot\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Backup saved:", ok_run.stdout)
+            self.assertIn("Restore: fastboot flash boot_a ", ok_run.stdout)
+            self.assertEqual(list((backup_base / "marble-kernel-backup").glob("*.tmp")), [])
 
 
 if __name__ == "__main__":

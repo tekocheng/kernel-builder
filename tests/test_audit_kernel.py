@@ -133,6 +133,43 @@ class AuditKernelTests(unittest.TestCase):
             self.assertIn("LTO=thin", data["summary"])
             self.assertNotIn("KSU=y", data["summary"])
 
+    def test_audit_reports_boot_budget_warnings_and_new_features(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            img = tmp / "Image"
+            img.write_bytes(b"\x00" * (3 * 1024 * 1024))
+            cfg = tmp / ".config"
+            cfg.write_text(
+                "\n".join(
+                    [
+                        "CONFIG_LTO_CLANG_THIN=y",
+                        "CONFIG_KSU_SUSFS=y",
+                        "# CONFIG_KSU is not set",
+                        "CONFIG_NTSYNC=y",
+                        "CONFIG_LRU_GEN=y",
+                        "CONFIG_INPUT_UINPUT=y",
+                        "CONFIG_UHID=y",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            # Force small boot limit (2 MiB) so 3 MiB Image triggers budget warning
+            data = ak.build_kernel_audit(
+                config_file=cfg,
+                image_path=img,
+                boot_limit_bytes=2 * 1024 * 1024,
+            )
+            self.assertFalse(data["boot_budget"]["within_budget"])
+            self.assertEqual(data["boot_budget"]["image_percent"], 150.0)
+            self.assertTrue(any("exceeds boot partition limit" in w for w in data["warnings"]))
+            self.assertTrue(any("without CONFIG_KSU" in w for w in data["warnings"]))
+            self.assertIn("NTSYNC=y", data["summary"])
+            self.assertIn("MGLRU=y", data["summary"])
+            for feat in ("ntsync", "mglru", "uinput", "uhid"):
+                self.assertIn(feat, data["config"]["features"])
+
 
 if __name__ == "__main__":
     unittest.main()

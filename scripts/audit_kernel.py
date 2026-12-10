@@ -12,6 +12,8 @@ from typing import Any
 
 CONFIG_SET_RE = re.compile(r"^CONFIG_([A-Z][A-Z0-9_]*)=(.*)$")
 CONFIG_UNSET_RE = re.compile(r"^#\s+CONFIG_([A-Z][A-Z0-9_]*)\s+is not set\s*$")
+DEFAULT_BOOT_PARTITION_LIMIT_BYTES = 192 * 1024 * 1024  # 192 MiB (SM8450 / marble boot_a/boot_b)
+DEFAULT_IMAGE_WARN_BYTES = 96 * 1024 * 1024  # 96 MiB sanity threshold for uncompressed kernel Image
 
 
 def parse_config(config_file: Path) -> dict[str, str]:
@@ -89,6 +91,11 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
         ("zram", cfg.get("ZRAM") in {"y", "m"}),
         ("overlayfs", cfg.get("OVERLAY_FS") in {"y", "m"}),
         ("ntsync", cfg.get("NTSYNC") in {"y", "m"}),
+        ("mglru", cfg.get("LRU_GEN") == "y"),
+        ("uinput", cfg.get("INPUT_UINPUT") in {"y", "m"}),
+        ("uhid", cfg.get("UHID") in {"y", "m"}),
+        ("hid_gadget", cfg.get("USB_CONFIGFS_F_HID") in {"y", "m"}),
+        ("cifs", cfg.get("CIFS") in {"y", "m"}),
     )
     enabled_features = [name for name, active in feature_checks if active]
 
@@ -117,6 +124,11 @@ def summarize_config_highlights(cfg: dict[str, str]) -> dict[str, Any]:
         "ZRAM_DEF_COMP",
         "BPF_JIT_ALWAYS_ON",
         "NTSYNC",
+        "LRU_GEN",
+        "LRU_GEN_ENABLED",
+        "INPUT_UINPUT",
+        "UHID",
+        "USB_NET_CDC_NCM",
         "SYSVIPC",
         "POSIX_MQUEUE",
         "IPC_NS",
@@ -169,6 +181,8 @@ def build_kernel_audit(
     dtbs_tar: Path | None = None,
     dtbs_dirs: list[Path] | None = None,
     patch_dir: Path | None = None,
+    boot_limit_bytes: int = DEFAULT_BOOT_PARTITION_LIMIT_BYTES,
+    image_warn_bytes: int = DEFAULT_IMAGE_WARN_BYTES,
 ) -> dict[str, Any]:
     image_name = ""
     image_size_bytes = 0
@@ -191,6 +205,31 @@ def build_kernel_audit(
     menu_patches = _collect_menu_patches(patch_dir)
     cfg = parse_config(config_file) if config_file is not None else {}
     highlights = summarize_config_highlights(cfg)
+
+    warnings: list[str] = []
+    boot_budget: dict[str, Any] = {}
+    if image_size_bytes > 0 and boot_limit_bytes > 0:
+        pct = round((image_size_bytes * 100.0) / boot_limit_bytes, 1)
+        within_budget = image_size_bytes <= boot_limit_bytes
+        boot_budget = {
+            "partition_limit_bytes": boot_limit_bytes,
+            "image_percent": pct,
+            "within_budget": within_budget,
+        }
+        img_mib = image_size_bytes / (1024 * 1024)
+        lim_mib = boot_limit_bytes / (1024 * 1024)
+        if not within_budget:
+            warnings.append(
+                f"Kernel image ({img_mib:.2f} MiB) exceeds boot partition limit ({lim_mib:.0f} MiB)"
+            )
+        elif image_warn_bytes > 0 and image_size_bytes > image_warn_bytes:
+            warnings.append(
+                f"Kernel image ({img_mib:.2f} MiB) is unusually large (> {image_warn_bytes / (1024 * 1024):.0f} MiB)"
+            )
+
+    if highlights:
+        if highlights.get("susfs") == "y" and highlights.get("ksu") not in {"y", "m"}:
+            warnings.append("CONFIG_KSU_SUSFS=y is enabled without CONFIG_KSU")
 
     parts: list[str] = []
     if image_size_bytes > 0:
@@ -219,6 +258,10 @@ def build_kernel_audit(
                 parts.append("SUSFS=y")
         if highlights.get("nomount") == "y":
             parts.append("NoMount=y")
+        if "ntsync" in (highlights.get("features") or []):
+            parts.append("NTSYNC=y")
+        if "mglru" in (highlights.get("features") or []):
+            parts.append("MGLRU=y")
         if highlights.get("tcp_cong"):
             parts.append(f"TCP={highlights['tcp_cong']}")
 
@@ -226,10 +269,12 @@ def build_kernel_audit(
         "schema_version": 1,
         "image_name": image_name,
         "image_size_bytes": image_size_bytes,
+        "boot_budget": boot_budget,
         "modules_count": modules_count,
         "dtbs_count": dtbs_count,
         "menu_patches": menu_patches,
         "config": highlights,
+        "warnings": warnings,
         "summary": " · ".join(parts),
     }
 
@@ -243,6 +288,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dtbs-tar", type=Path, default=None, help="Optional dtbs.tar.gz path")
     parser.add_argument("--dtbs-dir", type=Path, action="append", default=[], help="Optional directory containing .dtb/.dtbo files")
     parser.add_argument("--patch-dir", type=Path, default=None, help="Optional bs_patches directory holding menu *.p files")
+    parser.add_argument(
+        "--boot-limit-mb",
+        type=int,
+        default=DEFAULT_BOOT_PARTITION_LIMIT_BYTES // (1024 * 1024),
+        help="Boot partition size limit in MiB for budget check (default: 192)",
+    )
     parser.add_argument("--output", required=True, type=Path, help="Output JSON file path")
     args = parser.parse_args(argv)
 
@@ -254,11 +305,14 @@ def main(argv: list[str] | None = None) -> int:
         dtbs_tar=args.dtbs_tar,
         dtbs_dirs=args.dtbs_dir,
         patch_dir=args.patch_dir,
+        boot_limit_bytes=max(1, args.boot_limit_mb) * 1024 * 1024,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if audit["summary"]:
         print(f"Kernel audit: {audit['summary']}")
+    for warn in audit.get("warnings") or []:
+        print(f"::warning::Kernel audit: {warn}")
     return 0
 
 

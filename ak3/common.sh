@@ -4,11 +4,13 @@
 # backup for the active slot already exists, skip creating another backup so the
 # original clean boot image is preserved and internal storage is not filled up.
 backup_current_boot() {
-  local dev_name backup_dir existing candidate stamp backup_img
+  local dev_name backup_base backup_dir existing candidate stamp backup_img
+  local boot_bytes boot_kb need_kb avail_kb check_dir
 
   dev_name="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
   [ -n "$dev_name" ] || dev_name="marble"
-  backup_dir="${BACKUP_BASE_DIR:-/sdcard}/${dev_name}-kernel-backup"
+  backup_base="${BACKUP_BASE_DIR:-/sdcard}"
+  backup_dir="${backup_base}/${dev_name}-kernel-backup"
 
   existing=""
   for candidate in "${backup_dir}/boot-${dev_name}${SLOT:-}-"*.img "${backup_dir}/boot-${dev_name}${SLOT:-}.img"; do
@@ -22,18 +24,52 @@ backup_current_boot() {
   if [ -n "$existing" ]; then
     ui_print "Existing boot backup found, skipping backup:";
     ui_print "$existing";
+    ui_print "Restore: fastboot flash boot${SLOT:-} $existing";
     return 0;
   fi;
+
+  if [ ! -s "$BOOTIMG" ]; then
+    ui_print "Warning: boot backup skipped (boot image unavailable). Continuing.";
+    return 0;
+  fi;
+
+  boot_bytes="$(wc -c < "$BOOTIMG" 2>/dev/null | tr -d '[:space:]')"
+  case "$boot_bytes" in
+    ''|*[!0-9]*) boot_kb=65536 ;;
+    *) boot_kb=$(( (boot_bytes + 1023) / 1024 )) ;;
+  esac
+  if [ -n "${BACKUP_MIN_FREE_KB:-}" ]; then
+    need_kb="$BACKUP_MIN_FREE_KB"
+  else
+    need_kb=$(( boot_kb + 16384 ))
+  fi
+
+  check_dir="$backup_dir"
+  [ -d "$check_dir" ] || check_dir="$backup_base"
+  if [ -d "$check_dir" ] && command -v df >/dev/null 2>&1; then
+    avail_kb="$(df -k "$check_dir" 2>/dev/null | awk 'NR>1 {for(i=NF;i>=1;i--) if($i ~ /%$/ && (i-1)>=1) {v=$(i-1); break}} END {if (v ~ /^[0-9]+$/) print v}')"
+    case "$avail_kb" in
+      ''|*[!0-9]*) ;;
+      *)
+        if [ "$avail_kb" -lt "$need_kb" ]; then
+          ui_print "Warning: low free space on ${backup_base} ($((avail_kb / 1024)) MiB free, need ~$((need_kb / 1024)) MiB); skipping boot backup.";
+          return 0;
+        fi;
+        ;;
+    esac
+  fi
 
   stamp="$(date +%Y%m%d-%H%M%S 2>/dev/null || date +%s)";
   backup_img="${backup_dir}/boot-${dev_name}${SLOT:-}-${stamp}.img";
 
   ui_print "Backing up current boot image...";
-  if [ -s "$BOOTIMG" ] && mkdir -p "$backup_dir" 2>/dev/null && cp -f "$BOOTIMG" "$backup_img" 2>/dev/null; then
+  if mkdir -p "$backup_dir" 2>/dev/null && cp -f "$BOOTIMG" "${backup_img}.tmp" 2>/dev/null && mv -f "${backup_img}.tmp" "$backup_img" 2>/dev/null; then
     ui_print "Backup saved:";
     ui_print "$backup_img";
+    ui_print "Restore: fastboot flash boot${SLOT:-} $backup_img";
   else
-    ui_print "Warning: boot backup was not saved (is /sdcard mounted?). Continuing.";
+    rm -f "${backup_img}.tmp" 2>/dev/null || true
+    ui_print "Warning: boot backup was not saved (is ${backup_base} mounted?). Continuing.";
   fi;
 }
 
@@ -51,7 +87,7 @@ extract_kernel_ver() {
 }
 
 show_flash_info() {
-  local old_kimg="" new_kimg="" old_ver="" new_ver="" old_mm="" new_mm="" c
+  local old_kimg="" new_kimg="" old_ver="" new_ver="" old_mm="" new_mm="" img_bytes="" img_mib="" c
   local split_dir="${SPLITIMG:-${AKHOME:-.}/split_img}"
   for c in "${split_dir}/kernel" "${split_dir}/"*-kernel; do
     if [ -s "$c" ]; then old_kimg="$c"; break; fi
@@ -61,10 +97,18 @@ show_flash_info() {
   done
   old_ver="$(extract_kernel_ver "$old_kimg")"
   new_ver="$(extract_kernel_ver "$new_kimg")"
+  if [ -s "$new_kimg" ]; then
+    img_bytes="$(wc -c < "$new_kimg" 2>/dev/null | tr -d '[:space:]')"
+    case "$img_bytes" in
+      ''|*[!0-9]*) ;;
+      *) img_mib="$(awk -v b="$img_bytes" 'BEGIN { printf "%.2f MiB", b / 1048576 }')" ;;
+    esac
+  fi
   ui_print " ";
   ui_print "Active slot: ${SLOT:-none}";
   [ -n "$old_ver" ] && ui_print "Current kernel: $old_ver";
   [ -n "$new_ver" ] && ui_print "Flashing kernel: $new_ver";
+  [ -n "$img_mib" ] && ui_print "Kernel image size: $img_mib";
   if [ -n "$old_ver" ] && [ -n "$new_ver" ]; then
     old_mm="$(printf '%s' "$old_ver" | awk -F. '{print $1"."$2}')"
     new_mm="$(printf '%s' "$new_ver" | awk -F. '{print $1"."$2}')"
