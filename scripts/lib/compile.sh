@@ -207,6 +207,28 @@ EOF
     chmod +x "${wrapper}"
     export LD="${wrapper}" HOSTLD="${wrapper}"
     log "ThinLTO jobs=${jobs_lto} (host RAM ~${mem_gib} GiB)"
+  elif [[ "${LTO}" == "full" ]]; then
+    local default_full_threads=2 mem_gib=0
+    if [[ -r /proc/meminfo ]]; then
+      mem_gib="$(awk '/^MemTotal:/ {printf "%d", $2 / 1048576}' /proc/meminfo 2>/dev/null || echo 0)"
+    fi
+    if (( mem_gib > 18 )); then
+      default_full_threads="$(nproc --all)"
+      (( default_full_threads > 4 )) && default_full_threads=4
+    fi
+    local full_wrapper="${SRC}/ld-fulllto-wrapper" lld_threads="${FULLLTO_THREADS:-${default_full_threads}}"
+    cat > "${full_wrapper}" <<EOF
+#!/bin/bash
+for arg in "\$@"; do
+  if [[ "\$arg" == "--version" || "\$arg" == "-v" || "\$arg" == "-V" ]]; then
+    exec ld.lld "\$@"
+  fi
+done
+exec ld.lld "\$@" --threads=${lld_threads}
+EOF
+    chmod +x "${full_wrapper}"
+    export LD="${full_wrapper}" HOSTLD="${full_wrapper}"
+    log "Full LTO ld.lld threads=${lld_threads} (host RAM ~${mem_gib} GiB)"
   fi
 
   local targets=(Image)

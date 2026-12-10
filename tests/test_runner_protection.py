@@ -13,17 +13,25 @@ class RunnerProtectionTests(unittest.TestCase):
     def test_runner_json_uses_safe_swappiness_and_no_lto_swap(self) -> None:
         cfg = json.loads((ROOT / "config" / "runner.json").read_text(encoding="utf-8"))
         swap = cfg["swap"]
-        self.assertLessEqual(swap["swappiness"], 20, "High swappiness thrashes disk and starves runner heartbeats")
+        self.assertLessEqual(swap["swappiness"], 20, "High swappiness thrashes disk on thin/no-LTO builds")
+        self.assertGreaterEqual(swap["swappiness_full_lto"], 40, "Full LTO needs balanced swappiness so runner binaries are not evicted")
+        self.assertLessEqual(swap["swappiness_full_lto"], 100)
         self.assertGreaterEqual(swap["size_gb"], 16)
+        self.assertGreaterEqual(swap["size_gb_full_lto"], 24)
         self.assertGreaterEqual(swap["size_gb_no_lto"], 4)
 
     def test_runner_setup_protects_agent_and_enables_safety_swap(self) -> None:
         action = (ROOT / ".github" / "actions" / "runner-setup" / "action.yml").read_text(encoding="utf-8")
         self.assertIn("effective_swap_gb", action)
+        self.assertIn("effective_swappiness", action)
+        self.assertIn("swapon -p 100 /dev/zram0", action)
+        self.assertIn("swapon -p 10 /swapfile", action)
         self.assertIn("Runner.Listener", action)
         self.assertIn("Runner.Worker", action)
         self.assertIn("oom_score_adj", action)
         self.assertIn("-1000", action)
+        self.assertIn("renice -n -5", action)
+        self.assertIn("ionice -c 1 -n 4", action)
         self.assertIn("vm.vfs_cache_pressure=50", action)
 
     def test_advanced_workflow_respects_toolchain_max_jobs(self) -> None:
@@ -35,6 +43,8 @@ class RunnerProtectionTests(unittest.TestCase):
         build_sh = read_build_sources()
         self.assertIn("mem_gib <= 18", build_sh)
         self.assertIn("default_lto_jobs=2", build_sh)
+        self.assertIn("ld-fulllto-wrapper", build_sh)
+        self.assertIn("--threads=${lld_threads}", build_sh)
         self.assertIn("ionice -c 2 -n 7", build_sh)
         self.assertIn("nice -n 5", build_sh)
         self.assertIn("/proc/self/oom_score_adj", build_sh)

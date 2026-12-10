@@ -48,18 +48,29 @@ runs:
                 raise SystemExit(f"Missing cleanup.{mode} configuration")
         swap = cfg["swap"]
         swap_lto_gb = int(swap.get("size_gb", 0))
+        swap_full_lto_gb = int(swap.get("size_gb_full_lto", swap_lto_gb))
         swap_no_lto_gb = int(swap.get("size_gb_no_lto", 8))
-        if swap_lto_gb < 0 or swap_no_lto_gb < 0:
+        if swap_lto_gb < 0 or swap_full_lto_gb < 0 or swap_no_lto_gb < 0:
             raise SystemExit("swap sizes must not be negative")
         swappiness = int(swap.get("swappiness", 15))
-        if not 0 <= swappiness <= 200:
+        swappiness_full_lto = int(swap.get("swappiness_full_lto", 60))
+        if not 0 <= swappiness <= 200 or not 0 <= swappiness_full_lto <= 200:
             raise SystemExit("swap.swappiness must be between 0 and 200")
-        effective_swap_gb = swap_no_lto_gb if os.environ.get("INPUT_LTO") == "none" else swap_lto_gb
+        lto_mode = os.environ.get("INPUT_LTO", "")
+        if lto_mode == "none":
+            effective_swap_gb = swap_no_lto_gb
+            effective_swappiness = swappiness
+        elif lto_mode == "full":
+            effective_swap_gb = swap_full_lto_gb
+            effective_swappiness = swappiness_full_lto
+        else:
+            effective_swap_gb = swap_lto_gb
+            effective_swappiness = swappiness
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             output.write(f"disk_threshold_gib={int(cfg['disk_threshold_gib'])}\n")
             output.write(f"swap_size_gb={swap_lto_gb}\n")
             output.write(f"effective_swap_gb={effective_swap_gb}\n")
-            output.write(f"swappiness={swappiness}\n")
+            output.write(f"swappiness={effective_swappiness}\n")
             cleanup_defaults = {
                 key: value
                 for key, value in cleanup.items()
@@ -114,11 +125,21 @@ runs:
         SWAPPINESS: ${{ steps.config.outputs.swappiness }}
       run: |
         sudo sysctl -w vm.swappiness="$SWAPPINESS" vm.vfs_cache_pressure=50 || true
-        # Keep Runner.Listener / Runner.Worker exempt from the Linux OOM killer so
-        # memory pressure terminates clang/ld.lld cleanly instead of dropping the runner.
+        # Prefer fast compressed in-RAM zram0 over disk /swapfile so small LTO
+        # spikes never hit Azure OS disk I/O before zram0 is filled.
+        if grep -q '^/dev/zram0[[:space:]]' /proc/swaps 2>/dev/null; then
+          (sudo swapoff /dev/zram0 && sudo swapon -p 100 /dev/zram0) || sudo swapon /dev/zram0 || true
+        fi
+        if grep -q '^/swapfile[[:space:]]' /proc/swaps 2>/dev/null; then
+          (sudo swapoff /swapfile && sudo swapon -p 10 /swapfile) || sudo swapon /swapfile || true
+        fi
+        # Keep Runner.Listener / Runner.Worker exempt from OOM and ahead of make/ld.lld
+        # on CPU and disk I/O so heartbeats never stall during heavy LTO swap activity.
         for proc_name in Runner.Listener Runner.Worker; do
           for pid in $(pgrep -f "$proc_name" || true); do
             echo -1000 | sudo tee "/proc/${pid}/oom_score_adj" >/dev/null 2>&1 || true
+            sudo renice -n -5 -p "$pid" >/dev/null 2>&1 || true
+            sudo ionice -c 1 -n 4 -p "$pid" >/dev/null 2>&1 || true
           done
         done
 

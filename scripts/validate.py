@@ -117,7 +117,7 @@ def validate() -> list[str]:
     require(isinstance(disk_gib, int) and not isinstance(disk_gib, bool) and disk_gib > 0, "config/runner.json disk_threshold_gib must be a positive integer")
     swap_cfg = runner.get("swap")
     require(isinstance(swap_cfg, dict), "config/runner.json needs a 'swap' object")
-    for swap_field in ("size_gb", "size_gb_no_lto", "swappiness"):
+    for swap_field in ("size_gb", "size_gb_full_lto", "size_gb_no_lto", "swappiness", "swappiness_full_lto"):
         val = swap_cfg.get(swap_field)
         require(isinstance(val, int) and not isinstance(val, bool) and val >= 0, f"config/runner.json swap.{swap_field} must be a non-negative integer")
     hdiff_cfg = runner.get("hdiffpatch")
