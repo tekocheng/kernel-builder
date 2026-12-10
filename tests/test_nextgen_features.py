@@ -429,6 +429,11 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
                 "if (!app.matchSource('marble-evolutionx-ksunext', 'Evolution X')) process.exit(5);"
                 "if (!app.matchManager('marble-evolutionx-kernelsu-next', 'KernelSU-Next')) process.exit(6);"
                 "if (app.matchManager('marble-evolutionx-kernelsu-next', 'KernelSU')) process.exit(7);"
+                "if (!app.matchManager('marble-aospa-multi kernelsu, kernelsu-next', 'KernelSU')) process.exit(8);"
+                "const evoxRel = { tag_name: 'marble-r10', name: 'Evolution X', assets: [{ name: 'marble-evolutionx-20261210.zip' }], body: '| Target ROM | Evolution X |\\n<details>\\n- abc1234 Merge aospa and melt backports\\n</details>' };"
+                "const srcHay = app.classifySourceText(evoxRel);"
+                "if (!app.matchSource(srcHay, 'Evolution X')) process.exit(9);"
+                "if (app.matchSource(srcHay, 'AOSPA') || app.matchSource(srcHay, 'Melt')) process.exit(10);"
             )
             proc = subprocess.run([node, "-e", js_check], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)

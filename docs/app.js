@@ -41,6 +41,12 @@
     return `${rel.tag_name || ""} ${rel.name || ""} ${assets} ${rel.body || ""}`.toLowerCase();
   }
 
+  function classifySourceText(rel) {
+    const assets = (rel.assets || []).map((a) => a.name).join(" ");
+    const bodyNoDetails = stripMarkers(rel.body || "").replace(/<details>[\s\S]*?<\/details>/gi, " ");
+    return `${rel.tag_name || ""} ${rel.name || ""} ${assets} ${bodyNoDetails}`.toLowerCase();
+  }
+
   function matchSource(haystack, source) {
     if (source === "All") return true;
     const map = {
@@ -60,7 +66,7 @@
   function matchManager(haystack, mgr) {
     if (mgr === "All") return true;
     if (mgr === "KernelSU-Next") return haystack.includes("kernelsu-next") || haystack.includes("ksunext");
-    if (mgr === "KernelSU") return /\bkernelsu\b/.test(haystack) && !haystack.includes("kernelsu-next");
+    if (mgr === "KernelSU") return /\bkernelsu\b(?!-next)/.test(haystack);
     if (mgr === "SukiSU") return haystack.includes("sukisu");
     if (mgr === "BakaSU") return haystack.includes("bakasu");
     if (mgr === "Menu") return haystack.includes("menu") || haystack.includes("image-menu");
@@ -76,6 +82,7 @@
     parseShaMap,
     stripMarkers,
     classifyText,
+    classifySourceText,
     matchSource,
     matchManager,
   };
@@ -166,6 +173,7 @@
   let activeSource = "All";
   let activeManager = "All";
   let catalogLoaded = false;
+  let catalogLoading = false;
 
   function createButton(label, onClick, primary = false) {
     const btn = document.createElement("button");
@@ -194,7 +202,7 @@
     const cards = [];
 
     for (const rom of romList) {
-      const rel = allReleases.find((r) => matchSource(classifyText(r), rom));
+      const rel = allReleases.find((r) => matchSource(classifySourceText(r), rom));
       if (!rel) continue;
       const zip = (rel.assets || []).find((a) => a.name.endsWith(".zip"));
       const ota = (rel.assets || []).find((a) => a.name === "ota.json");
@@ -271,10 +279,10 @@
     const query = (document.getElementById("search-input").value || "").trim().toLowerCase();
 
     const filtered = allReleases.filter((rel) => {
-      const hay = classifyText(rel);
-      if (!matchSource(hay, activeSource)) return false;
-      if (!matchManager(hay, activeManager)) return false;
-      if (query && !hay.includes(query)) return false;
+      const srcHay = classifySourceText(rel);
+      if (!matchSource(srcHay, activeSource)) return false;
+      if (!matchManager(srcHay, activeManager)) return false;
+      if (query && !classifyText(rel).includes(query)) return false;
       return true;
     });
 
@@ -413,8 +421,8 @@
   }
 
   async function loadCatalog() {
-    if (catalogLoaded) return;
-    catalogLoaded = true;
+    if (catalogLoaded || catalogLoading) return;
+    catalogLoading = true;
     const base = `https://raw.githubusercontent.com/${repo}/HEAD/config`;
     const srcGrid = document.getElementById("sources-grid");
     const preGrid = document.getElementById("presets-grid");
@@ -426,11 +434,32 @@
         fetch(`${base}/sources.json`),
         fetch(`${base}/kconfig-presets.json`),
       ]);
-      const sources = sResp.ok ? await sResp.json() : {};
-      const presets = pResp.ok ? await pResp.json() : {};
+      if (!sResp.ok || !pResp.ok) {
+        throw new Error(`HTTP ${sResp.status}/${pResp.status}`);
+      }
+      const sources = await sResp.json();
+      const presets = await pResp.json();
+
+      const allSources = {
+        ...sources,
+        bouquet: {
+          display: "Bouquet",
+          rom: "Pzqqt Bouquet (AOSP, modules + DTB)",
+          repo: "Pzqqt/android_kernel_xiaomi_marble",
+          ref: "bouquet_ci",
+          toolchain: "llvm-slim-23.1.7",
+        },
+        melt: {
+          display: "Melt",
+          rom: "Pzqqt Melt (HyperOS, modules + DTB / menu)",
+          repo: "Pzqqt/android_kernel_xiaomi_marble",
+          ref: "melt-rebase-4LazyGoogle",
+          toolchain: "llvm-slim-23.1.7",
+        },
+      };
 
       srcGrid.textContent = "";
-      for (const [key, entry] of Object.entries(sources)) {
+      for (const [key, entry] of Object.entries(allSources)) {
         if (key === "custom") continue;
         const c = document.createElement("div");
         c.className = "mini-card";
@@ -486,9 +515,12 @@
         c.appendChild(opts);
         preGrid.appendChild(c);
       }
+      catalogLoaded = true;
     } catch {
       srcGrid.textContent = "Could not load config/sources.json from GitHub raw.";
       preGrid.textContent = "Could not load config/kconfig-presets.json from GitHub raw.";
+    } finally {
+      catalogLoading = false;
     }
   }
 
