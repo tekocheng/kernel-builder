@@ -311,7 +311,10 @@ export function renderRootMenu() {
           { text: "🔥 Melt (HyperOS)", callback_data: encodeState({ ...defaultState("z"), v: "m" }) },
           { text: "💐 Bouquet (AOSP)", callback_data: encodeState({ ...defaultState("z"), v: "b" }) },
         ],
-        [{ text: "📊 Cek Status Workflow", callback_data: "status:refresh" }],
+        [
+          { text: "📊 Status Workflow", callback_data: "status:refresh" },
+          { text: "📦 Latest Releases", callback_data: "latest:refresh" },
+        ],
       ],
     },
   };
@@ -551,6 +554,412 @@ export function parseQuickCommand(cmd, argsText) {
   return buildWorkflowPayload(st, overrides);
 }
 
+export const DRYRUN_SOURCES = ["all", "aospa-shadedark", ...AOSP_SOURCES];
+const DRYRUN_MANAGERS = ["none", "kernelsu", "kernelsu-next", "sukisu-nova", "bakasu"];
+
+function mergeKconfigTokens(argsText) {
+  const rawTokens = String(argsText || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const tokens = [];
+  for (const tok of rawTokens) {
+    if (
+      tokens.length > 0 &&
+      tokens[tokens.length - 1].endsWith(",") &&
+      /^(?:kconfig|extra_kconfig)=/i.test(tokens[tokens.length - 1])
+    ) {
+      tokens[tokens.length - 1] += tok;
+    } else {
+      tokens.push(tok);
+    }
+  }
+  return tokens;
+}
+
+export function parseRebuildCommand(argsText) {
+  const tokens = mergeKconfigTokens(argsText);
+  if (tokens.length === 0) {
+    return {
+      error: "Format: /rebuild <tag|run_id> [manager=...] [susfs=stable|latest|none] [kconfig=...] [index=1] [dry]",
+    };
+  }
+  const target = tokens.shift();
+  if (!/^[A-Za-z0-9._/-]{1,80}$/.test(target)) {
+    return { error: `Tag atau run_id tidak valid: '${target}'` };
+  }
+  const isRunId = /^\d+$/.test(target);
+  const inputs = {
+    release_tag: isRunId ? "" : target,
+    run_id: isRunId ? target : "",
+    artifact_index: "1",
+    override_manager: "",
+    override_susfs: "",
+    override_extra_kconfig: "",
+    dry_run: "false",
+  };
+  const mgrMap = {
+    ksu: "kernelsu",
+    kernelsu: "kernelsu",
+    "ksu-next": "kernelsu-next",
+    "kernelsu-next": "kernelsu-next",
+    next: "kernelsu-next",
+    sukisu: "sukisu-nova",
+    "sukisu-nova": "sukisu-nova",
+    nova: "sukisu-nova",
+    bakasu: "bakasu",
+    baka: "bakasu",
+    none: "none",
+  };
+
+  for (const raw of tokens) {
+    const low = raw.toLowerCase();
+    if (low === "dry" || low === "dryrun" || low === "dry_run") {
+      inputs.dry_run = "true";
+      continue;
+    }
+    if (!raw.includes("=")) {
+      return { error: `Opsi /rebuild tidak dikenali: '${raw}'` };
+    }
+    const eq = raw.indexOf("=");
+    const key = raw.slice(0, eq).toLowerCase();
+    const val = raw.slice(eq + 1).trim();
+    const valLow = val.toLowerCase();
+    if (key === "susfs" || key === "override_susfs") {
+      if (!["none", "latest", "stable"].includes(valLow)) {
+        return { error: `SUSFS tidak valid: '${val}'. Pilih: none, latest, stable` };
+      }
+      inputs.override_susfs = valLow;
+    } else if (key === "manager" || key === "mgr" || key === "override_manager") {
+      const mapped = val
+        .split(",")
+        .map((p) => mgrMap[p.trim().toLowerCase()] || p.trim().toLowerCase())
+        .filter(Boolean);
+      if (mapped.length === 0) return { error: "Manager override tidak boleh kosong." };
+      inputs.override_manager = mapped.join(",");
+    } else if (key === "kconfig" || key === "extra_kconfig" || key === "override_extra_kconfig") {
+      inputs.override_extra_kconfig = val;
+    } else if (key === "index" || key === "artifact_index") {
+      if (!/^[1-9]\d*$/.test(val)) return { error: `index harus angka >= 1: '${val}'` };
+      inputs.artifact_index = val;
+    } else if (key === "dry" || key === "dry_run") {
+      inputs.dry_run = valLow === "true" || valLow === "1" || valLow === "yes" ? "true" : "false";
+    } else {
+      return { error: `Parameter /rebuild tidak dikenali: '${key}'` };
+    }
+  }
+
+  return {
+    workflow: "reproduce.yml",
+    label: `Reproduce (${isRunId ? `run #${target}` : target}${inputs.dry_run === "true" ? ", dry-run" : ""})`,
+    inputs,
+  };
+}
+
+export function parseDryRunCommand(argsText) {
+  const tokens = mergeKconfigTokens(argsText);
+  const inputs = {
+    device: "marble",
+    kernel_source: "all",
+    source_ref: "",
+    manager: "kernelsu-next",
+    manager_ref: "",
+    susfs: "latest",
+    nomount: "none",
+    droidspaces: "false",
+    extra_kconfig: "",
+    toolchain: "auto",
+    lto: "thin",
+    send_telegram: "true",
+  };
+  const mgrAlias = {
+    none: "none",
+    stock: "none",
+    ksu: "kernelsu",
+    kernelsu: "kernelsu",
+    "ksu-next": "kernelsu-next",
+    "kernelsu-next": "kernelsu-next",
+    next: "kernelsu-next",
+    sukisu: "sukisu-nova",
+    "sukisu-nova": "sukisu-nova",
+    nova: "sukisu-nova",
+    bakasu: "bakasu",
+    baka: "bakasu",
+  };
+  const srcAlias = { aospa: "aospa-shadedark", evox: "evolutionx", los: "lineage" };
+
+  if (tokens.length > 0 && !tokens[0].includes("=")) {
+    const first = tokens[0].toLowerCase();
+    const mappedSrc = srcAlias[first] || first;
+    if (DRYRUN_SOURCES.includes(mappedSrc)) {
+      inputs.kernel_source = mappedSrc;
+      tokens.shift();
+    }
+  }
+
+  const kconfigParts = [];
+  for (const raw of tokens) {
+    const low = raw.toLowerCase();
+    if (mgrAlias[low]) {
+      inputs.manager = mgrAlias[low];
+      continue;
+    }
+    if (low === "droidspaces" || low === "ds") {
+      inputs.droidspaces = "true";
+      continue;
+    }
+    if (low === "nodroidspaces") {
+      inputs.droidspaces = "false";
+      continue;
+    }
+    if (low === "notg" || low === "quiet") {
+      inputs.send_telegram = "false";
+      continue;
+    }
+    if (low === "tg") {
+      inputs.send_telegram = "true";
+      continue;
+    }
+    if (!raw.includes("=")) {
+      return { error: `Opsi /dryrun tidak dikenali: '${raw}'` };
+    }
+    const eq = raw.indexOf("=");
+    const key = raw.slice(0, eq).toLowerCase();
+    const val = raw.slice(eq + 1).trim();
+    const valLow = val.toLowerCase();
+    if (key === "source" || key === "rom" || key === "kernel_source") {
+      const mappedSrc = srcAlias[valLow] || valLow;
+      if (!DRYRUN_SOURCES.includes(mappedSrc)) {
+        return { error: `Source /dryrun tidak valid: '${val}'. Pilihan: ${DRYRUN_SOURCES.join(", ")}` };
+      }
+      inputs.kernel_source = mappedSrc;
+    } else if (key === "manager" || key === "mgr") {
+      const mappedMgr = mgrAlias[valLow] || valLow;
+      if (!DRYRUN_MANAGERS.includes(mappedMgr)) {
+        return { error: `Manager tidak valid: '${val}'. Pilihan: ${DRYRUN_MANAGERS.join(", ")}` };
+      }
+      inputs.manager = mappedMgr;
+    } else if (key === "susfs") {
+      const mapped = valLow === "off" ? "none" : valLow;
+      if (!["none", "latest", "stable"].includes(mapped)) {
+        return { error: `SUSFS tidak valid: '${val}'. Pilihan: none, latest, stable` };
+      }
+      inputs.susfs = mapped;
+    } else if (key === "nomount" || key === "nm") {
+      const mapped = valLow === "off" ? "none" : valLow;
+      if (!["none", "dev", "stable"].includes(mapped)) {
+        return { error: `NoMount tidak valid: '${val}'. Pilihan: none, dev, stable` };
+      }
+      inputs.nomount = mapped;
+    } else if (key === "lto") {
+      const mapped = valLow === "off" ? "none" : valLow;
+      if (!["thin", "none", "full"].includes(mapped)) {
+        return { error: `LTO tidak valid: '${val}'. Pilihan: thin, none, full` };
+      }
+      inputs.lto = mapped;
+    } else if (key === "toolchain" || key === "tc") {
+      if (!TOOLCHAINS_STANDARD.includes(valLow)) {
+        return { error: `Toolchain tidak valid: '${val}'. Pilihan: ${TOOLCHAINS_STANDARD.join(", ")}` };
+      }
+      inputs.toolchain = valLow;
+    } else if (key === "kconfig" || key === "extra_kconfig") {
+      if (val) kconfigParts.push(val);
+    } else if (key === "ref" || key === "source_ref") {
+      inputs.source_ref = val;
+    } else if (key === "manager_ref") {
+      inputs.manager_ref = val;
+    } else if (key === "tg" || key === "send_telegram") {
+      inputs.send_telegram = valLow === "false" || valLow === "0" || valLow === "no" ? "false" : "true";
+    } else {
+      return { error: `Parameter /dryrun tidak dikenali: '${key}'` };
+    }
+  }
+  if (kconfigParts.length > 0) inputs.extra_kconfig = kconfigParts.join(", ");
+
+  return {
+    workflow: "dry-run.yml",
+    label: `Dry-Run (${inputs.kernel_source}, ${inputs.manager}, susfs=${inputs.susfs})`,
+    inputs,
+  };
+}
+
+function escapeHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function fmtMiB(bytes) {
+  if (!bytes || bytes <= 0) return "0 MiB";
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+const RELEASE_ROM_ORDER = [
+  "AOSPA",
+  "Evolution X",
+  "PixelOS",
+  "LineageOS",
+  "crDroid",
+  "InfinityX",
+  "Lunaris",
+  "Bouquet",
+  "Melt",
+  "Custom",
+];
+
+const SOURCE_KEY_TO_ROM = {
+  "aospa-shadedark": "AOSPA",
+  aospa: "AOSPA",
+  evolutionx: "Evolution X",
+  evox: "Evolution X",
+  pixelos: "PixelOS",
+  lineage: "LineageOS",
+  crdroid: "crDroid",
+  infinityx: "InfinityX",
+  lunaris: "Lunaris",
+  bouquet: "Bouquet",
+  melt: "Melt",
+  glow: "Melt",
+  custom: "Custom",
+};
+
+function classifyReleaseRom(rel) {
+  const body = String(rel && rel.body ? rel.body : "");
+  const markerMatch = body.match(/<!--\s*release-audit:\s*([\s\S]*?)\s*-->/);
+  if (markerMatch) {
+    try {
+      const parsed = JSON.parse(markerMatch[1]);
+      const entries = parsed && Array.isArray(parsed.entries) ? parsed.entries : [];
+      const srcKey = String(
+        (parsed && parsed.source) || (entries[0] && entries[0].source) || ""
+      ).trim().toLowerCase();
+      if (srcKey && SOURCE_KEY_TO_ROM[srcKey]) return SOURCE_KEY_TO_ROM[srcKey];
+    } catch {
+      // Fall through to text heuristics.
+    }
+  }
+  const assets = (rel && Array.isArray(rel.assets) ? rel.assets : []).map((a) => a.name || "").join(" ");
+  const hay = `${rel && rel.tag_name ? rel.tag_name : ""} ${rel && rel.name ? rel.name : ""} ${assets}`.toLowerCase();
+  const heuristics = [
+    ["AOSPA", ["aospa", "calcite"]],
+    ["Evolution X", ["evolutionx", "evolution-x", "evox"]],
+    ["PixelOS", ["pixelos", "pixel-os"]],
+    ["LineageOS", ["lineage"]],
+    ["crDroid", ["crdroid"]],
+    ["InfinityX", ["infinityx"]],
+    ["Lunaris", ["lunaris"]],
+    ["Bouquet", ["bouquet"]],
+    ["Melt", ["melt", "glow"]],
+    ["Custom", ["custom"]],
+  ];
+  for (const [label, tokens] of heuristics) {
+    if (tokens.some((tok) => hay.includes(tok))) return label;
+  }
+  return "Other";
+}
+
+function extractReleaseSha256(body, zipName) {
+  const text = String(body || "");
+  if (!text) return "";
+  if (zipName) {
+    const escaped = zipName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const byName = text.match(new RegExp(`${escaped}[\\s\\S]{0,600}?([0-9a-f]{64})`, "i"));
+    if (byName) return byName[1].toLowerCase();
+  }
+  const anySha = text.match(/\b([0-9a-f]{64})\b/i);
+  return anySha ? anySha[1].toLowerCase() : "";
+}
+
+export function summarizeLatestReleases(releases, repo, filterQuery = "") {
+  const list = Array.isArray(releases) ? releases : [];
+  const latestByRom = new Map();
+  for (const rel of list) {
+    if (!rel || rel.draft) continue;
+    if (String(rel.tag_name || "").toLowerCase() === "melt-seed") continue;
+    const rom = classifyReleaseRom(rel);
+    if (!latestByRom.has(rom)) latestByRom.set(rom, rel);
+  }
+
+  const filterLow = String(filterQuery || "").trim().toLowerCase();
+  const mappedFilter = SOURCE_KEY_TO_ROM[filterLow] || "";
+  const orderedRoms = [
+    ...RELEASE_ROM_ORDER.filter((r) => latestByRom.has(r)),
+    ...[...latestByRom.keys()].filter((r) => !RELEASE_ROM_ORDER.includes(r)),
+  ].filter((rom) => {
+    if (!filterLow) return true;
+    if (mappedFilter) return rom === mappedFilter;
+    return rom.toLowerCase().includes(filterLow);
+  });
+
+  if (orderedRoms.length === 0) {
+    const msg = filterLow
+      ? `📦 Belum ada release publik untuk filter <code>${escapeHtml(filterLow)}</code>.`
+      : "📦 Belum ada release publik di repositori ini.";
+    return {
+      text: msg,
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: "🔄 Refresh", callback_data: "latest:refresh" },
+            { text: "⬅️ Menu", callback_data: "menu:root" },
+          ],
+        ],
+      },
+    };
+  }
+
+  const lines = [`📦 <b>Latest Releases</b> (${escapeHtml(repo)})`, ""];
+  for (const rom of orderedRoms) {
+    const rel = latestByRom.get(rom);
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const primaryZip =
+      assets.find((a) => String(a.name || "").endsWith(".zip") && !/^restore-boot-/i.test(String(a.name || ""))) ||
+      assets.find((a) => String(a.name || "").endsWith(".zip"));
+    const dateStr = String(rel.published_at || rel.created_at || "").slice(0, 10) || "-";
+    const title = String(rel.name || rel.tag_name || rom).trim();
+    const relUrl = String(rel.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(rel.tag_name || "")}`);
+    const sha = extractReleaseSha256(rel.body, primaryZip ? primaryZip.name : "");
+    lines.push(`• <b>${escapeHtml(rom)}</b> — <a href="${escapeHtml(relUrl)}">${escapeHtml(title)}</a> (${escapeHtml(dateStr)})`);
+    if (primaryZip) {
+      const dlUrl = String(primaryZip.browser_download_url || relUrl);
+      const shaText = sha ? ` · <code>${escapeHtml(sha.slice(0, 12))}</code>` : "";
+      lines.push(`  ↳ <a href="${escapeHtml(dlUrl)}">${escapeHtml(primaryZip.name)}</a> (${escapeHtml(fmtMiB(primaryZip.size))})${shaText}`);
+    }
+  }
+
+  return {
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "🔄 Refresh", callback_data: "latest:refresh" },
+          { text: "📦 All Releases", url: `https://github.com/${repo}/releases` },
+          { text: "⬅️ Menu", callback_data: "menu:root" },
+        ],
+      ],
+    },
+  };
+}
+
+async function renderLatestMessage(env, filterQuery = "") {
+  const repo = repoFromEnv(env);
+  const res = await ghFetch(env, `/repos/${repo}/releases?per_page=50`);
+  if (!res.ok) {
+    return {
+      text: `❌ Gagal mengambil daftar release (HTTP ${res.status}).`,
+      reply_markup: {
+        inline_keyboard: [[{ text: "🔄 Coba Lagi", callback_data: "latest:refresh" }]],
+      },
+    };
+  }
+  const releases = await res.json();
+  return summarizeLatestReleases(releases, repo, filterQuery);
+}
+
 export function repoFromEnv(env) {
   let raw = String(env.GH_REPO || DEFAULT_REPO).trim();
   if (!raw) return DEFAULT_REPO;
@@ -700,8 +1109,12 @@ function helpText() {
     "",
     "Perintah:",
     "• /build atau /menu — Buka menu tombol interaktif",
+    "• /latest [rom] — Lihat release terbaru per ROM + link download & sha256",
     "• /status — Cek workflow terbaru & tombol cancel",
     "• /cancel <run_id> — Batalkan workflow run tertentu",
+    "• /rebuild <tag|run_id> [susfs=...] [manager=...] [kconfig=...] [dry] — Build ulang rilis lama",
+    "• /dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...] — Uji patch & config cepat",
+    "• /id — Tampilkan Telegram User ID kamu (untuk TELEGRAM_ADMIN_CHAT_ID)",
     "",
     "Perintah cepat:",
     "• /aospa [ksu|ksu-next|sukisu|bakasu] [susfs=stable] [nomount=stable] [droidspaces] [lto=full] [scope=image-only] [kconfig=ntsync,mglru] [nohash] [draft]",
@@ -748,6 +1161,74 @@ async function handleMessage(msg, env) {
     if (cmd === "status") {
       const view = await renderStatusMessage(env);
       await tgApi(env, "sendMessage", { ...replyBase, text: view.text, reply_markup: view.reply_markup });
+      return;
+    }
+
+    if (cmd === "latest") {
+      const view = await renderLatestMessage(env, rest);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
+    if (cmd === "id" || cmd === "whoami") {
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: `🆔 Telegram User ID: <code>${escapeHtml(fromId)}</code>\nChat ID: <code>${escapeHtml(chatId)}</code>\n\nPasang User ID di GitHub Secret/Variable <code>TELEGRAM_ADMIN_CHAT_ID</code> untuk menerima DM hasil build otomatis.`,
+        parse_mode: "HTML",
+      });
+      return;
+    }
+
+    if (cmd === "rebuild" || cmd === "reproduce") {
+      const parsed = parseRebuildCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `❌ ${parsed ? parsed.error : "Perintah tidak valid."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      if (dispatched.ok) {
+        await tgApi(env, "sendMessage", {
+          ...replyBase,
+          text: `✅ Workflow dimulai: ${parsed.label}\nWorkflow: reproduce.yml`,
+          reply_markup: {
+            inline_keyboard: [[{ text: "📋 Buka Actions", url: dispatched.actionsUrl }]],
+          },
+        });
+      } else {
+        await tgApi(env, "sendMessage", {
+          ...replyBase,
+          text: `❌ Gagal menjalankan reproduce.yml: ${dispatched.error}`,
+        });
+      }
+      return;
+    }
+
+    if (cmd === "dryrun" || cmd === "dry-run") {
+      const parsed = parseDryRunCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `❌ ${parsed ? parsed.error : "Perintah tidak valid."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      if (dispatched.ok) {
+        await tgApi(env, "sendMessage", {
+          ...replyBase,
+          text: `✅ Dry-run dimulai: ${parsed.label}\nHasil matriks akan dikirim ke Telegram setelah selesai (~2-3 menit).`,
+          reply_markup: {
+            inline_keyboard: [[{ text: "📋 Buka Actions", url: dispatched.actionsUrl }]],
+          },
+        });
+      } else {
+        await tgApi(env, "sendMessage", {
+          ...replyBase,
+          text: `❌ Gagal menjalankan dry-run.yml: ${dispatched.error}`,
+        });
+      }
       return;
     }
 
@@ -822,6 +1303,18 @@ async function handleCallback(cb, env) {
     if (data === "status:refresh") {
       const view = await renderStatusMessage(env);
       await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Diperbarui" });
+      return;
+    }
+
+    if (data === "latest:refresh") {
+      const view = await renderLatestMessage(env);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
       await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Diperbarui" });
       return;
     }

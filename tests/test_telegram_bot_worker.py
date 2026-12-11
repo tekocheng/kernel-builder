@@ -298,6 +298,119 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertTrue(out["missingTokenAlert"]["show_alert"])
         self.assertIn("GH_TOKEN", out["missingTokenAlert"]["text"])
 
+    def test_latest_rebuild_and_dryrun_commands_match_workflows(self) -> None:
+        repro_wf = (ROOT / ".github" / "workflows" / "reproduce.yml").read_text(encoding="utf-8")
+        dry_wf = (ROOT / ".github" / "workflows" / "dry-run.yml").read_text(encoding="utf-8")
+        expected_repro_inputs = set(validate_mod.section_inputs(repro_wf, "workflow_dispatch", "reproduce.yml"))
+        expected_dry_inputs = set(validate_mod.section_inputs(dry_wf, "workflow_dispatch", "dry-run.yml"))
+        expected_dry_sources = validate_mod.workflow_choice_options(dry_wf, "kernel_source")
+
+        out = self.run_node(
+            f"""
+            import {{
+              DRYRUN_SOURCES,
+              parseRebuildCommand,
+              parseDryRunCommand,
+              summarizeLatestReleases,
+            }} from '{WORKER.as_uri()}';
+
+            const rbTag = parseRebuildCommand('marble-aospa-r25 susfs=stable manager=ksu kconfig=ntsync, mglru dry');
+            const rbRun = parseRebuildCommand('12345678901 index=2');
+            const rbBad = parseRebuildCommand('');
+
+            const drAll = parseDryRunCommand('ksu susfs=stable droidspaces kconfig=ntsync, bbr');
+            const drOne = parseDryRunCommand('aospa sukisu nomount=stable lto=full notg');
+            const drBad = parseDryRunCommand('source=unknown');
+
+            const sampleReleases = [
+              {{
+                tag_name: 'melt-seed',
+                name: 'Melt Seed',
+                draft: false,
+                published_at: '2026-12-11T00:00:00Z',
+                assets: [{{ name: 'Melt-marble-seed-glow-v5.3.zip', size: 17000000, browser_download_url: 'https://example.test/seed.zip' }}],
+              }},
+              {{
+                tag_name: 'marble-aospa-r30',
+                name: 'marble-AOSPA-kernelsu',
+                draft: false,
+                published_at: '2026-12-11T01:00:00Z',
+                html_url: 'https://github.com/tekocheng/kernel-builder/releases/tag/marble-aospa-r30',
+                body: 'SHA-256: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` <!-- release-audit: {{"entries":[{{"source":"aospa-shadedark"}}]}} -->',
+                assets: [
+                  {{ name: 'restore-boot-marble.zip', size: 1500000, browser_download_url: 'https://example.test/restore.zip' }},
+                  {{ name: 'marble-aospa-shadedark-kernelsu-20261211.zip', size: 23000000, browser_download_url: 'https://example.test/aospa.zip' }},
+                ],
+              }},
+              {{
+                tag_name: 'marble-melt-r10',
+                name: 'Melt-marble-v5.3-ci',
+                draft: false,
+                published_at: '2026-12-10T10:00:00Z',
+                html_url: 'https://github.com/tekocheng/kernel-builder/releases/tag/marble-melt-r10',
+                body: 'Glow-Kernel-ci-20261210-abc.zip `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`',
+                assets: [
+                  {{ name: 'Glow-Kernel-ci-20261210-abc.zip', size: 25000000, browser_download_url: 'https://example.test/glow.zip' }},
+                ],
+              }},
+              {{
+                tag_name: 'draft-1',
+                name: 'Draft',
+                draft: true,
+                published_at: '2026-12-11T02:00:00Z',
+                assets: [],
+              }},
+            ];
+
+            const latestAll = summarizeLatestReleases(sampleReleases, 'tekocheng/kernel-builder', '');
+            const latestMelt = summarizeLatestReleases(sampleReleases, 'tekocheng/kernel-builder', 'glow');
+
+            console.log(JSON.stringify({{
+              drySources: DRYRUN_SOURCES,
+              rbTag, rbRun, rbBad,
+              drAll, drOne, drBad,
+              latestAll, latestMelt,
+            }}));
+            """
+        )
+
+        self.assertEqual(sorted(out["drySources"]), sorted(expected_dry_sources))
+        self.assertEqual(out["rbTag"]["workflow"], "reproduce.yml")
+        self.assertEqual(set(out["rbTag"]["inputs"].keys()), expected_repro_inputs)
+        self.assertEqual(out["rbTag"]["inputs"]["release_tag"], "marble-aospa-r25")
+        self.assertEqual(out["rbTag"]["inputs"]["override_susfs"], "stable")
+        self.assertEqual(out["rbTag"]["inputs"]["override_manager"], "kernelsu")
+        self.assertEqual(out["rbTag"]["inputs"]["override_extra_kconfig"], "ntsync,mglru")
+        self.assertEqual(out["rbTag"]["inputs"]["dry_run"], "true")
+
+        self.assertEqual(out["rbRun"]["inputs"]["run_id"], "12345678901")
+        self.assertEqual(out["rbRun"]["inputs"]["release_tag"], "")
+        self.assertEqual(out["rbRun"]["inputs"]["artifact_index"], "2")
+        self.assertIn("error", out["rbBad"])
+
+        self.assertEqual(out["drAll"]["workflow"], "dry-run.yml")
+        self.assertEqual(set(out["drAll"]["inputs"].keys()), expected_dry_inputs)
+        self.assertEqual(out["drAll"]["inputs"]["kernel_source"], "all")
+        self.assertEqual(out["drAll"]["inputs"]["manager"], "kernelsu")
+        self.assertEqual(out["drAll"]["inputs"]["droidspaces"], "true")
+        self.assertEqual(out["drAll"]["inputs"]["send_telegram"], "true")
+
+        self.assertEqual(out["drOne"]["inputs"]["kernel_source"], "aospa-shadedark")
+        self.assertEqual(out["drOne"]["inputs"]["manager"], "sukisu-nova")
+        self.assertEqual(out["drOne"]["inputs"]["nomount"], "stable")
+        self.assertEqual(out["drOne"]["inputs"]["lto"], "full")
+        self.assertEqual(out["drOne"]["inputs"]["send_telegram"], "false")
+        self.assertIn("error", out["drBad"])
+
+        self.assertIn("marble-aospa-shadedark-kernelsu-20261211.zip", out["latestAll"]["text"])
+        self.assertNotIn("restore-boot-marble.zip", out["latestAll"]["text"])
+        self.assertNotIn("melt-seed", out["latestAll"]["text"])
+        self.assertNotIn("Draft", out["latestAll"]["text"])
+        self.assertIn("aaaaaaaaaaaa", out["latestAll"]["text"])
+        self.assertIn("Glow-Kernel-ci-20261210-abc.zip", out["latestAll"]["text"])
+        self.assertIn("Glow-Kernel-ci-20261210-abc.zip", out["latestMelt"]["text"])
+        self.assertNotIn("AOSPA", out["latestMelt"]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

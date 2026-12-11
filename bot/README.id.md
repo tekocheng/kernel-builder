@@ -69,8 +69,12 @@ curl -sS "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo"
 
 ### Langkah 6 — Tes di Telegram!
 Buka chat dengan bot kamu di Telegram, lalu ketik:
-- `/build` → muncul menu tombol interaktif (**AOSPA**, **AOSP**, **Melt**, **Bouquet**). Tinggal tap-tap opsi (Manager, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig, Draft) lalu tap **🚀 Start Build**.
+- `/build` → muncul menu tombol interaktif (**AOSPA**, **AOSP**, **Melt**, **Bouquet**, **Status**, **Latest**). Tinggal tap-tap opsi (Manager, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig, Draft) lalu tap **🚀 Start Build**.
+- `/latest [rom]` → tampilkan release terbaru per ROM (atau filter ROM tertentu) lengkap dengan link download ZIP & SHA-256.
 - `/status` → lihat 6 run terbaru + tombol **🛑 Cancel** langsung untuk build yang sedang jalan.
+- `/rebuild <tag|run_id> [susfs=stable] [manager=ksu] [kconfig=...] [dry]` → jalankan `reproduce.yml` untuk build ulang rilis/run lama.
+- `/dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...]` → jalankan `dry-run.yml` uji cepat patch & config.
+- `/id` → tampilkan Telegram User ID kamu (tinggal tempel ke `TELEGRAM_ADMIN_CHAT_ID` agar dapat DM pribadi saat build selesai/gagal).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru` → langsung jalan tanpa menu.
 - `/aosp evolutionx ksu-next susfs=stable scope=image-only` → langsung build AOSP.
 - `/melt susfs=stable kconfig=ntsync` atau `/bouquet` → langsung build Pzqqt.
