@@ -937,6 +937,40 @@ class NotifyTelegramTests(unittest.TestCase):
                 f"{wf_name} must pass telegram_admin_notify_success on every finalize-build call",
             )
 
+    def test_regression_guard_sent_only_to_admin_dm_never_public_channel(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            (tmp / "release" / "regression-guard.txt").write_text(
+                "Regression guard vs marble-aospa-r10:\n"
+                "- aospa-shadedark/kernelsu: Image 43.00 MiB (+3.00 MiB) | Config +1/-1\n"
+                "WARN: aospa-shadedark/kernelsu: Feature dropped: CONFIG_NTSYNC (was y)\n",
+                encoding="utf-8",
+            )
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="@publicchannel",
+                TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+                TELEGRAM_AUTO_PIN="false",
+                RUN_URL="https://github.com/o/r/actions/runs/99",
+            )
+            self.assertEqual(res.returncode, 0)
+            args_text = (tmp / "args.txt").read_text(encoding="utf-8")
+            # Split curl invocations by chat_id parameter
+            calls = args_text.split("chat_id=")
+            pub_calls = [c for c in calls if c.startswith("@publicchannel")]
+            adm_calls = [c for c in calls if c.startswith("999ADMIN")]
+            self.assertTrue(pub_calls, args_text)
+            self.assertTrue(adm_calls, args_text)
+            for pc in pub_calls:
+                self.assertNotIn("Regression guard", pc)
+                self.assertNotIn("CONFIG_NTSYNC", pc)
+            self.assertIn("Regression guard vs marble-aospa-r10:", adm_calls[0])
+            self.assertIn("Feature dropped: CONFIG_NTSYNC (was y)", adm_calls[0])
+
 
 if __name__ == "__main__":
     unittest.main()

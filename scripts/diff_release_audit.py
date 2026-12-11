@@ -32,6 +32,22 @@ MAX_CHANGELOG_COMMITS = 30
 # Alert if kernel Image size jumps or shrinks by >= 2 MiB between consecutive releases.
 IMAGE_DELTA_WARN_BYTES = 2 * 1024 * 1024
 
+# Critical kernel features that should emit a regression alert when silently dropped
+# between consecutive releases of the same target.
+CRITICAL_TRACKED_KEYS: tuple[str, ...] = (
+    "KSU",
+    "KSU_SUSFS",
+    "NOMOUNT",
+    "NTSYNC",
+    "LRU_GEN",
+    "LRU_GEN_ENABLED",
+    "SHADOW_CALL_STACK",
+    "TCP_CONG_BBR",
+    "WIREGUARD",
+    "ZRAM",
+)
+MANAGER_SCOPED_KEYS: frozenset[str] = frozenset({"KSU", "KSU_SUSFS", "NOMOUNT"})
+
 
 def _http_get_text(url: str, *, headers: dict[str, str] | None = None, timeout: int = 20) -> str:
     return http_get_text(
@@ -451,6 +467,15 @@ def diff_snapshots(
             else:
                 cfg_changes.append(f"CONFIG_{sym}: {old_v} -> {new_v}")
 
+        same_target = str(prev.get("key") or "") == key
+        for sym in CRITICAL_TRACKED_KEYS:
+            if not same_target and sym in MANAGER_SCOPED_KEYS:
+                continue
+            old_v = prev_tracked.get(sym)
+            new_v = cur_tracked.get(sym)
+            if old_v in {"y", "m"} and new_v not in {"y", "m"}:
+                entry_warnings.append(f"Feature dropped: CONFIG_{sym} (was {old_v})")
+
         warnings.extend(f"`{key}`: {w}" for w in entry_warnings)
         rows.append(
             {
@@ -530,18 +555,64 @@ def render_diff_markdown(
     return "\n".join(lines)
 
 
+def render_admin_summary(diff: dict[str, Any]) -> str:
+    """Render a compact, zero-emoji plain-text regression guard summary for admin DMs."""
+    rows = diff.get("rows") or []
+    if not rows:
+        return ""
+    prev_tag = str(diff.get("previous_tag") or "previous")
+    lines = [f"Regression guard vs {prev_tag}:"]
+    for row in rows[:4]:
+        parts: list[str] = []
+        cur_img = int(row.get("cur_img") or 0)
+        prev_img = int(row.get("prev_img") or 0)
+        if cur_img > 0 and prev_img > 0:
+            parts.append(f"Image {_fmt_mib(cur_img)} ({_fmt_signed_mib(int(row.get('img_delta') or 0))})")
+        elif cur_img > 0:
+            parts.append(f"Image {_fmt_mib(cur_img)}")
+        changes = row.get("cfg_changes") or []
+        added = sum(1 for c in changes if str(c).startswith("+"))
+        removed = sum(1 for c in changes if str(c).startswith("-"))
+        modified = len(changes) - added - removed
+        if changes:
+            cfg_bits: list[str] = []
+            if added:
+                cfg_bits.append(f"+{added}")
+            if removed:
+                cfg_bits.append(f"-{removed}")
+            if modified:
+                cfg_bits.append(f"~{modified}")
+            parts.append(f"Config {'/'.join(cfg_bits)}")
+        else:
+            parts.append("Config unchanged")
+        lines.append(f"- {row['key']}: {' | '.join(parts)}")
+    if len(rows) > 4:
+        lines.append(f"- (+{len(rows) - 4} more target(s))")
+
+    warnings = diff.get("warnings") or []
+    for item in warnings[:4]:
+        clean = str(item).replace("`", "").strip()
+        lines.append(f"WARN: {clean}")
+    if len(warnings) > 4:
+        lines.append(f"WARN: (+{len(warnings) - 4} more alert(s))")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts-dir", type=Path, required=True, help="Downloaded workflow artifacts directory")
     parser.add_argument("--repository", required=True, help="GitHub repository (owner/repo)")
     parser.add_argument("--current-tag", default="", help="Tag being created (excluded from previous lookup)")
     parser.add_argument("--markdown-out", type=Path, default=None, help="Output Markdown diff file")
+    parser.add_argument("--admin-summary-out", type=Path, default=None, help="Optional compact plain-text summary for admin DM")
     parser.add_argument("--step-summary", type=Path, default=None, help="Optional GITHUB_STEP_SUMMARY path")
     args = parser.parse_args(argv)
 
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
     current = collect_audit_snapshot(args.artifacts_dir)
     md = ""
+    admin_summary = ""
+    warnings: list[str] = []
     if current.get("entries") and current.get("source"):
         prev = find_previous_release_audit(
             args.repository,
@@ -553,6 +624,8 @@ def main(argv: list[str] | None = None) -> int:
         if prev is not None:
             prev_tag, prev_snapshot = prev
             diff = diff_snapshots(current, prev_snapshot, prev_tag)
+            warnings = list(diff.get("warnings") or [])
+            admin_summary = render_admin_summary(diff)
             changelog = fetch_inter_release_changelog(
                 str(current.get("kernel_repo") or prev_snapshot.get("kernel_repo") or ""),
                 str(prev_snapshot.get("kernel_commit") or ""),
@@ -564,9 +637,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.markdown_out is not None:
         args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
         args.markdown_out.write_text(md, encoding="utf-8")
+    if args.admin_summary_out is not None:
+        args.admin_summary_out.parent.mkdir(parents=True, exist_ok=True)
+        args.admin_summary_out.write_text(admin_summary, encoding="utf-8")
     if args.step_summary is not None and md:
         with args.step_summary.open("a", encoding="utf-8") as fh:
             fh.write("\n" + md)
+    for item in warnings:
+        print(f"::warning::Regression guard: {str(item).replace('`', '')}")
     if md:
         print(f"Computed release audit diff ({len(md.splitlines())} lines)")
     else:

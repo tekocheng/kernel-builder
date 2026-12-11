@@ -802,6 +802,23 @@ if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" ]]; then
     dm_mib="$(awk -v b="$(stat -c%s "${zip_path}")" 'BEGIN { printf "%.1f MiB", b / 1048576 }')"
     text+=$'\n'"ZIP: <code>$(html_escape "${zip_name}")</code> (${dm_mib})"
   fi
+  if [[ -s "${release}/regression-guard.txt" ]]; then
+    rg_excerpt="$(python3 - "${release}/regression-guard.txt" 2>/dev/null <<'PY' || true
+import sys
+from pathlib import Path
+
+try:
+    lines = [line.strip()[:160] for line in Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+except OSError:
+    sys.exit(0)
+if lines:
+    print("\n".join(lines[:6]))
+PY
+)"
+    if [[ -n "${rg_excerpt}" ]]; then
+      text+=$'\n'"$(html_escape "${rg_excerpt}")"
+    fi
+  fi
   if [[ "${inline_buttons_enabled}" == "false" && -n "${RUN_URL:-}" ]]; then
     text+=$'\n'"$(html_escape "${RUN_URL}")"
   fi

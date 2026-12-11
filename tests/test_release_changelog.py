@@ -128,6 +128,106 @@ class InterReleaseChangelogTests(unittest.TestCase):
         same_md = dra.render_changelog_markdown(same, "marble-r40")
         self.assertIn("No new upstream kernel commits since `marble-r40`", same_md)
 
+    def test_regression_guard_detects_dropped_critical_features_and_renders_admin_summary(self) -> None:
+        prev = {
+            "v": 1,
+            "device": "marble",
+            "source": "aospa-shadedark",
+            "entries": [
+                {
+                    "key": "aospa-shadedark/kernelsu",
+                    "image_size_bytes": 40 * 1024 * 1024,
+                    "modules_count": 20,
+                    "dtbs_count": 5,
+                    "lto": "full",
+                    "cfi": "y",
+                    "tracked": {
+                        "KSU": "y",
+                        "KSU_SUSFS": "y",
+                        "NTSYNC": "y",
+                        "LRU_GEN": "y",
+                        "LRU_GEN_ENABLED": "y",
+                        "TCP_CONG_BBR": "y",
+                    },
+                }
+            ],
+        }
+        cur = {
+            "v": 1,
+            "device": "marble",
+            "source": "aospa-shadedark",
+            "entries": [
+                {
+                    "key": "aospa-shadedark/kernelsu",
+                    "image_size_bytes": 43 * 1024 * 1024,
+                    "modules_count": 20,
+                    "dtbs_count": 5,
+                    "lto": "thin",
+                    "cfi": "y",
+                    "tracked": {
+                        "KSU": "y",
+                        "KSU_SUSFS": "y",
+                        "LRU_GEN": "y",
+                        "TCP_CONG_BBR": "y",
+                        "EXFAT_FS": "y",
+                    },
+                }
+            ],
+        }
+        diff = dra.diff_snapshots(cur, prev, "marble-aospa-r10")
+        warnings_text = "\n".join(diff["warnings"])
+        self.assertIn("Image size changed by +3.00 MiB", warnings_text)
+        self.assertIn("LTO downgraded (full -> thin)", warnings_text)
+        self.assertIn("Feature dropped: CONFIG_NTSYNC (was y)", warnings_text)
+        self.assertIn("Feature dropped: CONFIG_LRU_GEN_ENABLED (was y)", warnings_text)
+
+        admin_txt = dra.render_admin_summary(diff)
+        self.assertIn("Regression guard vs marble-aospa-r10:", admin_txt)
+        self.assertIn("Image 43.00 MiB (+3.00 MiB)", admin_txt)
+        self.assertIn("Config +1/-2", admin_txt)
+        self.assertIn("WARN:", admin_txt)
+        self.assertNotIn("`", admin_txt)
+
+    def test_regression_guard_skips_manager_scoped_drops_on_different_manager_fallback(self) -> None:
+        prev = {
+            "v": 1,
+            "device": "marble",
+            "source": "aospa-shadedark",
+            "entries": [
+                {
+                    "key": "aospa-shadedark/kernelsu",
+                    "image_size_bytes": 40 * 1024 * 1024,
+                    "modules_count": 0,
+                    "dtbs_count": 0,
+                    "lto": "full",
+                    "cfi": "y",
+                    "tracked": {"KSU": "y", "KSU_SUSFS": "y", "NOMOUNT": "y", "NTSYNC": "y"},
+                }
+            ],
+        }
+        cur = {
+            "v": 1,
+            "device": "marble",
+            "source": "aospa-shadedark",
+            "entries": [
+                {
+                    "key": "aospa-shadedark/none",
+                    "image_size_bytes": 40 * 1024 * 1024,
+                    "modules_count": 0,
+                    "dtbs_count": 0,
+                    "lto": "full",
+                    "cfi": "y",
+                    "tracked": {},
+                }
+            ],
+        }
+        diff = dra.diff_snapshots(cur, prev, "marble-aospa-r10")
+        warnings_text = "\n".join(diff["warnings"])
+        self.assertNotIn("CONFIG_KSU", warnings_text)
+        self.assertNotIn("CONFIG_KSU_SUSFS", warnings_text)
+        self.assertNotIn("CONFIG_NOMOUNT", warnings_text)
+        self.assertIn("Feature dropped: CONFIG_NTSYNC (was y)", warnings_text)
+
 
 if __name__ == "__main__":
     unittest.main()
