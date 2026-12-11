@@ -93,7 +93,7 @@ function timingSafeEqual(a, b) {
 
 export function verifyWebhookSecret(request, env) {
   const expected = String(env.TELEGRAM_WEBHOOK_SECRET || "").trim();
-  if (!expected) return true;
+  if (!expected) return false;
   const provided = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
   return timingSafeEqual(provided, expected);
 }
@@ -661,7 +661,7 @@ async function renderStatusMessage(env) {
   for (const r of runs) {
     const state = r.status === "completed" ? r.conclusion || "done" : r.status;
     lines.push(`${statusIcon(r)} ${r.name} #${r.run_number} — ${state}`);
-    if ((r.status === "in_progress" || r.status === "queued") && cancelRow.length < 3) {
+    if (isActive(r) && cancelRow.length < 3) {
       cancelRow.push({ text: `🛑 Cancel #${r.run_number}`, callback_data: `cancel:${r.id}` });
     }
   }

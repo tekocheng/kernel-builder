@@ -120,6 +120,10 @@ class TelegramBotWorkerTests(unittest.TestCase):
               headers: { 'X-Telegram-Bot-Api-Secret-Token': 'wrong' },
               body: JSON.stringify({}),
             }), env);
+            const unsetSecretRes = await worker.fetch(new Request('https://w.example/', {
+              method: 'POST',
+              body: JSON.stringify({}),
+            }), { ...env, TELEGRAM_WEBHOOK_SECRET: '   ' });
 
             // Unauthorized user should produce zero outbound API calls
             const unauthRes = await worker.fetch(new Request('https://w.example/', {
@@ -147,6 +151,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
               authChecks,
               getStatus: getRes.status,
               badSecretStatus: badSecretRes.status,
+              unsetSecretStatus: unsetSecretRes.status,
               unauthStatus: unauthRes.status,
               callsAfterUnauth,
               okStatus: okRes.status,
@@ -162,6 +167,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertFalse(out["authChecks"]["nonNumeric"])
         self.assertEqual(out["getStatus"], 200)
         self.assertEqual(out["badSecretStatus"], 401)
+        self.assertEqual(out["unsetSecretStatus"], 401)
         self.assertEqual(out["unauthStatus"], 200)
         self.assertEqual(out["callsAfterUnauth"], 0)
         self.assertEqual(out["okStatus"], 200)

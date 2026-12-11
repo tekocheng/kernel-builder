@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -55,7 +56,7 @@ def _merge_headers(
 def _is_retryable_error(exc: Exception) -> bool:
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code == 429 or 500 <= exc.code < 600
-    return isinstance(exc, (urllib.error.URLError, TimeoutError, OSError))
+    return isinstance(exc, (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError))
 
 
 def _retry_delay(attempt: int, backoff: float, exc: Exception) -> float:
@@ -152,26 +153,35 @@ def fetch_github_releases(
     *,
     token: str = "",
     per_page: int = 100,
+    max_pages: int = 5,
     timeout: int = 20,
     retries: int = 3,
     user_agent: str = DEFAULT_USER_AGENT,
     getter: Callable[..., bytes | str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch recent GitHub releases for owner/repo."""
+    """Fetch GitHub releases for owner/repo across up to max_pages pages."""
     if not GITHUB_REPO_RE.fullmatch(repository or ""):
         raise ValueError(f"Invalid GitHub repository: {repository!r}")
-    url = f"https://api.github.com/repos/{repository}/releases?per_page={per_page}"
-    payload = http_get_json(
-        url,
-        token=token,
-        timeout=timeout,
-        retries=retries,
-        user_agent=user_agent,
-        getter=getter,
-    )
-    if not isinstance(payload, list):
-        raise ValueError(f"Unexpected GitHub releases payload for {repository}")
-    return [rel for rel in payload if isinstance(rel, dict)]
+    all_releases: list[dict[str, Any]] = []
+    pages = max(1, max_pages)
+    for page in range(1, pages + 1):
+        suffix = f"&page={page}" if page > 1 else ""
+        url = f"https://api.github.com/repos/{repository}/releases?per_page={per_page}{suffix}"
+        payload = http_get_json(
+            url,
+            token=token,
+            timeout=timeout,
+            retries=retries,
+            user_agent=user_agent,
+            getter=getter,
+        )
+        if not isinstance(payload, list):
+            raise ValueError(f"Unexpected GitHub releases payload for {repository}")
+        batch = [rel for rel in payload if isinstance(rel, dict)]
+        all_releases.extend(batch)
+        if len(payload) < per_page:
+            break
+    return all_releases
 
 
 def fetch_github_release_by_tag(
@@ -268,6 +278,22 @@ def parse_telegram_targets(raw_chat_ids: str, default_topic: str = "") -> list[t
     return targets
 
 
+def _truncate_utf16(text: str, max_units: int = 4096) -> str:
+    """Truncate text so its UTF-16 code-unit length stays within Telegram's limit."""
+    raw = str(text or "")
+    if len(raw.encode("utf-16-le")) // 2 <= max_units:
+        return raw
+    out: list[str] = []
+    used = 0
+    for ch in raw:
+        w = len(ch.encode("utf-16-le")) // 2
+        if used + w > max_units:
+            break
+        out.append(ch)
+        used += w
+    return "".join(out)
+
+
 def send_telegram_text(
     bot_token: str,
     raw_chat_ids: str,
@@ -288,14 +314,14 @@ def send_telegram_text(
         targets = parse_telegram_targets(admin_chat_ids, "")
     else:
         targets = parse_telegram_targets(raw_chat_ids, default_topic)
-    if not clean_token or not targets:
+    truncated = _truncate_utf16(str(text or "").strip(), 4096)
+    if not clean_token or not targets or not truncated:
         if verbose:
             print("Telegram notification skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set")
         return 0
 
     sent = 0
     url = f"https://api.telegram.org/bot{clean_token}/sendMessage"
-    truncated = str(text or "")[:4096]
     attempts = max(1, retries)
 
     for idx, (chat_id, topic_id) in enumerate(targets, start=1):
@@ -318,6 +344,11 @@ def send_telegram_text(
                     if 200 <= status < 300:
                         delivered = True
                         break
+                    last_exc = RuntimeError(f"HTTP {status}")
+                    if attempt >= attempts:
+                        break
+                    if backoff > 0:
+                        time.sleep(backoff * attempt)
             except Exception as exc:  # noqa: BLE001 - narrowed below
                 last_exc = exc
                 if not _is_retryable_error(exc) or attempt >= attempts:

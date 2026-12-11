@@ -3,25 +3,40 @@
 # Does nothing when the bot secrets are not set, and never fails the job.
 set -uo pipefail
 
+trim_ws() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "${s}"
+}
+
+is_false_flag() {
+  local v
+  v="$(trim_ws "${1:-}")"
+  v="${v,,}"
+  [[ "${v}" == "false" || "${v}" == "0" || "${v}" == "no" ]]
+}
+
+TELEGRAM_BOT_TOKEN="$(trim_ws "${TELEGRAM_BOT_TOKEN:-}")"
+TELEGRAM_CHAT_ID="$(trim_ws "${TELEGRAM_CHAT_ID:-}")"
+TELEGRAM_ADMIN_CHAT_ID="$(trim_ws "${TELEGRAM_ADMIN_CHAT_ID:-}")"
+
 # Route non-success alerts (started, failure, cancelled) to TELEGRAM_ADMIN_CHAT_ID when set,
 # keeping the public channel (TELEGRAM_CHAT_ID) strictly for finished successful ZIP releases.
-if [[ "${JOB_STATUS:-unknown}" != "success" && -n "${TELEGRAM_ADMIN_CHAT_ID:-}" ]]; then
+if [[ "${JOB_STATUS:-unknown}" != "success" && -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
   TELEGRAM_CHAT_ID="${TELEGRAM_ADMIN_CHAT_ID}"
   TELEGRAM_TOPIC_ID=""
   TELEGRAM_THREAD_ID=""
   TELEGRAM_TOPIC_MAP=""
 fi
 
-if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
+if [[ -z "${TELEGRAM_BOT_TOKEN}" || -z "${TELEGRAM_CHAT_ID}" ]]; then
   echo "Telegram notification skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set"
   exit 0
 fi
 
 if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
-  notify_start_lc="${TELEGRAM_NOTIFY_START:-true}"
-  notify_start_lc="${notify_start_lc,,}"
-  notify_start_lc="${notify_start_lc//[[:space:]]/}"
-  if [[ "${notify_start_lc}" == "false" || "${notify_start_lc}" == "0" || "${notify_start_lc}" == "no" ]]; then
+  if is_false_flag "${TELEGRAM_NOTIFY_START:-true}"; then
     echo "Telegram start notification skipped: TELEGRAM_NOTIFY_START=${TELEGRAM_NOTIFY_START}"
     exit 0
   fi
@@ -38,12 +53,14 @@ resolve_topic_from_map() {
   map_raw="${map_raw//$'\n'/,}"
   map_raw="${map_raw//$'\t'/,}"
   [[ -n "${map_raw}" && -n "${src_raw}" ]] || return 0
-  local src_lc="${src_raw,,}" pair key val
-  IFS=', ' read -r -a pairs <<< "${map_raw}"
+  local src_lc pair key val
+  src_lc="$(trim_ws "${src_raw}")"
+  src_lc="${src_lc,,}"
+  IFS=',' read -r -a pairs <<< "${map_raw}"
   for pair in "${pairs[@]}"; do
     [[ "${pair}" == *=* ]] || continue
-    key="${pair%%=*}"
-    val="${pair#*=}"
+    key="$(trim_ws "${pair%%=*}")"
+    val="$(trim_ws "${pair#*=}")"
     if [[ "${key,,}" == "${src_lc}" && "${val}" =~ ^[0-9]+$ ]]; then
       printf '%s\n' "${val}"
       return 0
@@ -59,18 +76,21 @@ html_escape() {
   printf '%s' "${s}"
 }
 
-inline_buttons_lc="${TELEGRAM_INLINE_BUTTONS:-true}"
-inline_buttons_lc="${inline_buttons_lc,,}"
-inline_buttons_lc="${inline_buttons_lc//[[:space:]]/}"
-send_zip_lc="${SEND_ZIP:-true}"
-send_zip_lc="${send_zip_lc,,}"
-send_zip_lc="${send_zip_lc//[[:space:]]/}"
-hashtags_lc="${TELEGRAM_HASHTAGS:-true}"
-hashtags_lc="${hashtags_lc,,}"
-hashtags_lc="${hashtags_lc//[[:space:]]/}"
-auto_pin_lc="${TELEGRAM_AUTO_PIN:-true}"
-auto_pin_lc="${auto_pin_lc,,}"
-auto_pin_lc="${auto_pin_lc//[[:space:]]/}"
+single_line() {
+  local s="$1"
+  s="${s//$'\r'/ }"
+  s="${s//$'\n'/ }"
+  printf '%s' "${s}"
+}
+
+inline_buttons_enabled="true"
+is_false_flag "${TELEGRAM_INLINE_BUTTONS:-true}" && inline_buttons_enabled="false"
+send_zip_enabled="true"
+is_false_flag "${SEND_ZIP:-true}" && send_zip_enabled="false"
+hashtags_enabled="true"
+is_false_flag "${TELEGRAM_HASHTAGS:-true}" && hashtags_enabled="false"
+auto_pin_enabled="true"
+is_false_flag "${TELEGRAM_AUTO_PIN:-true}" && auto_pin_enabled="false"
 
 mapped_topic="$(resolve_topic_from_map)"
 default_topic="${mapped_topic:-${TELEGRAM_TOPIC_ID:-${TELEGRAM_THREAD_ID:-}}}"
@@ -125,8 +145,8 @@ fi
 # The Bot API accepts uploads up to 50 MB. Stay a little below it.
 max_zip_bytes="${MAX_ZIP_BYTES:-51380224}"
 
-text="<b>${icon} ${word}: $(html_escape "${DEVICE:-?}") / $(html_escape "${SOURCE:-?}") / $(html_escape "${MANAGER:-?}")</b>"
-[[ -n "${uname_line}" ]] && text+=$'\n'"uname: <code>$(html_escape "${uname_line}")</code>"
+text="<b>${icon} ${word}: $(html_escape "$(single_line "${DEVICE:-?}")") / $(html_escape "$(single_line "${SOURCE:-?}")") / $(html_escape "$(single_line "${MANAGER:-?}")")</b>"
+[[ -n "${uname_line}" ]] && text+=$'\n'"uname: <code>$(html_escape "$(single_line "${uname_line}")")</code>"
 # Started builds report concise run configuration; finished builds omit the run link on success
 # (the ZIP is attached) and keep it on failure/cancellation for debugging.
 if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
@@ -173,13 +193,23 @@ if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
 
   [[ -n "${TRIGGER_ACTOR:-}" ]] && text+=$'\n'"Trigger: $(html_escape "${TRIGGER_ACTOR}")"
 
-  if [[ "${inline_buttons_lc}" == "false" && -n "${RUN_URL:-}" ]]; then
+  if [[ "${inline_buttons_enabled}" == "false" && -n "${RUN_URL:-}" ]]; then
     text+=$'\n'"$(html_escape "${RUN_URL}")"
   fi
 elif [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
   [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"$(html_escape "${RUN_URL}")"
   if [[ "${JOB_STATUS:-unknown}" != "cancelled" && -s "${release}/build-error-summary.txt" ]]; then
-    err_excerpt="$(head -n 5 "${release}/build-error-summary.txt" 2>/dev/null | cut -c1-140 || true)"
+    err_excerpt="$(python3 - "${release}/build-error-summary.txt" 2>/dev/null <<'PY' || true
+import sys
+from pathlib import Path
+
+try:
+    lines = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines()
+except OSError:
+    sys.exit(0)
+print("\n".join(line[:140] for line in lines[:5]))
+PY
+)"
     [[ -n "${err_excerpt}" ]] && text+=$'\n'"Error:"$'\n'"<pre>$(html_escape "${err_excerpt}")</pre>"
   fi
 fi
@@ -209,18 +239,20 @@ except OSError:
 versions = {}
 for part in raw_versions.split(","):
     key, _, value = part.partition("=")
-    if value.isdigit():
-        versions[key.strip()] = value
+    val_clean = value.strip()
+    if val_clean.isdigit():
+        versions[key.strip().lower()] = val_clean
 if raw_versions.isdigit() and len(names) == 1:
-    versions[names[0]] = raw_versions
+    versions[names[0].lower()] = raw_versions
 for name in names:
     name = name.strip()
-    key = next((k for k, v in managers.items() if k == name or name in v.get("aliases", [])), None)
+    name_lc = name.lower()
+    key = next((k for k, v in managers.items() if k.lower() == name_lc or name_lc in [a.lower() for a in v.get("aliases", [])]), None)
     if not key or key == "none":
         continue
     entry = managers[key]
     url = entry.get("apk") or (f"https://github.com/{entry['repo']}/releases" if entry.get("repo") else "")
-    version = versions.get(name) or versions.get(key) or ""
+    version = versions.get(name_lc) or versions.get(key.lower()) or ""
     tag = f" ({version})" if version else ""
     if url:
         disp = html.escape(str(entry.get("display", key)), quote=False)
@@ -231,17 +263,20 @@ PY
   [[ -n "${app_lines}" ]] && text+=$'\n'"${app_lines}"
 
   # SUSFS and NoMount as recorded by the build. A missing or empty file adds nothing.
-  susfs_version="$(sed -n 's/.*"\([^"]*\)".*/\1/p' "${release}/susfs-version.txt" 2>/dev/null | head -n 1 || true)"
-  susfs_commit="$(tr -d '[:space:]' < "${release}/susfs-commit.txt" 2>/dev/null || true)"
+  susfs_version=""
+  [[ -r "${release}/susfs-version.txt" ]] && susfs_version="$(sed -n 's/.*"\([^"]*\)".*/\1/p' "${release}/susfs-version.txt" 2>/dev/null | head -n 1 || true)"
+  susfs_commit=""
+  [[ -r "${release}/susfs-commit.txt" ]] && susfs_commit="$(tr -d '[:space:]' < "${release}/susfs-commit.txt" || true)"
   if [[ -n "${susfs_version}" || -n "${susfs_commit}" ]]; then
     has_susfs="true"
     susfs_line="SUSFS: ${susfs_version:-unknown}"
     [[ ${#susfs_commit} -ge 8 ]] && susfs_line+=" (${susfs_commit:0:8})"
     text+=$'\n'"$(html_escape "${susfs_line}")"
   fi
-  ksu_susfs_version="$(tr -d '[:space:]' < "${release}/manager-susfs-version.txt" 2>/dev/null || true)"
+  ksu_susfs_version=""
+  [[ -r "${release}/manager-susfs-version.txt" ]] && ksu_susfs_version="$(tr -d '[:space:]' < "${release}/manager-susfs-version.txt" || true)"
   if [[ ! "${ksu_susfs_version}" =~ ^[0-9]+$ && -r "${release}/manager-version.txt" ]]; then
-    ksu_susfs_version="$(tr ',' '\n' < "${release}/manager-version.txt" 2>/dev/null | sed -n 's/^[[:space:]]*kernelsu-susfs=\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1 || true)"
+    ksu_susfs_version="$(tr ',' '\n' < "${release}/manager-version.txt" | sed -n 's/^[[:space:]]*kernelsu-susfs=\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1 || true)"
   fi
   if [[ "${ksu_susfs_version}" =~ ^[0-9]+$ ]]; then
     text+=$'\n'"KernelSU (+SUSFS pin): ${ksu_susfs_version}"
@@ -257,7 +292,8 @@ PY
     [[ ${#nomount_sha} -ge 8 ]] && nomount_line+=" (${nomount_sha:0:8})"
     text+=$'\n'"$(html_escape "${nomount_line}")"
   fi
-  droidspaces_tag="$(tr -d '[:space:]' < "${release}/droidspaces-version.txt" 2>/dev/null || true)"
+  droidspaces_tag=""
+  [[ -r "${release}/droidspaces-version.txt" ]] && droidspaces_tag="$(tr -d '[:space:]' < "${release}/droidspaces-version.txt" || true)"
   if [[ -n "${droidspaces_tag}" ]]; then
     has_droidspaces="true"
     text+=$'\n'"Droidspaces: $(html_escape "${droidspaces_tag}")"
@@ -308,7 +344,8 @@ PY
     text+=$'\n\n'"Install: flash this ZIP in recovery or a flasher app. Vol+ picks the manager shown, Vol- moves to the next, and if SUSFS is offered Vol+ adds it. No key within 20 s, or No to all, installs the plain kernel. The current boot image is backed up to /sdcard on first flash."
   fi
 
-  if [[ "${hashtags_lc}" != "false" && "${hashtags_lc}" != "0" && "${hashtags_lc}" != "no" ]]; then
+  hashtag_line=""
+  if [[ "${hashtags_enabled}" == "true" ]]; then
     hashtag_line="$(python3 - "${DEVICE:-}" "${SOURCE:-}" "${MANAGER:-}" "${BUILD_SCOPE:-}" "${has_susfs}" "${has_nomount}" "${has_droidspaces}" "${EXTRA_KCONFIG:-}" 2>/dev/null <<'PY' || true
 import re
 import sys
@@ -317,6 +354,24 @@ device, source, manager, scope, has_susfs, has_nomount, has_ds, extra_kc = sys.a
 
 def clean(tok: str) -> str:
     return re.sub(r"[^a-z0-9_]+", "", tok.lower().replace("-", "_"))
+
+def split_kconfig_tokens(raw: str) -> list[str]:
+    tokens: list[str] = []
+    buf: list[str] = []
+    in_quotes = False
+    for ch in raw.strip():
+        if ch == '"':
+            in_quotes = not in_quotes
+            buf.append(ch)
+        elif not in_quotes and ch in ", \t\r\n":
+            if buf:
+                tokens.append("".join(buf))
+                buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        tokens.append("".join(buf))
+    return tokens
 
 tags: list[str] = []
 def add(tag: str) -> None:
@@ -365,7 +420,7 @@ if has_ds == "true":
     add("droidspaces")
 
 kc_added = 0
-for tok in re.split(r"[,\s]+", extra_kc.strip()):
+for tok in split_kconfig_tokens(extra_kc):
     if not tok or "=" in tok:
         continue
     t = clean(tok)
@@ -381,12 +436,11 @@ if tags:
     print(" ".join(tags))
 PY
 )"
-    [[ -n "${hashtag_line}" ]] && text+=$'\n'"${hashtag_line}"
   fi
 fi
 
 reply_markup_json=""
-if [[ "${inline_buttons_lc}" != "false" ]]; then
+if [[ "${inline_buttons_enabled}" == "true" ]]; then
   reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" 2>/dev/null <<'PY' || true
 import json
 import sys
@@ -446,7 +500,7 @@ PY
 
 maybe_pin_last_message() {
   [[ "${JOB_STATUS:-unknown}" == "success" ]] || return 0
-  if [[ "${auto_pin_lc}" == "false" || "${auto_pin_lc}" == "0" || "${auto_pin_lc}" == "no" ]]; then
+  if [[ "${auto_pin_enabled}" == "false" ]]; then
     return 0
   fi
   local msg_id
@@ -463,8 +517,53 @@ maybe_pin_last_message() {
   fi
 }
 
+truncate_html_text() {
+  local raw="$1" limit="$2"
+  python3 - "${raw}" "${limit}" <<'PY'
+import re
+import sys
+
+text = sys.argv[1]
+limit = int(sys.argv[2])
+
+def utf16_len(s: str) -> int:
+    return len(s.encode("utf-16-le")) // 2
+
+if utf16_len(text) <= limit:
+    sys.stdout.write(text)
+    sys.exit(0)
+
+# Drop lines from the bottom until within limit, closing any open <pre> block cleanly.
+lines = text.splitlines()
+kept: list[str] = []
+for line in lines:
+    cand = "\n".join([*kept, line]) if kept else line
+    if utf16_len(cand) <= limit - 10:
+        kept.append(line)
+    else:
+        break
+out = "\n".join(kept)
+if out.count("<pre>") > out.count("</pre>"):
+    out += "</pre>"
+if not out:
+    # Last resort: strip HTML tags and hard-truncate by UTF-16 code units.
+    plain = re.sub(r"<[^>]+>", "", text)
+    acc: list[str] = []
+    used = 0
+    for ch in plain:
+        w = utf16_len(ch)
+        if used + w > limit:
+            break
+        acc.append(ch)
+        used += w
+    out = "".join(acc)
+sys.stdout.write(out)
+PY
+}
+
 send_message() {
-  local extra_args=()
+  local extra_args=() msg_text
+  msg_text="$(truncate_html_text "${text}" 4090)"
   if [[ -n "${topic_id}" ]]; then
     extra_args+=(--data-urlencode "message_thread_id=${topic_id}")
   fi
@@ -476,43 +575,61 @@ send_message() {
     --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
     --data-urlencode "parse_mode=HTML" \
     "${extra_args[@]}" \
-    --data-urlencode "text=${text}" \
+    --data-urlencode "text=${msg_text}" \
     --data-urlencode "disable_web_page_preview=true" \
     -o "${resp_file}" \
     <<< "$(api sendMessage)"
 }
 
 build_safe_caption() {
-  local base_text="$1" sum_line="$2" max_len=1020
+  local base_text="$1" footer_text="$2" max_len=1020
   local full="${base_text}"
-  [[ -n "${sum_line}" ]] && full+=$'\n'"${sum_line}"
+  [[ -n "${footer_text}" ]] && full+=$'\n'"${footer_text}"
   if (( ${#full} <= max_len )); then
     printf '%s' "${full}"
     return 0
   fi
-  # Drop lines from the bottom of base_text before appending sum_line so HTML tags are never sliced mid-tag.
+  # Drop lines from the bottom of base_text before appending reserved footer lines
+  # (hashtags + sha256) so HTML tags are never sliced mid-tag and hashtags stay intact.
   local budget out="" line
-  budget=$(( max_len - ${#sum_line} - 2 ))
+  budget=$(( max_len - ${#footer_text} - 2 ))
+  if (( budget < 64 )); then
+    truncate_html_text "${full}" "${max_len}"
+    return 0
+  fi
   while IFS= read -r line; do
     if [[ -z "${out}" ]]; then
-      out="${line}"
+      if (( ${#line} <= budget )); then
+        out="${line}"
+      else
+        out="$(truncate_html_text "${line}" "${budget}")"
+        break
+      fi
     elif (( ${#out} + 1 + ${#line} <= budget )); then
       out+=$'\n'"${line}"
     else
       break
     fi
   done <<< "${base_text}"
-  [[ -n "${sum_line}" ]] && out+=$'\n'"${sum_line}"
+  [[ -n "${footer_text}" ]] && out+=$'\n'"${footer_text}"
   printf '%s' "${out}"
 }
 
+sum_line=""
+if [[ "${JOB_STATUS:-unknown}" == "success" && -n "${zip_path}" && -f "${zip_path}.sha256" ]]; then
+  zip_sum="$(awk '{print $1; exit}' "${zip_path}.sha256")"
+  [[ -n "${zip_sum}" ]] && sum_line="sha256: <code>$(html_escape "${zip_sum}")</code>"
+fi
+
+footer_lines=""
+[[ -n "${hashtag_line:-}" ]] && footer_lines="${hashtag_line}"
+if [[ -n "${sum_line}" ]]; then
+  footer_lines="${footer_lines:+${footer_lines}$'\n'}${sum_line}"
+fi
+
 send_document() {
-  local sum="" sum_line="" caption="" extra_args=()
-  if [[ -f "${zip_path}.sha256" ]]; then
-    sum="$(awk '{print $1; exit}' "${zip_path}.sha256")"
-    [[ -n "${sum}" ]] && sum_line="sha256: <code>$(html_escape "${sum}")</code>"
-  fi
-  caption="$(build_safe_caption "${text}" "${sum_line}")"
+  local caption="" extra_args=()
+  caption="$(build_safe_caption "${text}" "${footer_lines}")"
   if [[ -n "${topic_id}" ]]; then
     extra_args+=(--form-string "message_thread_id=${topic_id}")
   fi
@@ -535,7 +652,7 @@ send_document() {
     <<< "$(api sendDocument)"
 }
 
-if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_lc}" != "false" && -s "${zip_path}" ]]; then
+if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_enabled}" == "true" && -s "${zip_path}" ]]; then
   size="$(stat -c%s "${zip_path}")"
   if (( size <= max_zip_bytes )); then
     if send_document; then
@@ -545,9 +662,13 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_lc}" != "false" && -s
     fi
     echo "::warning::Telegram zip upload failed; sending the text message instead"
   else
-    text+=$'\n'"The zip is $(( size / 1048576 )) MB, too large for Telegram. Download it from the run page."
+    oversize_note="The zip is $(( size / 1048576 )) MB, too large for Telegram. Download it from the run page."
+    [[ -n "${RUN_URL:-}" ]] && oversize_note+=$'\n'"$(html_escape "${RUN_URL}")"
+    text+=$'\n'"${oversize_note}"
   fi
 fi
+
+[[ -n "${footer_lines}" ]] && text+=$'\n'"${footer_lines}"
 
 if send_message; then
   echo "Telegram notification sent"
