@@ -270,59 +270,61 @@ def render_telegram_html(
     include_links: bool = False,
 ) -> str:
     esc = html.escape
-    period = f"{since.strftime('%d %b')} – {now.strftime('%d %b %Y')}"
-    lines = [f"🗞 <b>Weekly Kernel Digest</b> ({esc(period)})", ""]
+    period = f"{since.strftime('%d %b')} - {now.strftime('%d %b %Y')}"
+    lines = [f"<b>Weekly Kernel Digest</b> ({esc(period)})", ""]
 
     # 1. Releases this week
     if releases:
         total_dl = sum(int(r.get("downloads") or 0) for r in releases)
-        dl_note = f" · ↓ {total_dl} downloads" if total_dl > 0 else ""
-        lines.append(f"📦 <b>Releases Minggu Ini ({len(releases)}{esc(dl_note)})</b>")
+        dl_note = f", {total_dl} downloads" if total_dl > 0 else ""
+        lines.append(f"<b>Releases ({len(releases)}{esc(dl_note)})</b>")
         for r in releases[:8]:
             title = esc(str(r.get("title") or r.get("tag") or ""))
             url = esc(str(r.get("url") or ""))
             date_s = esc(str(r.get("date") or ""))
             if include_links and url:
-                lines.append(f"• <a href=\"{url}\">{title}</a> ({date_s})")
+                lines.append(f"- <a href=\"{url}\">{title}</a> ({date_s})")
             else:
-                lines.append(f"• <b>{title}</b> ({date_s})")
+                lines.append(f"- {title} ({date_s})")
         if len(releases) > 8:
-            lines.append(f"• …dan {len(releases) - 8} release lainnya")
+            lines.append(f"- +{len(releases) - 8} more")
     else:
-        lines.append("📦 <b>Releases Minggu Ini</b>: belum ada rilis baru minggu ini.")
+        lines.append("<b>Releases</b>: none this week")
     lines.append("")
 
     # 2. Upstream ROM tree commits
     active = [u for u in upstream if int(u.get("commits") or 0) > 0]
-    lines.append("🔥 <b>Aktivitas Upstream Kernel</b>")
+    lines.append("<b>Upstream</b>")
     if active:
         active.sort(key=lambda x: (-int(x.get("commits") or 0), str(x.get("display") or "")))
         for u in active[:8]:
-            cnt = f"{u['commits']}+" if u.get("capped") else str(u["commits"])
-            head_note = f" — <code>{esc(u['latest_sha'])}</code> {esc(u['latest_msg'])}" if u.get("latest_sha") else ""
-            lines.append(f"• <b>{esc(u['display'])}</b>: {cnt} commit baru{head_note}")
+            count = int(u["commits"])
+            cnt = f"{count}+" if u.get("capped") else str(count)
+            noun = "commit" if (count == 1 and not u.get("capped")) else "commits"
+            head_note = f" (<code>{esc(u['latest_sha'])}</code> {esc(u['latest_msg'])})" if u.get("latest_sha") else ""
+            lines.append(f"- <b>{esc(u['display'])}</b>: {cnt} {noun}{head_note}")
     else:
-        lines.append("• Minggu tenang — belum ada commit baru di tree ROM terpantau.")
+        lines.append("- No new commits across tracked ROM trees")
     lines.append("")
 
     # 3. Root managers & patch ecosystem
-    lines.append("🛡️ <b>Root Managers &amp; Patches</b>")
+    lines.append("<b>Managers &amp; Patches</b>")
     active_mgrs = [m for m in ecosystem.get("managers", []) if int(m.get("commits") or 0) > 0]
     if active_mgrs:
         parts = [
-            f"{esc(m['display'])} ({m['commits']}{'+' if m.get('capped') else ''} commit)"
+            f"{esc(m['display'])} ({m['commits']}{'+' if m.get('capped') else ''})"
             for m in active_mgrs
         ]
-        lines.append("• Update minggu ini: " + ", ".join(parts))
+        lines.append("- Updates: " + ", ".join(parts))
     else:
-        lines.append("• Semua root manager stabil (tidak ada commit baru minggu ini).")
+        lines.append("- Managers: no new commits")
     pins = []
     if ecosystem.get("susfs_stable"):
         pins.append(f"SUSFS stable <code>{esc(ecosystem['susfs_stable'])}</code>")
     if ecosystem.get("nomount_stable"):
         pins.append(f"NoMount <code>{esc(ecosystem['nomount_stable'])}</code>")
     if pins:
-        lines.append("• Pin aktif: " + " · ".join(pins))
+        lines.append("- Pins: " + " · ".join(pins))
 
     lines.extend(["", "#weekly #digest #marble"])
     out: list[str] = []
@@ -383,9 +385,9 @@ def send_digest_telegram(
     row: list[dict[str, str]] = []
     if include_buttons:
         if repo and "/" in repo:
-            row.append({"text": "📦 Releases", "url": f"https://github.com/{repo.strip('/')}/releases"})
+            row.append({"text": "Releases", "url": f"https://github.com/{repo.strip('/')}/releases"})
         if hub_url.strip().startswith("https://"):
-            row.append({"text": "🌐 Hub", "url": hub_url.strip()})
+            row.append({"text": "Hub", "url": hub_url.strip()})
     reply_markup = json.dumps({"inline_keyboard": [row]}, separators=(",", ":")) if row else ""
 
     targets = gh_http.parse_telegram_targets(chat_ids_raw, default_topic)

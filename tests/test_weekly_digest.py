@@ -113,16 +113,18 @@ class WeeklyDigestTests(unittest.TestCase):
             upstream=upstream,
             ecosystem=ecosystem,
         )
-        self.assertIn("Weekly Kernel Digest", tg_html)
+        self.assertIn("<b>Weekly Kernel Digest</b>", tg_html)
         self.assertIn("marble-crdroid-kernelsu", tg_html)
         self.assertNotIn("github.com", tg_html)
         self.assertIn("crDroid", tg_html)
-        self.assertIn("2 commit baru", tg_html)
+        self.assertIn("2 commits", tg_html)
         self.assertIn("Merge 5.10.277 &lt;tag&gt;", tg_html)
-        self.assertIn("KernelSU (1 commit)", tg_html)
+        self.assertIn("KernelSU (1)", tg_html)
         self.assertIn("45a05753", tg_html)
         self.assertIn("v2.3.1", tg_html)
         self.assertIn("#weekly #digest #marble", tg_html)
+        for emoji in ("🗞", "📦", "🔥", "🛡"):
+            self.assertNotIn(emoji, tg_html)
 
         md = wd.render_markdown_summary(
             repo="tekocheng/kernel-builder",
