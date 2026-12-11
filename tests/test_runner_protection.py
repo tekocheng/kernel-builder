@@ -56,7 +56,7 @@ class RunnerProtectionTests(unittest.TestCase):
         self.assertIn("/proc/self/oom_score_adj", build_sh)
         self.assertIn("unset LOCALVERSION LD", build_sh)
         self.assertIn('"--thinlto-cache-dir=${cache}"', build_sh)
-        self.assertIn("all|build-kernel|menu-stock|menu-manager)", build_sh)
+        self.assertIn("all|build-kernel|menu-stock|menu-manager|menu-package)", build_sh)
         for mod in BUILD_MODULES:
             proc = subprocess.run(["bash", "-n", str(mod)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, f"{mod}: {proc.stderr}")
