@@ -9,6 +9,7 @@ when a new SUSFS release or upstream KernelSU sync commit is found.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import os
 import re
@@ -60,11 +61,29 @@ def extract_version_bump(title_or_msg: str) -> str:
     return f"v{match.group(1)}" if match else ""
 
 
+def _parse_iso_dt(value: str) -> dt.datetime | None:
+    s = str(value or "").strip()
+    if not s:
+        return None
+    try:
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        parsed = dt.datetime.fromisoformat(s)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt.timezone.utc)
+        return parsed.astimezone(dt.timezone.utc)
+    except ValueError:
+        return None
+
+
 def evaluate_branch(
     branch: str,
     pinned_ref: str,
     pinned_ksu_ref: str,
     commits: list[dict],
+    *,
+    now: dt.datetime | None = None,
+    tip_window_hours: int = 13,
 ) -> dict[str, object]:
     if not commits:
         return {
@@ -76,6 +95,8 @@ def evaluate_branch(
             "latest_release_ref": "",
             "latest_release_version": "",
             "recommended_ksu_ref": "",
+            "recent_tip_commits": [],
+            "has_daily_tip_commits": False,
             "status": "error",
             "status_label": "No commits returned",
             "has_update": False,
@@ -146,6 +167,24 @@ def evaluate_branch(
         status_label = "Up to date"
         has_update = False
 
+    # Collect fresh commits newer than the pinned stable commit within the rolling 12h+buffer window
+    # so daily SUSFS fixes/updates notify admin without repeating stale commits on subsequent runs.
+    recent_tip_commits: list[dict[str, str]] = []
+    if tip_window_hours > 0:
+        ref_now = now or dt.datetime.now(dt.timezone.utc)
+        cutoff = ref_now - dt.timedelta(hours=tip_window_hours)
+        scan_slice = commits[:pinned_idx] if pinned_idx is not None else commits[:10]
+        for commit in scan_slice:
+            ts = _parse_iso_dt(str(commit.get("committed_date") or commit.get("created_at") or commit.get("authored_date") or ""))
+            if ts is None or ts < cutoff:
+                continue
+            sha = str(commit.get("id", "")).lower()
+            title = str(commit.get("title", "")).strip()
+            if sha:
+                recent_tip_commits.append({"sha": sha[:8], "title": title})
+            if len(recent_tip_commits) >= 5:
+                break
+
     return {
         "branch": branch,
         "pinned_ref": pinned_ref_l,
@@ -156,6 +195,8 @@ def evaluate_branch(
         "latest_release_version": latest_release_version,
         "recommended_susfs_ref": recommended_susfs_ref,
         "recommended_ksu_ref": recommended_ksu_ref,
+        "recent_tip_commits": recent_tip_commits,
+        "has_daily_tip_commits": bool(recent_tip_commits),
         "status": status,
         "status_label": status_label,
         "has_update": has_update,
@@ -165,6 +206,9 @@ def evaluate_branch(
 def check_all_branches(
     patch_config_path: Path,
     fetcher: Callable[[str, str], list[dict]] = fetch_gitlab_commits,
+    *,
+    now: dt.datetime | None = None,
+    tip_window_hours: int = 13,
 ) -> list[dict[str, object]]:
     config = json.loads(patch_config_path.read_text(encoding="utf-8"))
     susfs = config["susfs"]
@@ -185,6 +229,8 @@ def check_all_branches(
                 refs.get(branch, default_ref),
                 ksu_refs.get(branch, default_ksu),
                 commits,
+                now=now,
+                tip_window_hours=tip_window_hours,
             )
         )
     return results
@@ -252,7 +298,13 @@ def render_step_summary(results: list[dict[str, object]]) -> str:
 
 def render_telegram_message(results: list[dict[str, object]], run_url: str = "") -> str:
     any_update = any(bool(item["has_update"]) for item in results)
-    header = "SUSFS Stable update detected" if any_update else "SUSFS Stable pins are up to date"
+    any_tip = any(bool(item.get("has_daily_tip_commits")) for item in results)
+    if any_update:
+        header = "SUSFS Stable update detected"
+    elif any_tip:
+        header = "SUSFS daily commit(s) detected"
+    else:
+        header = "SUSFS Stable pins are up to date"
     lines = [header]
     for item in results:
         branch = str(item["branch"])
@@ -260,10 +312,15 @@ def render_telegram_message(results: list[dict[str, object]], run_url: str = "")
         pinned = str(item["pinned_ref"])[:12] or "n/a"
         target_ref = (str(item["latest_release_ref"]) or str(item["latest_tip_ref"]))[:12] or "n/a"
         ksu_ref = str(item["recommended_ksu_ref"])[:12]
-        line = f"• {branch}: {status_label} (pinned {pinned} -> {target_ref})"
+        line = f"- {branch}: {status_label} (pinned {pinned} -> {target_ref})"
         if ksu_ref:
             line += f" | KSU {ksu_ref}"
         lines.append(line)
+        for c in item.get("recent_tip_commits") or []:  # type: ignore[union-attr]
+            sha = str(c.get("sha") or "")
+            title = str(c.get("title") or "")
+            if sha:
+                lines.append(f"  - {sha} {title}".rstrip())
     if run_url:
         lines.append(run_url)
     return "\n".join(lines)
@@ -350,13 +407,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--step-summary", type=Path, default=None, help="Append Markdown report to this file")
     parser.add_argument("--send-telegram", action="store_true", help="Send Telegram notification when updates are found")
     parser.add_argument("--notify-always", action="store_true", help="Send Telegram notification even when up to date")
+    parser.add_argument(
+        "--notify-tip-hours",
+        type=int,
+        default=13,
+        help="Notify Telegram when new non-release SUSFS commits were pushed within the last N hours (0 disables; default 13 for 12h cron)",
+    )
     parser.add_argument("--write-config", action="store_true", help="Update --config in place when updates are found")
     parser.add_argument("--pr-body-out", type=Path, default=None, help="Write Markdown PR body to this file")
     parser.add_argument("--github-output", type=Path, default=None, help="Append has_update/config_updated outputs here")
     parser.add_argument("--run-url", default="", help="Optional workflow run URL to include in alerts and PR body")
     args = parser.parse_args(argv)
 
-    results = check_all_branches(args.config)
+    tip_hours = max(0, args.notify_tip_hours)
+    results = check_all_branches(args.config, tip_window_hours=tip_hours)
     summary_md = render_step_summary(results)
     print(summary_md)
 
@@ -365,6 +429,7 @@ def main(argv: list[str] | None = None) -> int:
             fh.write(summary_md)
 
     any_update = any(bool(item["has_update"]) for item in results)
+    any_tip_commit = tip_hours > 0 and any(bool(item.get("has_daily_tip_commits")) for item in results)
     config_updated = False
     if args.write_config and any_update:
         config_updated = apply_updates_to_patch_config(args.config, results)
@@ -380,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
             fh.write(f"has_update={'true' if any_update else 'false'}\n")
             fh.write(f"config_updated={'true' if config_updated else 'false'}\n")
 
-    if args.send_telegram and (any_update or args.notify_always):
+    if args.send_telegram and (any_update or any_tip_commit or args.notify_always):
         msg = render_telegram_message(results, run_url=args.run_url)
         send_telegram_alert(
             os.environ.get("TELEGRAM_BOT_TOKEN", ""),
@@ -389,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
             default_topic=os.environ.get("TELEGRAM_TOPIC_ID", ""),
         )
     elif args.send_telegram:
-        print("No SUSFS stable updates found; skipping Telegram notification.")
+        print("No SUSFS stable updates or recent daily commits found; skipping Telegram notification.")
     return 0
 
 

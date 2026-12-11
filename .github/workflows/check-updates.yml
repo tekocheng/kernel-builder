@@ -2,7 +2,7 @@ name: Check SUSFS Stable Updates
 
 on:
   schedule:
-    - cron: "0 5 * * *"
+    - cron: "0 5,17 * * *"
   workflow_dispatch:
     inputs:
       notify_always:
@@ -57,6 +57,7 @@ jobs:
           fi
           python3 scripts/check_susfs_updates.py \
             --config config/patch.json \
+            --notify-tip-hours 13 \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
             --github-output "${GITHUB_OUTPUT}" \
             --send-telegram \

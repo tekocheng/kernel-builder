@@ -119,6 +119,8 @@ class CheckSusfsUpdatesTests(unittest.TestCase):
         wf = (ROOT / ".github" / "workflows" / "check-updates.yml").read_text(encoding="utf-8")
         self.assertIn("permissions:\n  contents: read", wf)
         self.assertIn("scripts/check_susfs_updates.py", wf)
+        self.assertIn('cron: "0 5,17 * * *"', wf)
+        self.assertIn("--notify-tip-hours 13", wf)
         self.assertIn("TELEGRAM_ADMIN_CHAT_ID", wf)
         self.assertNotIn("TELEGRAM_CHAT_ID", wf)
         self.assertNotIn("TELEGRAM_TOPIC_ID", wf)
@@ -163,6 +165,53 @@ class CheckSusfsUpdatesTests(unittest.TestCase):
             self.assertIn("config/patch.json", body)
             self.assertIn("https://github.com/example/run/9", body)
             self.assertIn("Validate Builder", body)
+
+    def test_daily_tip_commits_notify_only_within_window_without_triggering_pr(self) -> None:
+        import datetime as dt
+
+        now = dt.datetime(2026, 12, 11, 12, 0, tzinfo=dt.timezone.utc)
+        pinned_susfs = "a" * 40
+        pinned_ksu = "b" * 40
+        fresh_sha = "1" * 40
+        stale_sha = "2" * 40
+
+        fresh_commits = [
+            {
+                "id": fresh_sha,
+                "title": "KernelSU: sucompat: Fix cred leak",
+                "message": "KernelSU: sucompat: Fix cred leak",
+                "committed_date": "2026-12-11T08:00:00Z",
+            },
+            {
+                "id": pinned_susfs,
+                "title": "Bump version to v2.4.0",
+                "message": f"Bump version to v2.4.0\nhttps://github.com/tiann/KernelSU/commit/{pinned_ksu}",
+                "committed_date": "2026-12-01T00:00:00Z",
+            },
+        ]
+        res_fresh = checker.evaluate_branch(
+            "gki-android12-5.10", pinned_susfs, pinned_ksu, fresh_commits, now=now, tip_window_hours=13
+        )
+        self.assertFalse(res_fresh["has_update"])
+        self.assertTrue(res_fresh["has_daily_tip_commits"])
+        msg = checker.render_telegram_message([res_fresh])
+        self.assertIn("SUSFS daily commit(s) detected", msg)
+        self.assertIn(f"{fresh_sha[:8]} KernelSU: sucompat: Fix cred leak", msg)
+
+        stale_commits = [
+            {
+                "id": stale_sha,
+                "title": "Old non-release fix",
+                "message": "Old non-release fix",
+                "committed_date": "2026-12-09T00:00:00Z",
+            },
+            fresh_commits[1],
+        ]
+        res_stale = checker.evaluate_branch(
+            "gki-android12-5.10", pinned_susfs, pinned_ksu, stale_commits, now=now, tip_window_hours=13
+        )
+        self.assertFalse(res_stale["has_update"])
+        self.assertFalse(res_stale["has_daily_tip_commits"])
 
 
 if __name__ == "__main__":
