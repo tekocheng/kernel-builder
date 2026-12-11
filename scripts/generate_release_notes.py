@@ -408,7 +408,6 @@ def generate_release_notes(
     fingerprint: str = "",
     diff_markdown: str = "",
     repository: str = "",
-    restore_zip: Path | None = None,
 ) -> str:
     managers_cfg = json.loads(managers_json.read_text(encoding="utf-8")) if managers_json.is_file() else {}
     std_manifests = sorted(artifacts_dir.rglob("build-manifest.json"))
@@ -457,21 +456,6 @@ def generate_release_notes(
             ]
         )
 
-    if restore_zip is not None and restore_zip.is_file():
-        r_sha_file = restore_zip.with_name(restore_zip.name + ".sha256")
-        r_sha = r_sha_file.read_text(encoding="utf-8").split()[0] if r_sha_file.is_file() else ""
-        r_meta = f"`{restore_zip.name}` (`{_fmt_mib(restore_zip.stat().st_size)}`)"
-        if r_sha:
-            r_meta += f" · SHA-256: `{r_sha}`"
-        lines.extend(
-            [
-                "### Recovery / Restore Backup",
-                "",
-                f"Flash {r_meta} in Recovery or a kernel flasher to restore your backed-up boot image from `/sdcard/<device>-kernel-backup/` for the active slot (no PC/fastboot required) and clean up builder `service.d` scripts.",
-                "",
-            ]
-        )
-
     verify_line = "Verify downloads with `sha256sum -c <filename>.zip.sha256` before flashing."
     if repository and "/" in repository:
         verify_line = (
@@ -507,7 +491,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repository", default="", help="Optional GitHub repository (owner/repo) for SLSA verify command")
     parser.add_argument("--title-out", type=Path, default=None, help="Optional destination file for auto-generated release title")
     parser.add_argument("--fallback-title", default="", help="Fallback release title if no manifests are found")
-    parser.add_argument("--restore-zip", type=Path, default=None, help="Optional restore-boot-<device>.zip path to document in notes")
     args = parser.parse_args(argv)
 
     diff_md = ""
@@ -523,7 +506,6 @@ def main(argv: list[str] | None = None) -> int:
         fingerprint=args.fingerprint,
         diff_markdown=diff_md,
         repository=args.repository,
-        restore_zip=args.restore_zip,
     )
     args.output.write_text(notes, encoding="utf-8")
     if args.title_out is not None:

@@ -1,47 +1,252 @@
 # Shared AnyKernel3 helpers (inlined into anykernel.sh by scripts/render_ak3.py).
 #
-# Keep a copy of the current boot image before replacing it. If a non-empty
-# backup for the active slot already exists, skip creating another backup so the
-# original clean boot image is preserved and internal storage is not filled up.
+# Pure-POSIX sh + gzip DEFLATE ZIP writer (zero external zip/7za binaries required).
+_ak3_u16le() {
+  printf "\\$(printf '%03o' $(( $1 & 255 )))\\$(printf '%03o' $(( ($1 >> 8) & 255 )))"
+}
+
+_ak3_u32le() {
+  printf "\\$(printf '%03o' $(( $1 & 255 )))\\$(printf '%03o' $(( ($1 >> 8) & 255 )))\\$(printf '%03o' $(( ($1 >> 16) & 255 )))\\$(printf '%03o' $(( ($1 >> 24) & 255 )))"
+}
+
+_ak3_extract_kernel_banner() {
+  local target="$1" raw=""
+  [ -s "$target" ] || return 0
+  if command -v strings >/dev/null 2>&1; then
+    raw="$(strings "$target" 2>/dev/null | grep -m1 'Linux version ')"
+    if [ -z "$raw" ]; then
+      raw="$(gzip -dc "$target" 2>/dev/null | strings 2>/dev/null | grep -m1 'Linux version ')"
+    fi
+  fi
+  if [ -z "$raw" ]; then
+    raw="$(tr '\0' '\n' < "$target" 2>/dev/null | grep -m1 'Linux version ')"
+  fi
+  if [ -z "$raw" ]; then
+    raw="$(gzip -dc "$target" 2>/dev/null | tr '\0' '\n' 2>/dev/null | grep -m1 'Linux version ')"
+  fi
+  [ -n "$raw" ] && printf '%s\n' "$raw"
+}
+
+_ak3_sha1_file() {
+  local f="$1"
+  [ -s "$f" ] || return 1
+  if command -v sha1sum >/dev/null 2>&1; then
+    sha1sum "$f" 2>/dev/null | awk '{print $1}'
+  elif command -v sha1 >/dev/null 2>&1; then
+    sha1 "$f" 2>/dev/null | awk '{print $1}'
+  else
+    return 1
+  fi
+}
+
+# Returns 0 when the currently installed kernel in split_img is already from this builder.
+_ak3_is_our_kernel() {
+  local old_kimg="$1" backup_dir="$2" cur_sha="" marker_file="" saved_sha="" id_file="" identity="" banner=""
+  [ -s "$old_kimg" ] || return 1
+
+  cur_sha="$(_ak3_sha1_file "$old_kimg" 2>/dev/null || true)"
+  if [ -n "$cur_sha" ]; then
+    for marker_file in \
+      "${backup_dir}/.last-flashed${SLOT:-}.sha1" \
+      "${KB_ADB_DIR:-/data/adb}/.kb-last-flashed${SLOT:-}.sha1"; do
+      if [ -s "$marker_file" ]; then
+        saved_sha="$(awk '{print $1; exit}' "$marker_file" 2>/dev/null || true)"
+        if [ -n "$saved_sha" ] && [ "$saved_sha" = "$cur_sha" ]; then
+          return 0
+        fi
+      fi
+    done
+  fi
+
+  id_file="${AKHOME:-.}/extras/restore/builder-identity.txt"
+  if [ -s "$id_file" ]; then
+    identity="$(tr -d '\r\n' < "$id_file" 2>/dev/null || true)"
+    if [ -n "$identity" ]; then
+      banner="$(_ak3_extract_kernel_banner "$old_kimg")"
+      case "$banner" in
+        *"(${identity})"*) return 0 ;;
+      esac
+    fi
+  fi
+  return 1
+}
+
+# Build a self-contained, directly-flashable AnyKernel3 restore ZIP from the original kernel image.
+_ak3_build_restore_zip() {
+  local old_kimg="$1" dest_zip="$2" restore_dir="${AKHOME:-.}/extras/restore" tools_dir="${BIN:-${AKHOME:-.}/tools}"
+  local work_dir="" cd_file="" gz_file="" tr_file="" crc_file="" usz_file=""
+  local offset=0 count=0 cd_sz=0 img_entry="Image" tool_f="" tool_name=""
+  [ -s "$old_kimg" ] || return 1
+  [ -s "${restore_dir}/anykernel.sh" ] || return 1
+  [ -s "${restore_dir}/META-INF/com/google/android/update-binary" ] || return 1
+  [ -s "${restore_dir}/META-INF/com/google/android/updater-script" ] || return 1
+  [ -s "${tools_dir}/ak3-core.sh" ] || return 1
+
+  work_dir="${dest_zip}.work"
+  rm -rf "$work_dir" "${dest_zip}.tmp" 2>/dev/null || true
+  mkdir -p "$work_dir" 2>/dev/null || return 1
+  cd_file="${work_dir}/cd.bin"
+  gz_file="${work_dir}/cur.gz"
+  tr_file="${work_dir}/tr.bin"
+  crc_file="${work_dir}/crc.bin"
+  usz_file="${work_dir}/usz.bin"
+  : > "${dest_zip}.tmp" || { rm -rf "$work_dir"; return 1; }
+  : > "$cd_file"
+
+  _ak3_zip_add() {
+    local src="$1" name="$2" mode="$3" gz_sz=0 comp_sz=0 name_len=0
+    [ -f "$src" ] || return 1
+    (gzip -n -c < "$src" > "$gz_file" 2>/dev/null) || gzip -c < "$src" > "$gz_file" 2>/dev/null || return 1
+    gz_sz="$(wc -c < "$gz_file" 2>/dev/null | tr -d '[:space:]')"
+    case "$gz_sz" in
+      ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$gz_sz" -ge 18 ] || return 1
+    comp_sz=$(( gz_sz - 18 ))
+    name_len="${#name}"
+    tail -c 8 "$gz_file" > "$tr_file" 2>/dev/null || return 1
+    head -c 4 "$tr_file" > "$crc_file" 2>/dev/null || return 1
+    tail -c 4 "$tr_file" > "$usz_file" 2>/dev/null || return 1
+
+    printf '\120\113\003\004\024\000\000\000\010\000\000\000\041\134' >> "${dest_zip}.tmp"
+    cat "$crc_file" >> "${dest_zip}.tmp"
+    _ak3_u32le "$comp_sz" >> "${dest_zip}.tmp"
+    cat "$usz_file" >> "${dest_zip}.tmp"
+    _ak3_u16le "$name_len" >> "${dest_zip}.tmp"
+    printf '\000\000' >> "${dest_zip}.tmp"
+    printf '%s' "$name" >> "${dest_zip}.tmp"
+    if [ "$comp_sz" -gt 0 ]; then
+      tail -c +11 "$gz_file" | head -c "$comp_sz" >> "${dest_zip}.tmp" || return 1
+    fi
+
+    printf '\120\113\001\002\024\003\024\000\000\000\010\000\000\000\041\134' >> "$cd_file"
+    cat "$crc_file" >> "$cd_file"
+    _ak3_u32le "$comp_sz" >> "$cd_file"
+    cat "$usz_file" >> "$cd_file"
+    _ak3_u16le "$name_len" >> "$cd_file"
+    printf '\000\000\000\000\000\000\000\000' >> "$cd_file"
+    if [ "$mode" = "755" ]; then
+      printf '\000\000\355\201' >> "$cd_file"
+    else
+      printf '\000\000\244\201' >> "$cd_file"
+    fi
+    _ak3_u32le "$offset" >> "$cd_file"
+    printf '%s' "$name" >> "$cd_file"
+
+    offset=$(( offset + 30 + name_len + comp_sz ))
+    count=$(( count + 1 ))
+    return 0
+  }
+
+  if gzip -t "$old_kimg" 2>/dev/null; then
+    img_entry="Image.gz"
+  fi
+
+  _ak3_zip_add "${restore_dir}/META-INF/com/google/android/update-binary" "META-INF/com/google/android/update-binary" "755" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
+  _ak3_zip_add "${restore_dir}/META-INF/com/google/android/updater-script" "META-INF/com/google/android/updater-script" "644" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
+  _ak3_zip_add "${restore_dir}/anykernel.sh" "anykernel.sh" "755" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
+  _ak3_zip_add "${tools_dir}/ak3-core.sh" "tools/ak3-core.sh" "755" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
+  for tool_f in "${tools_dir}/busybox"* "${tools_dir}/magiskboot"*; do
+    [ -f "$tool_f" ] || continue
+    tool_name="${tool_f##*/}"
+    _ak3_zip_add "$tool_f" "tools/${tool_name}" "755" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
+  done
+  _ak3_zip_add "$old_kimg" "$img_entry" "644" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
+
+  cd_sz="$(wc -c < "$cd_file" 2>/dev/null | tr -d '[:space:]')"
+  cat "$cd_file" >> "${dest_zip}.tmp" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
+  printf '\120\113\005\006\000\000\000\000' >> "${dest_zip}.tmp"
+  _ak3_u16le "$count" >> "${dest_zip}.tmp"
+  _ak3_u16le "$count" >> "${dest_zip}.tmp"
+  _ak3_u32le "$cd_sz" >> "${dest_zip}.tmp"
+  _ak3_u32le "$offset" >> "${dest_zip}.tmp"
+  printf '\000\000' >> "${dest_zip}.tmp"
+
+  rm -rf "$work_dir" 2>/dev/null || true
+  mv -f "${dest_zip}.tmp" "$dest_zip" 2>/dev/null || { rm -f "${dest_zip}.tmp"; return 1; }
+  sync 2>/dev/null || true
+  return 0
+}
+
+# Record SHA-1 of the kernel image we just flashed so future updates recognize our own kernel
+# and skip creating redundant backups (even if the user moved the original backup ZIP off /sdcard).
+record_flashed_kernel_marker() {
+  local dev_name backup_dir new_kimg="" new_sha="" c=""
+  dev_name="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
+  [ -n "$dev_name" ] || dev_name="marble"
+  backup_dir="${BACKUP_BASE_DIR:-/sdcard}/${dev_name}-kernel-backup"
+  for c in "${AKHOME:-.}/Image" "${AKHOME:-.}/Image.gz" "${AKHOME:-.}/Image.gz-dtb"; do
+    if [ -s "$c" ]; then new_kimg="$c"; break; fi
+  done
+  [ -s "$new_kimg" ] || return 0
+  new_sha="$(_ak3_sha1_file "$new_kimg" 2>/dev/null || true)"
+  [ -n "$new_sha" ] || return 0
+  if mkdir -p "$backup_dir" 2>/dev/null; then
+    printf '%s\n' "$new_sha" > "${backup_dir}/.last-flashed${SLOT:-}.sha1" 2>/dev/null || true
+  fi
+  if [ -d "${KB_ADB_DIR:-/data/adb}" ]; then
+    printf '%s\n' "$new_sha" > "${KB_ADB_DIR:-/data/adb}/.kb-last-flashed${SLOT:-}.sha1" 2>/dev/null || true
+  fi
+}
+
+# Automatically back up the device's original kernel as a flashable restore .zip on FIRST install.
+# Skips automatically when the device is already running our builder's kernel or when a backup
+# for the active slot already exists.
 backup_current_boot() {
-  local dev_name backup_base backup_dir existing candidate stamp backup_img
-  local boot_bytes boot_kb need_kb avail_kb check_dir
+  local dev_name backup_base backup_dir existing candidate stamp backup_zip backup_img
+  local split_dir old_kimg="" src_bytes src_kb need_kb avail_kb check_dir
 
   dev_name="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
   [ -n "$dev_name" ] || dev_name="marble"
   backup_base="${BACKUP_BASE_DIR:-/sdcard}"
   backup_dir="${backup_base}/${dev_name}-kernel-backup"
+  split_dir="${SPLITIMG:-${AKHOME:-.}/split_img}"
+
+  for candidate in "${split_dir}/kernel" "${split_dir}/"*-kernel; do
+    if [ -s "$candidate" ]; then old_kimg="$candidate"; break; fi
+  done
+
+  ui_print " ";
+  if [ -s "$old_kimg" ] && type _ak3_is_our_kernel >/dev/null 2>&1 && _ak3_is_our_kernel "$old_kimg" "$backup_dir"; then
+    ui_print "Current kernel is already from this builder; skipping backup.";
+    return 0;
+  fi;
 
   existing=""
-  for candidate in "${backup_dir}/boot-${dev_name}${SLOT:-}-"*.img "${backup_dir}/boot-${dev_name}${SLOT:-}.img"; do
+  for candidate in \
+    "${backup_dir}/restore-kernel-${dev_name}${SLOT:-}-"*.zip \
+    "${backup_dir}/boot-${dev_name}${SLOT:-}-"*.img \
+    "${backup_dir}/boot-${dev_name}${SLOT:-}.img"; do
     if [ -s "$candidate" ]; then
       existing="$candidate"
       break
     fi
   done
 
-  ui_print " ";
   if [ -n "$existing" ]; then
-    ui_print "Existing boot backup found, skipping backup:";
+    ui_print "Existing restore backup found, skipping backup:";
     ui_print "$existing";
-    ui_print "Restore: fastboot flash boot${SLOT:-} $existing";
+    case "$existing" in
+      *.zip) ui_print "Restore: flash this ZIP in Recovery or a kernel flasher." ;;
+      *) ui_print "Restore: fastboot flash boot${SLOT:-} $existing" ;;
+    esac
     return 0;
   fi;
 
-  if [ ! -s "$BOOTIMG" ]; then
-    ui_print "Warning: boot backup skipped (boot image unavailable). Continuing.";
+  if [ ! -s "$old_kimg" ] && [ ! -s "${BOOTIMG:-}" ]; then
+    ui_print "Warning: kernel backup skipped (boot image unavailable). Continuing.";
     return 0;
   fi;
 
-  boot_bytes="$(wc -c < "$BOOTIMG" 2>/dev/null | tr -d '[:space:]')"
-  case "$boot_bytes" in
-    ''|*[!0-9]*) boot_kb=65536 ;;
-    *) boot_kb=$(( (boot_bytes + 1023) / 1024 )) ;;
+  src_bytes="$(wc -c < "${old_kimg:-$BOOTIMG}" 2>/dev/null | tr -d '[:space:]')"
+  case "$src_bytes" in
+    ''|*[!0-9]*) src_kb=65536 ;;
+    *) src_kb=$(( (src_bytes + 1023) / 1024 )) ;;
   esac
   if [ -n "${BACKUP_MIN_FREE_KB:-}" ]; then
     need_kb="$BACKUP_MIN_FREE_KB"
   else
-    need_kb=$(( boot_kb + 16384 ))
+    need_kb=$(( src_kb + 16384 ))
   fi
 
   check_dir="$backup_dir"
@@ -60,8 +265,29 @@ backup_current_boot() {
   fi
 
   stamp="$(date +%Y%m%d-%H%M%S 2>/dev/null || date +%s)";
-  backup_img="${backup_dir}/boot-${dev_name}${SLOT:-}-${stamp}.img";
 
+  # Preferred: build a self-contained flashable restore .zip (like Melt/Bouquet).
+  if [ -s "$old_kimg" ] && [ -s "${AKHOME:-.}/extras/restore/anykernel.sh" ] && type _ak3_build_restore_zip >/dev/null 2>&1; then
+    backup_zip="${backup_dir}/restore-kernel-${dev_name}${SLOT:-}-${stamp}.zip";
+    ui_print "First install detected: creating flashable restore ZIP...";
+    if mkdir -p "$backup_dir" 2>/dev/null && _ak3_build_restore_zip "$old_kimg" "$backup_zip"; then
+      ui_print "Restore ZIP saved:";
+      ui_print "$backup_zip";
+      ui_print "Flash this ZIP in Recovery or a kernel flasher to restore your original kernel.";
+      return 0;
+    else
+      rm -f "${backup_zip}.tmp" 2>/dev/null || true
+      rm -rf "${backup_zip}.work" 2>/dev/null || true
+      ui_print "Warning: could not build restore ZIP; falling back to raw boot.img backup.";
+    fi;
+  fi;
+
+  # Fallback: raw boot.img copy when restore template or split kernel is unavailable.
+  if [ ! -s "${BOOTIMG:-}" ]; then
+    ui_print "Warning: boot backup skipped (boot image unavailable). Continuing.";
+    return 0;
+  fi;
+  backup_img="${backup_dir}/boot-${dev_name}${SLOT:-}-${stamp}.img";
   ui_print "Backing up current boot image...";
   if mkdir -p "$backup_dir" 2>/dev/null && cp -f "$BOOTIMG" "${backup_img}.tmp" 2>/dev/null && mv -f "${backup_img}.tmp" "$backup_img" 2>/dev/null; then
     ui_print "Backup saved:";

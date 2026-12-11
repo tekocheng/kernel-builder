@@ -30,18 +30,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Build boot restore ZIP
-      continue-on-error: true
-      shell: bash
-      env:
-        ARTIFACTS_DIR: ${{ inputs.artifacts_dir }}
-      run: |
-        set -euo pipefail
-        rm -rf restore-out
-        python3 scripts/build_restore_zip.py \
-          --artifacts-dir "${ARTIFACTS_DIR}" \
-          --output-dir restore-out
-
     - name: Attest build provenance (SLSA)
       continue-on-error: true
       uses: actions/attest@v4
@@ -49,7 +37,6 @@ runs:
         subject-path: |
           ${{ inputs.artifacts_dir }}/**/*.zip
           ${{ inputs.artifacts_dir }}/**/*.img
-          restore-out/*.zip
 
     - name: Package OTA, compute diff & create GitHub release
       shell: bash
@@ -83,15 +70,6 @@ runs:
             files+=("${ota_file}")
           done < <(find ota-out -type f -name 'ota*.json' | sort)
         fi
-        restore_zip=""
-        if [[ -d restore-out ]]; then
-          while IFS= read -r restore_file; do
-            files+=("${restore_file}")
-            if [[ -z "${restore_zip}" && "${restore_file}" == *.zip ]]; then
-              restore_zip="${restore_file}"
-            fi
-          done < <(find restore-out -type f \( -name 'restore-boot-*.zip' -o -name 'restore-boot-*.zip.sha256' \) | sort)
-        fi
         if (( ${#files[@]} == 0 )); then
           echo "::error::No release files were produced under ${ARTIFACTS_DIR}"
           exit 1
@@ -115,9 +93,6 @@ runs:
         )
         if [[ -n "${FINGERPRINT}" ]]; then
           notes_args+=(--fingerprint "${FINGERPRINT}")
-        fi
-        if [[ -n "${restore_zip}" ]]; then
-          notes_args+=(--restore-zip "${restore_zip}")
         fi
         python3 scripts/generate_release_notes.py "${notes_args[@]}"
 

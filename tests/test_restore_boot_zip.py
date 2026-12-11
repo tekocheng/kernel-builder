@@ -1,148 +1,150 @@
 #!/usr/bin/env python3
-"""Unit tests for the flashable boot-backup restore ZIP (ak3/restore-boot.sh & scripts/build_restore_zip.py)."""
+"""Unit tests for on-device first-install flashable restore ZIP backup in ak3/common.sh."""
 
 from __future__ import annotations
 
-import hashlib
-import json
-import re
+import gzip
 import subprocess
-import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
-import build_restore_zip as brz  # noqa: E402
-import generate_release_notes as grn  # noqa: E402
+COMMON_SH = ROOT / "ak3" / "common.sh"
+RESTORE_TPL = ROOT / "ak3" / "restore-boot.sh"
 
 
-def _make_donor_zip(path: Path) -> None:
-    with zipfile.ZipFile(path, "w") as zf:
-        zf.writestr("META-INF/com/google/android/update-binary", "#!/sbin/sh\n")
-        zf.writestr("META-INF/com/google/android/updater-script", "#Dummy\n")
-        zf.writestr("tools/ak3-core.sh", "# core\n")
-        zf.writestr("tools/busybox", b"ELF-busybox")
-        zf.writestr("tools/hpatchz", b"should-not-copy")
-        zf.writestr("Image", b"kernel-image-should-not-copy")
-        zf.writestr("anykernel.sh", "# old\n")
+def _make_ak3_env(root: Path, *, build_identity: str = "tekocheng@build-host") -> tuple[Path, Path, Path, Path]:
+    ak_home = root / "ak"
+    tools_dir = ak_home / "tools"
+    split_dir = ak_home / "split_img"
+    restore_dir = ak_home / "extras" / "restore"
+    meta_dir = restore_dir / "META-INF" / "com" / "google" / "android"
+    for d in (tools_dir, split_dir, meta_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    (ak_home / "anykernel.sh").write_text("device.name1=marble\ndevice.name2=marblein\n", encoding="utf-8")
+    (meta_dir / "update-binary").write_text("#!/sbin/sh\necho ak3\n", encoding="utf-8")
+    (meta_dir / "updater-script").write_text("#Dummy\n", encoding="utf-8")
+    (tools_dir / "ak3-core.sh").write_text("# core\n", encoding="utf-8")
+    (tools_dir / "busybox").write_bytes(b"ELF-busybox-stub")
+    (tools_dir / "magiskboot").write_bytes(b"ELF-magiskboot-stub")
+
+    rendered_restore = (
+        RESTORE_TPL.read_text(encoding="utf-8")
+        .replace("__KERNEL_STRING__", "Restore Original Kernel (marble)")
+        .replace("__DEVICE_NAME_1__", "marble")
+        .replace("__DEVICE_NAME_2__", "marblein")
+    )
+    (restore_dir / "anykernel.sh").write_text(rendered_restore, encoding="utf-8")
+    if build_identity:
+        (restore_dir / "builder-identity.txt").write_text(build_identity + "\n", encoding="utf-8")
+    return ak_home, tools_dir, split_dir, restore_dir
 
 
-def _extract_restore_function(script_text: str) -> str:
-    m = re.search(r"(?ms)^restore_boot_backup\(\) \{.*?^\}", script_text)
-    if not m:
-        raise AssertionError("restore_boot_backup() not found in rendered script")
-    return m.group(0)
-
-
-class RestoreBootZipTests(unittest.TestCase):
-    def test_build_restore_zip_reuses_donor_scaffold_and_renders_device_names(self) -> None:
+class OnDeviceRestoreZipBackupTests(unittest.TestCase):
+    def test_first_install_builds_valid_flashable_zip_and_skips_when_our_kernel_or_existing(self) -> None:
+        common_text = COMMON_SH.read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            artifacts = tmp / "artifacts" / "job1"
-            artifacts.mkdir(parents=True)
-            _make_donor_zip(artifacts / "marble-aospa-kernelsu-20261211.zip")
-            (artifacts / "build-manifest.json").write_text(
-                json.dumps({"device": {"key": "marble"}}),
-                encoding="utf-8",
-            )
-            out_dir = tmp / "restore-out"
-            zip_path = brz.build_restore_zip(tmp / "artifacts", out_dir, allow_clone_fallback=False)
-            self.assertEqual(zip_path.name, "restore-boot-marble.zip")
-            self.assertTrue(zip_path.is_file())
-
-            sha_file = out_dir / "restore-boot-marble.zip.sha256"
-            self.assertTrue(sha_file.is_file())
-            expected_sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-            self.assertEqual(sha_file.read_text(encoding="utf-8").strip(), f"{expected_sha}  restore-boot-marble.zip")
-
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                names = set(zf.namelist())
-                self.assertIn("META-INF/com/google/android/update-binary", names)
-                self.assertIn("tools/ak3-core.sh", names)
-                self.assertIn("tools/busybox", names)
-                self.assertIn("anykernel.sh", names)
-                self.assertNotIn("Image", names)
-                self.assertNotIn("tools/hpatchz", names)
-                ak_text = zf.read("anykernel.sh").decode("utf-8")
-                self.assertIn("device.name1=marble", ak_text)
-                self.assertIn("device.name2=marblein", ak_text)
-                self.assertNotIn("__DEVICE_NAME_1__", ak_text)
-
-            # Verify release notes document the restore ZIP cleanly
-            notes = grn.generate_release_notes(tmp / "artifacts", restore_zip=zip_path)
-            self.assertIn("### Recovery / Restore Backup", notes)
-            self.assertIn("restore-boot-marble.zip", notes)
-            self.assertIn(expected_sha, notes)
-
-    def test_restore_script_validates_backup_restores_boot_and_cleans_service_scripts(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            ak_home = tmp / "ak"
-            ak_home.mkdir()
-            rendered = brz._render_restore_script(ROOT / "ak3" / "restore-boot.sh", "marble", "marble", "marblein")
-            (ak_home / "anykernel.sh").write_text(rendered, encoding="utf-8")
-            fn_src = _extract_restore_function(rendered)
-
+            ak_home, tools_dir, split_dir, _ = _make_ak3_env(tmp)
             backup_base = tmp / "sdcard"
-            backup_dir = backup_base / "marble-kernel-backup"
-            backup_dir.mkdir(parents=True)
-            target_blk = tmp / "fake_boot_a.img"
-            target_blk.write_bytes(b"CURRENT!" + b"\x00" * 4088)
-            service_dir = tmp / "adb" / "service.d"
-            service_dir.mkdir(parents=True)
-            (service_dir / "ntsync.sh").write_text("#!/system/bin/sh\n", encoding="utf-8")
-            (service_dir / "kb-tweaks.sh").write_text("#!/system/bin/sh\n", encoding="utf-8")
+            adb_dir = tmp / "adb"
+            backup_base.mkdir()
+            adb_dir.mkdir()
 
-            def run_restore() -> subprocess.CompletedProcess[str]:
+            stock_kernel = b"\x00\x01Linux version 5.10.200-stock (android-build@abfarm) #1 SMP\x00" + b"\x5a" * 8192
+            our_new_kernel = b"\x00\x01Linux version 5.10.272-calcite (tekocheng@build-host) #1 SMP\x00" + b"\xa5" * 8192
+            (split_dir / "kernel").write_bytes(stock_kernel)
+            (ak_home / "Image").write_bytes(our_new_kernel)
+
+            def run_ak(cmd_tail: str) -> subprocess.CompletedProcess[str]:
                 return subprocess.run(
                     [
                         "sh",
                         "-c",
                         (
                             'ui_print() { echo "$1"; }\n'
-                            'abort() { echo "$1" >&2; exit 1; }\n'
                             f'AKHOME="{ak_home}"\n'
-                            'SLOT="_a"\n'
-                            f'BLOCK="{target_blk}"\n'
+                            f'BIN="{tools_dir}"\n'
+                            f'SPLITIMG="{split_dir}"\n'
                             f'BACKUP_BASE_DIR="{backup_base}"\n'
-                            f'RESTORE_SERVICE_DIR="{service_dir}"\n'
-                            'RESTORE_MIN_BYTES="64"\n'
-                            'RESTORE_ALLOW_FILE_TARGET="1"\n'
-                            f"{fn_src}\n"
-                            "restore_boot_backup\n"
+                            f'KB_ADB_DIR="{adb_dir}"\n'
+                            'BACKUP_MIN_FREE_KB="1"\n'
+                            'SLOT="_a"\n'
+                            f"{common_text}\n"
+                            f"{cmd_tail}\n"
                         ),
                     ],
                     capture_output=True,
                     text=True,
-                    check=False,
+                    check=True,
                 )
 
-            # 1. Missing backup aborts safely without modifying target_blk
-            res_missing = run_restore()
-            self.assertNotEqual(res_missing.returncode, 0)
-            self.assertIn("No boot backup found", res_missing.stderr)
-            self.assertTrue(target_blk.read_bytes().startswith(b"CURRENT!"))
+            # 1. First install over stock kernel creates a self-contained flashable restore .zip
+            first = run_ak("backup_current_boot\nrecord_flashed_kernel_marker")
+            self.assertIn("First install detected: creating flashable restore ZIP", first.stdout)
+            self.assertIn("Restore ZIP saved:", first.stdout)
+            backup_dir = backup_base / "marble-kernel-backup"
+            zips = list(backup_dir.glob("restore-kernel-marble_a-*.zip"))
+            self.assertEqual(len(zips), 1, first.stdout)
+            self.assertEqual(list(backup_dir.glob("*.tmp")), [])
+            self.assertEqual(list(backup_dir.glob("*.work")), [])
 
-            # 2. Invalid magic header aborts safely without modifying target_blk
-            bad_backup = backup_dir / "boot-marble_a-20261211-000001.img"
-            bad_backup.write_bytes(b"NOTABOOT" + b"\x11" * 128)
-            res_bad = run_restore()
-            self.assertNotEqual(res_bad.returncode, 0)
-            self.assertIn("Invalid Android boot image header", res_bad.stderr)
-            self.assertTrue(target_blk.read_bytes().startswith(b"CURRENT!"))
+            with zipfile.ZipFile(zips[0], "r") as zf:
+                self.assertIsNone(zf.testzip())
+                names = set(zf.namelist())
+                self.assertEqual(
+                    names,
+                    {
+                        "META-INF/com/google/android/update-binary",
+                        "META-INF/com/google/android/updater-script",
+                        "anykernel.sh",
+                        "tools/ak3-core.sh",
+                        "tools/busybox",
+                        "tools/magiskboot",
+                        "Image",
+                    },
+                )
+                self.assertEqual(zf.read("Image"), stock_kernel)
+                self.assertEqual((zf.getinfo("META-INF/com/google/android/update-binary").external_attr >> 16) & 0o777, 0o755)
+                self.assertEqual((zf.getinfo("anykernel.sh").external_attr >> 16) & 0o777, 0o755)
+                ak_inside = zf.read("anykernel.sh").decode("utf-8")
+                self.assertIn("device.name1=marble", ak_inside)
+                self.assertIn("flash_boot;", ak_inside)
 
-            # 3. Valid ANDROID! backup restores boot and deletes managed service.d scripts
-            good_payload = b"ANDROID!" + b"\x42" * 2040
-            bad_backup.write_bytes(good_payload)
-            res_ok = run_restore()
-            self.assertEqual(res_ok.returncode, 0, res_ok.stderr + res_ok.stdout)
-            self.assertEqual(target_blk.read_bytes(), good_payload)
-            self.assertFalse((service_dir / "ntsync.sh").exists())
-            self.assertFalse((service_dir / "kb-tweaks.sh").exists())
-            self.assertIn("Boot image restored successfully!", res_ok.stdout)
+            # 2. Updating while already running our flashed kernel skips backup EVEN if backup ZIP was moved off /sdcard
+            zips[0].unlink()
+            (split_dir / "kernel").write_bytes(our_new_kernel)
+            second = run_ak("backup_current_boot")
+            self.assertIn("Current kernel is already from this builder; skipping backup.", second.stdout)
+            self.assertEqual(list(backup_dir.glob("restore-kernel-*.zip")), [])
+
+            # 3. Even without SHA-1 markers, builder-identity.txt match skips backup for our kernel
+            for marker in (backup_dir / ".last-flashed_a.sha1", adb_dir / ".kb-last-flashed_a.sha1"):
+                if marker.exists():
+                    marker.unlink()
+            third = run_ak("backup_current_boot")
+            self.assertIn("Current kernel is already from this builder; skipping backup.", third.stdout)
+            self.assertEqual(list(backup_dir.glob("restore-kernel-*.zip")), [])
+
+            # 4. Flashing over a gzip-compressed foreign kernel packs it as Image.gz
+            gz_stock = gzip.compress(stock_kernel)
+            (split_dir / "kernel").write_bytes(gz_stock)
+            fourth = run_ak("backup_current_boot")
+            self.assertIn("Restore ZIP saved:", fourth.stdout)
+            gz_zips = list(backup_dir.glob("restore-kernel-marble_a-*.zip"))
+            self.assertEqual(len(gz_zips), 1)
+            with zipfile.ZipFile(gz_zips[0], "r") as zf:
+                self.assertIsNone(zf.testzip())
+                self.assertIn("Image.gz", zf.namelist())
+                self.assertEqual(zf.read("Image.gz"), gz_stock)
+
+            # 5. Re-flashing over another stock kernel while a restore ZIP already exists skips duplicating
+            fifth = run_ak("backup_current_boot")
+            self.assertIn("Existing restore backup found, skipping backup:", fifth.stdout)
+            self.assertEqual(len(list(backup_dir.glob("restore-kernel-marble_a-*.zip"))), 1)
 
 
 if __name__ == "__main__":

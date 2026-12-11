@@ -96,6 +96,36 @@ EOF
   fi
 }
 
+bundle_restore_extra() {
+  local ak_dir="$1"
+  local dev_key="${2:-${DEVICE:-marble}}"
+  local dev_1="${3:-${DEVICE_NAME_1:-marble}}"
+  local dev_2="${4:-${DEVICE_NAME_2:-}}"
+  local build_user="${5:-${KBUILD_BUILD_USER:-}}"
+  local build_host="${6:-${KBUILD_BUILD_HOST:-}}"
+  [[ -f "${ROOT}/ak3/restore-boot.sh" ]] || return 0
+  [[ -f "${ak_dir}/META-INF/com/google/android/update-binary" ]] || return 0
+  [[ -f "${ak_dir}/META-INF/com/google/android/updater-script" ]] || return 0
+  local rdir="${ak_dir}/extras/restore"
+  mkdir -p "${rdir}/META-INF/com/google/android"
+  cp -f "${ak_dir}/META-INF/com/google/android/update-binary" "${rdir}/META-INF/com/google/android/update-binary"
+  cp -f "${ak_dir}/META-INF/com/google/android/updater-script" "${rdir}/META-INF/com/google/android/updater-script"
+  chmod 755 "${rdir}/META-INF/com/google/android/update-binary"
+  AK_KERNEL_STRING="Restore Original Kernel (${dev_key})" \
+  AK_DEVICE_NAME_1="${dev_1}" \
+  AK_DEVICE_NAME_2="${dev_2}" \
+    python3 "${ROOT}/scripts/render_ak3.py" "${ROOT}/ak3/restore-boot.sh" "${rdir}/anykernel.sh"
+  if [[ -z "${dev_2}" ]]; then
+    sed -i '/^device\.name2=/d' "${rdir}/anykernel.sh"
+  fi
+  chmod 755 "${rdir}/anykernel.sh"
+  local user_lc="${build_user,,}"
+  if [[ -n "${build_user}" && -n "${build_host}" && "${user_lc}" != "kleaf" && "${user_lc}" != "android-build" && "${user_lc}" != "build-user" && "${user_lc}" != "root" ]]; then
+    printf '%s@%s\n' "${build_user}" "${build_host}" > "${rdir}/builder-identity.txt"
+  fi
+  log "Bundled on-device first-install restore ZIP template (extras/restore/)"
+}
+
 package_zip() {
   local ak="${ROOT}/ak3-work"
   rm -rf "${ak}"
@@ -134,6 +164,7 @@ package_zip() {
   fi
   bundle_ntsync_extra "${ak}" "${KERNEL_DIR}/out/.config"
   bundle_tweaks_extra "${ak}" "${KERNEL_DIR}/out/.config"
+  bundle_restore_extra "${ak}"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
   local name="${DEVICE}-${SOURCE_KEY}-${MANAGER}-${BUILD_DATE}.zip"
   (

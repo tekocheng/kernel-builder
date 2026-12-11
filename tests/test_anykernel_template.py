@@ -90,7 +90,7 @@ class AnyKernelTemplateTests(unittest.TestCase):
                 # existing backup must NOT be overwritten and no second file created.
                 boot_img.write_bytes(b"modified-custom-boot")
                 second = run_backup("_a")
-                self.assertIn("Existing boot backup found, skipping backup:", second.stdout)
+                self.assertIn("Existing restore backup found, skipping backup:", second.stdout)
                 self.assertEqual(len(list(backup_dir.glob("boot-marble_a-*.img"))), 1)
                 self.assertEqual(saved_a[0].read_bytes(), b"original-stock-boot")
 

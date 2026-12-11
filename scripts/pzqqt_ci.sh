@@ -635,6 +635,22 @@ stage_package() {
           "${has_mglru}" "${has_bbr}" "${has_zstd}" "${has_lz4}" > pzqqt-ak3/extras/tweaks.env
       fi
     fi
+    if [[ -f ak3/restore-boot.sh && -f pzqqt-ak3/META-INF/com/google/android/update-binary && -f pzqqt-ak3/META-INF/com/google/android/updater-script ]]; then
+      mkdir -p pzqqt-ak3/extras/restore/META-INF/com/google/android
+      cp -f pzqqt-ak3/META-INF/com/google/android/update-binary pzqqt-ak3/extras/restore/META-INF/com/google/android/update-binary
+      cp -f pzqqt-ak3/META-INF/com/google/android/updater-script pzqqt-ak3/extras/restore/META-INF/com/google/android/updater-script
+      chmod 755 pzqqt-ak3/extras/restore/META-INF/com/google/android/update-binary
+      AK_KERNEL_STRING="Restore Original Kernel (marble)" \
+      AK_DEVICE_NAME_1="marble" \
+      AK_DEVICE_NAME_2="marblein" \
+        python3 scripts/render_ak3.py ak3/restore-boot.sh pzqqt-ak3/extras/restore/anykernel.sh
+      chmod 755 pzqqt-ak3/extras/restore/anykernel.sh
+      local pzqqt_user_lc="${KBUILD_BUILD_USER:-}"
+      pzqqt_user_lc="${pzqqt_user_lc,,}"
+      if [[ -n "${KBUILD_BUILD_USER:-}" && -n "${KBUILD_BUILD_HOST:-}" && "${pzqqt_user_lc}" != "kleaf" && "${pzqqt_user_lc}" != "android-build" && "${pzqqt_user_lc}" != "build-user" && "${pzqqt_user_lc}" != "root" ]]; then
+        printf '%s@%s\n' "${KBUILD_BUILD_USER}" "${KBUILD_BUILD_HOST}" > pzqqt-ak3/extras/restore/builder-identity.txt
+      fi
+    fi
     rm -rf pzqqt-ak3/.git pzqqt-ak3/README.md "pzqqt-ak3/"*.placeholder
     (
       cd pzqqt-ak3

@@ -33,5 +33,6 @@ split_boot;
 backup_current_boot;
 show_flash_info;
 flash_boot;
+record_flashed_kernel_marker;
 handle_ntsync_boot_script;
 handle_post_boot_tweaks;
