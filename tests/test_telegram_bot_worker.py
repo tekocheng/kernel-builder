@@ -962,6 +962,93 @@ class TelegramBotWorkerTests(unittest.TestCase):
         ]
         self.assertEqual(matches, [], f"bot/worker.js must not contain emojis:\n" + "\n".join(matches))
 
+    def test_aospa_lkm_command_menu_and_workflow_parity(self) -> None:
+        lkm_cfg = json.loads((ROOT / "config" / "aospa-lkm.json").read_text(encoding="utf-8"))
+        lkm_wf = (ROOT / ".github" / "workflows" / "build-aospa-lkm.yml").read_text(encoding="utf-8")
+        declared_lkm_inputs = set(validate_mod.section_inputs(lkm_wf, "workflow_dispatch", "build-aospa-lkm.yml"))
+
+        out = self.run_node(
+            f"""
+            import worker, {{
+              LKM_BRANCHES,
+              LKM_VARIANTS,
+              parseLkmCommand,
+              decodeState,
+              applyStateAction,
+              encodeState,
+              renderMenu,
+              buildWorkflowPayload,
+            }} from {json.dumps(WORKER.as_uri())};
+
+            const cmdOk = parseLkmCommand('ksu-next branch=beryl ref=5.10.272-beryl-1111111111-m22222222-d33333333 draft');
+            const cmdNmOnly = parseLkmCommand('nomount-only');
+            const cmdBadNm = parseLkmCommand('nomount-only nomount=false');
+            const cmdBadRef = parseLkmCommand('all ksu_ref=v1.0.0');
+
+            // Interactive state cycle & NoMount-only lock
+            const dec = decodeState('l:0:5:10'); // calcite, NoMount-only, nm=1, dr=0
+            const nmLocked = applyStateAction(dec.state, 'nm');
+            const lkmMenu = renderMenu(dec.state);
+            const lkmPayload = buildWorkflowPayload(dec.state);
+            const callbacks = lkmMenu.reply_markup.inline_keyboard.flat().map((b) => b.callback_data).filter(Boolean);
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {{
+              calls.push({{ url: String(url), method: (init && init.method) || 'GET', body: init && init.body ? JSON.parse(init.body) : null }});
+              if (String(url).includes('/dispatches')) return new Response(null, {{ status: 204 }});
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+            }};
+
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/lkm sukisu branch=calcite nomount=true' }} }}),
+            }}), env);
+
+            console.log(JSON.stringify({{
+              branches: LKM_BRANCHES,
+              variants: LKM_VARIANTS,
+              cmdOk,
+              cmdNmOnly,
+              cmdBadNm,
+              cmdBadRef,
+              nmLocked,
+              lkmPayload,
+              callbacks,
+              calls,
+            }}));
+            """
+        )
+
+        self.assertEqual(out["branches"], lkm_cfg["branches"])
+        self.assertEqual(out["variants"], [*lkm_cfg["variants"].keys(), "NoMount-only", "All"])
+        self.assertNotIn("error", out["cmdOk"])
+        self.assertEqual(out["cmdOk"]["workflow"], "build-aospa-lkm.yml")
+        self.assertEqual(set(out["cmdOk"]["inputs"].keys()) - declared_lkm_inputs, set())
+        self.assertEqual(out["cmdOk"]["inputs"]["source_branch"], "beryl")
+        self.assertEqual(out["cmdOk"]["inputs"]["ksu_variant"], "KernelSU-Next")
+        self.assertEqual(out["cmdOk"]["inputs"]["draft_release"], "true")
+        self.assertEqual(out["cmdNmOnly"]["inputs"]["ksu_variant"], "NoMount-only")
+        self.assertEqual(out["cmdNmOnly"]["inputs"]["include_nomount"], "true")
+        self.assertIn("error", out["cmdBadNm"])
+        self.assertIn("error", out["cmdBadRef"])
+        self.assertEqual(out["nmLocked"]["nm"], 1)
+        self.assertEqual(out["lkmPayload"]["workflow"], "build-aospa-lkm.yml")
+        for cb in out["callbacks"]:
+            self.assertLessEqual(len(cb.encode("utf-8")), 64, cb)
+
+        dispatch_call = next(c for c in out["calls"] if "/dispatches" in c["url"])
+        self.assertIn("/workflows/build-aospa-lkm.yml/dispatches", dispatch_call["url"])
+        self.assertEqual(dispatch_call["body"]["inputs"]["ksu_variant"], "SukiSU-Nova")
+        self.assertEqual(dispatch_call["body"]["inputs"]["include_nomount"], "true")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -70,7 +70,8 @@ curl -sS "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo"
 
 ### Langkah 6 — Tes di Telegram!
 Buka chat dengan bot kamu di Telegram, lalu ketik:
-- `/build` → muncul menu tombol interaktif (**AOSPA**, **AOSP**, **Melt**, **Bouquet**, **Quick Presets**, **Ops**, **Health**, **Workflow Status**, **Latest Releases**). Tinggal tap-tap opsi (Manager, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig, Tweaks, Draft) lalu tap **Start Build**.
+- `/build` → muncul menu tombol interaktif (**AOSPA**, **AOSPA LKM**, **AOSP**, **Melt**, **Bouquet**, **Quick Presets**, **Ops**, **Health**, **Workflow Status**, **Latest Releases**). Tinggal tap-tap opsi (Manager, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig, Tweaks, Draft) lalu tap **Start Build**.
+- `/lkm [ksu|ksu-next|sukisu|bakasu|kowx|nomount-only|all] [branch=calcite|beryl|vauxite] [nomount=true|false] [ref=<sha|uname>] [draft]` → menjalankan `build-aospa-lkm.yml` untuk kompilasi `kernelsu.ko` dan/atau `nomount.ko` (+ repack ZIP metamodule NoMount siap flash).
 - `/presets [id]` → profil build favorit 1-tap dari `config/presets.json` dengan layar konfirmasi sebelum dispatch.
 - `/ops [id]` → kontrol maintenance workflow (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `digest-admin`, `digest-channel`) dengan konfirmasi 2 langkah.
 - `/health` → ringkasan status terakhir seluruh workflow terjadwal dan sisa kuota GitHub API core.

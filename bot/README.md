@@ -69,7 +69,8 @@ curl -sS "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo"
 
 ### Step 6 — Test in Telegram
 Open a chat with your bot and try:
-- `/build` — opens the interactive inline button menu (**AOSPA**, **AOSP**, **Melt**, **Bouquet**, **Quick Presets**, **Ops**, **Health**, **Workflow Status**, **Latest Releases**). Tap to toggle Managers, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig presets (`bbr`, `ntsync`, `mglru`, `ntfs3`), Uname Hash, Post-Boot Tweaks (`Tweaks: OFF/ON`), and Draft Release, then tap **Start Build**.
+- `/build` — opens the interactive inline button menu (**AOSPA**, **AOSPA LKM**, **AOSP**, **Melt**, **Bouquet**, **Quick Presets**, **Ops**, **Health**, **Workflow Status**, **Latest Releases**). Tap to toggle Managers, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig presets (`bbr`, `ntsync`, `mglru`, `ntfs3`), Uname Hash, Post-Boot Tweaks (`Tweaks: OFF/ON`), and Draft Release, then tap **Start Build**.
+- `/lkm [ksu|ksu-next|sukisu|bakasu|kowx|nomount-only|all] [branch=calcite|beryl|vauxite] [nomount=true|false] [ref=<sha|uname>] [draft]` — dispatches `build-aospa-lkm.yml` to compile vermagic-matched `kernelsu.ko` and/or `nomount.ko` (+ flashable NoMount metamodule ZIP).
 - `/presets [id]` — 1-tap saved build profiles defined in `config/presets.json` with a confirmation screen before dispatch.
 - `/ops [id]` — admin maintenance triggers (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `digest-admin`, `digest-channel`) with two-step confirmation.
 - `/health` — status summary of scheduled/maintenance workflows and remaining GitHub API core quota.

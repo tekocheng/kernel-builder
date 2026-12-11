@@ -51,8 +51,20 @@ export const TOOLCHAINS_PZQQT = [
 
 export const TOOLCHAINS_STANDARD = ["auto", ...TOOLCHAINS_PZQQT];
 
+export const LKM_BRANCHES = ["calcite", "beryl", "vauxite"];
+export const LKM_VARIANTS = [
+  "KernelSU-Official",
+  "KernelSU-Next",
+  "SukiSU-Nova",
+  "BakaSU",
+  "KOWX712",
+  "NoMount-only",
+  "All",
+];
+
 const BUILD_WORKFLOW_NAMES = new Set([
   "Build Kernel AOSPA",
+  "Build AOSPA LKM",
   "Build Kernel AOSP",
   "Build Kernel Custom",
   "Build Kernel Bouquet / Melt",
@@ -676,6 +688,9 @@ function defaultState(kind) {
   if (kind === "a") {
     return { kind: "a", src: 0, m: 1, s: "l", nm: "n", d: 0, l: "t", sc: "m", h: 1, dr: 0, tw: 0, k: 0 };
   }
+  if (kind === "l") {
+    return { kind: "l", br: 0, vr: 0, nm: 1, dr: 0 };
+  }
   return { kind: "z", v: "m", s: "l", h: 1, dr: 0, tw: 0, k: 0 };
 }
 
@@ -686,6 +701,8 @@ export function encodeState(st, action = "") {
     base = `p:${st.m}:${st.s}${st.nm}${st.d}${st.l}${st.sc}${st.h}${st.dr}${twSuffix}:${st.k}`;
   } else if (st.kind === "a") {
     base = `a:${st.src}:${st.m}:${st.s}${st.nm}${st.d}${st.l}${st.sc}${st.h}${st.dr}${twSuffix}:${st.k}`;
+  } else if (st.kind === "l") {
+    base = `l:${st.br}:${st.vr}:${st.nm ? 1 : 0}${st.dr ? 1 : 0}`;
   } else {
     base = `z:${st.v}${st.s}${st.h}${st.dr}${twSuffix}:${st.k}`;
   }
@@ -723,6 +740,19 @@ export function decodeState(data) {
       action: parts[5] || "",
     };
   }
+  if (kind === "l" && parts.length >= 4) {
+    const br = Number.parseInt(parts[1], 10);
+    const vr = Number.parseInt(parts[2], 10);
+    const f = parts[3];
+    if (!Number.isInteger(br) || br < 0 || br >= LKM_BRANCHES.length) return null;
+    if (!Number.isInteger(vr) || vr < 0 || vr >= LKM_VARIANTS.length) return null;
+    if (f.length !== 2) return null;
+    const [nm, dr] = f;
+    return {
+      state: { kind: "l", br, vr, nm: nm === "0" ? 0 : 1, dr: dr === "1" ? 1 : 0 },
+      action: parts[4] || "",
+    };
+  }
   if (kind === "z" && parts.length >= 3) {
     const f = parts[1];
     const k = Number.parseInt(parts[2], 10);
@@ -739,6 +769,23 @@ export function decodeState(data) {
 
 export function applyStateAction(st, action) {
   const next = { ...st };
+  if (next.kind === "l") {
+    if (action === "br") {
+      next.br = (next.br + 1) % LKM_BRANCHES.length;
+    } else if (action === "vr") {
+      next.vr = (next.vr + 1) % LKM_VARIANTS.length;
+      if (LKM_VARIANTS[next.vr] === "NoMount-only") next.nm = 1;
+    } else if (action === "nm") {
+      if (LKM_VARIANTS[next.vr] === "NoMount-only") {
+        next.nm = 1;
+      } else {
+        next.nm = next.nm ? 0 : 1;
+      }
+    } else if (action === "dr") {
+      next.dr = next.dr ? 0 : 1;
+    }
+    return next;
+  }
   if (action.startsWith("m")) {
     const bit = Number.parseInt(action.slice(1), 10);
     if ([1, 2, 4, 8].includes(bit)) {
@@ -842,6 +889,28 @@ export function buildWorkflowPayload(st, overrides = {}) {
     };
   }
 
+  if (st.kind === "l") {
+    const branch = LKM_BRANCHES[st.br];
+    const variant = LKM_VARIANTS[st.vr];
+    const includeNomount = variant === "NoMount-only" ? "true" : (st.nm ? "true" : "false");
+    const inputs = {
+      source_branch: branch,
+      ksu_variant: variant,
+      include_nomount: includeNomount,
+      ccache: overrides.ccache || "true",
+      debug_mode: overrides.debug_mode || "false",
+      draft_release: st.dr ? "true" : "false",
+    };
+    if (overrides.kernel_ref) inputs.kernel_ref = overrides.kernel_ref;
+    if (overrides.ksu_ref) inputs.ksu_ref = overrides.ksu_ref;
+    if (overrides.nomount_ref) inputs.nomount_ref = overrides.nomount_ref;
+    return {
+      workflow: "build-aospa-lkm.yml",
+      label: `AOSPA LKM (${branch}, ${variant}, nomount=${includeNomount})`,
+      inputs,
+    };
+  }
+
   const variant = PZQQT_VARIANTS[st.v];
   const inputs = {
     variant,
@@ -872,9 +941,10 @@ export function renderRootMenu() {
       inline_keyboard: [
         [
           { text: "Build Kernel AOSPA", callback_data: encodeState(defaultState("p")) },
-          { text: "Build Kernel AOSP", callback_data: encodeState(defaultState("a")) },
+          { text: "AOSPA LKM", callback_data: encodeState(defaultState("l")) },
         ],
         [
+          { text: "Build Kernel AOSP", callback_data: encodeState(defaultState("a")) },
           { text: "Melt (HyperOS)", callback_data: encodeState({ ...defaultState("z"), v: "m" }) },
           { text: "Bouquet (AOSP)", callback_data: encodeState({ ...defaultState("z"), v: "b" }) },
         ],
@@ -893,6 +963,36 @@ export function renderRootMenu() {
 }
 
 export function renderMenu(st) {
+  if (st.kind === "l") {
+    const branch = LKM_BRANCHES[st.br];
+    const variant = LKM_VARIANTS[st.vr];
+    const nmOn = variant === "NoMount-only" ? true : Boolean(st.nm);
+    const text = [
+      "Build AOSPA LKM (marble)",
+      `Branch: ${branch} | Variant: ${variant}`,
+      `NoMount LKM + Metamodule ZIP: ${nmOn ? "ON" : "OFF"} | Draft: ${st.dr ? "ON" : "OFF"}`,
+    ].join("\n");
+    return {
+      text,
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: `Branch: ${branch}`, callback_data: encodeState(st, "br") },
+            { text: `Variant: ${variant}`, callback_data: encodeState(st, "vr") },
+          ],
+          [
+            { text: `NoMount: ${nmOn ? "ON" : "OFF"}`, callback_data: encodeState(st, "nm") },
+            { text: `Draft: ${st.dr ? "ON" : "OFF"}`, callback_data: encodeState(st, "dr") },
+          ],
+          [
+            { text: "Menu", callback_data: "menu:root" },
+            { text: "Start Build", callback_data: encodeState(st, "go") },
+          ],
+        ],
+      },
+    };
+  }
+
   const kcText = extraKconfigFromMask(st.k) || "none";
   const kcRow = KCONFIG_PRESETS.map((p) => ({
     text: `${(st.k & p.bit) ? "[x]" : "[ ]"} ${p.label}`,
@@ -900,7 +1000,29 @@ export function renderMenu(st) {
   }));
 
   if (st.kind === "z") {
-    const variant = PZQQT_VARIANTS[st.v];
+    if (st.kind === "l") {
+    const branch = LKM_BRANCHES[st.br];
+    const variant = LKM_VARIANTS[st.vr];
+    const includeNomount = variant === "NoMount-only" ? "true" : (st.nm ? "true" : "false");
+    const inputs = {
+      source_branch: branch,
+      ksu_variant: variant,
+      include_nomount: includeNomount,
+      ccache: overrides.ccache || "true",
+      debug_mode: overrides.debug_mode || "false",
+      draft_release: st.dr ? "true" : "false",
+    };
+    if (overrides.kernel_ref) inputs.kernel_ref = overrides.kernel_ref;
+    if (overrides.ksu_ref) inputs.ksu_ref = overrides.ksu_ref;
+    if (overrides.nomount_ref) inputs.nomount_ref = overrides.nomount_ref;
+    return {
+      workflow: "build-aospa-lkm.yml",
+      label: `AOSPA LKM (${branch}, ${variant}, nomount=${includeNomount})`,
+      inputs,
+    };
+  }
+
+  const variant = PZQQT_VARIANTS[st.v];
     const text = [
       "Build Kernel Bouquet / Melt",
       `Variant: ${variant} | LTO: thin`,
@@ -1136,6 +1258,117 @@ export function parseQuickCommand(cmd, argsText) {
 
   if (kconfigTokens.length > 0) {
     overrides.extra_kconfig = kconfigTokens.join(", ");
+  }
+
+  return buildWorkflowPayload(st, overrides);
+}
+
+export function parseLkmCommand(argsText) {
+  const tokens = String(argsText || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const st = defaultState("l");
+  const overrides = {};
+  let nomountExplicit = false;
+
+  const variantAlias = {
+    ksu: "KernelSU-Official",
+    official: "KernelSU-Official",
+    kernelsu: "KernelSU-Official",
+    "kernelsu-official": "KernelSU-Official",
+    "ksu-next": "KernelSU-Next",
+    ksunext: "KernelSU-Next",
+    next: "KernelSU-Next",
+    "kernelsu-next": "KernelSU-Next",
+    sukisu: "SukiSU-Nova",
+    nova: "SukiSU-Nova",
+    "sukisu-nova": "SukiSU-Nova",
+    bakasu: "BakaSU",
+    baka: "BakaSU",
+    kowx: "KOWX712",
+    kowx712: "KOWX712",
+    "nomount-only": "NoMount-only",
+    nomount: "NoMount-only",
+    "nm-only": "NoMount-only",
+    all: "All",
+  };
+
+  for (const raw of tokens) {
+    const low = raw.toLowerCase();
+    if (!raw.includes("=")) {
+      if (LKM_BRANCHES.includes(low)) {
+        st.br = LKM_BRANCHES.indexOf(low);
+        continue;
+      }
+      if (variantAlias[low]) {
+        st.vr = LKM_VARIANTS.indexOf(variantAlias[low]);
+        if (variantAlias[low] === "NoMount-only" && !nomountExplicit) st.nm = 1;
+        continue;
+      }
+      if (low === "nonomount" || low === "no-nomount") {
+        st.nm = 0;
+        nomountExplicit = true;
+        continue;
+      }
+      if (low === "draft") {
+        st.dr = 1;
+        continue;
+      }
+      if (low === "debug") {
+        overrides.debug_mode = "true";
+        continue;
+      }
+      if (low === "noccache") {
+        overrides.ccache = "false";
+        continue;
+      }
+      return { error: `Unknown /lkm option: '${raw}'` };
+    }
+
+    const eq = raw.indexOf("=");
+    const key = raw.slice(0, eq).toLowerCase();
+    const val = raw.slice(eq + 1).trim();
+    const valLow = val.toLowerCase();
+
+    if (key === "branch" || key === "source_branch") {
+      if (!LKM_BRANCHES.includes(valLow)) {
+        return { error: `Invalid AOSPA branch '${val}'. Choices: ${LKM_BRANCHES.join(", ")}` };
+      }
+      st.br = LKM_BRANCHES.indexOf(valLow);
+    } else if (key === "variant" || key === "ksu" || key === "ksu_variant") {
+      const mapped = variantAlias[valLow];
+      if (!mapped) {
+        return { error: `Invalid LKM variant '${val}'. Choices: ${LKM_VARIANTS.join(", ")}` };
+      }
+      st.vr = LKM_VARIANTS.indexOf(mapped);
+    } else if (key === "nomount" || key === "include_nomount") {
+      st.nm = valLow === "false" || valLow === "0" || valLow === "off" || valLow === "no" ? 0 : 1;
+      nomountExplicit = true;
+    } else if (key === "ref" || key === "kernel_ref") {
+      overrides.kernel_ref = val;
+    } else if (key === "ksu_ref") {
+      overrides.ksu_ref = val;
+    } else if (key === "nomount_ref") {
+      overrides.nomount_ref = val;
+    } else if (key === "ccache") {
+      overrides.ccache = valLow === "false" || valLow === "0" || valLow === "off" || valLow === "no" ? "false" : "true";
+    } else if (key === "debug" || key === "debug_mode") {
+      overrides.debug_mode = valLow === "true" || valLow === "1" || valLow === "on" || valLow === "yes" ? "true" : "false";
+    } else if (key === "draft" || key === "draft_release") {
+      st.dr = valLow === "true" || valLow === "1" || valLow === "on" || valLow === "yes" ? 1 : 0;
+    } else {
+      return { error: `Unknown /lkm parameter: '${key}'` };
+    }
+  }
+
+  const chosenVariant = LKM_VARIANTS[st.vr];
+  if (chosenVariant === "NoMount-only" && st.nm === 0) {
+    return { error: "NoMount-only requires include_nomount=true." };
+  }
+  if ((chosenVariant === "All" || chosenVariant === "NoMount-only") && overrides.ksu_ref) {
+    return { error: "ksu_ref cannot be used with All or NoMount-only." };
   }
 
   return buildWorkflowPayload(st, overrides);
@@ -1407,6 +1640,7 @@ function fmtMiB(bytes) {
 
 const RELEASE_ROM_ORDER = [
   "AOSPA",
+  "AOSPA LKM",
   "Evolution X",
   "PixelOS",
   "LineageOS",
@@ -1421,6 +1655,8 @@ const RELEASE_ROM_ORDER = [
 const SOURCE_KEY_TO_ROM = {
   "aospa-shadedark": "AOSPA",
   aospa: "AOSPA",
+  "aospa-lkm": "AOSPA LKM",
+  lkm: "AOSPA LKM",
   evolutionx: "Evolution X",
   "evolution-x": "Evolution X",
   evox: "Evolution X",
@@ -1455,6 +1691,7 @@ function classifyReleaseRom(rel) {
   const assets = (rel && Array.isArray(rel.assets) ? rel.assets : []).map((a) => a.name || "").join(" ");
   const hay = `${rel && rel.tag_name ? rel.tag_name : ""} ${rel && rel.name ? rel.name : ""} ${assets}`.toLowerCase();
   const heuristics = [
+    ["AOSPA LKM", ["aospa-lkm", "kernelsu-lkm", "lkm-calcite", "lkm-beryl", "lkm-vauxite"]],
     ["AOSPA", ["aospa", "calcite"]],
     ["Evolution X", ["evolutionx", "evolution-x", "evox"]],
     ["PixelOS", ["pixelos", "pixel-os"]],
@@ -1925,6 +2162,7 @@ function helpText() {
     "",
     "Quick dispatch:",
     "- /aospa [ksu|ksu-next|sukisu|bakasu] [susfs=stable] [nomount=stable] [droidspaces] [lto=full] [scope=image-only] [kconfig=ntsync,mglru] [tweaks] [nohash] [draft]",
+    "- /lkm [ksu|ksu-next|sukisu|bakasu|kowx|nomount-only|all] [branch=calcite|beryl|vauxite] [nomount=true|false] [ref=<sha|uname>] [draft]",
     "- /aosp <rom> [same options as /aospa]",
     `  ROMs: ${AOSP_SOURCES.join(", ")}`,
     "- /melt [susfs=stable] [kconfig=ntsync] [tweaks] [nohash] [draft]",
@@ -2117,6 +2355,30 @@ async function handleMessage(msg, env) {
         ...replyBase,
         text: res.ok ? `Cancel requested for run #${rest}.` : `Failed to cancel run #${rest} (${res.error}).`,
       });
+      return;
+    }
+
+    if (cmd === "lkm") {
+      const parsed = parseLkmCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      if (dispatched.ok) {
+        await tgApi(env, "sendMessage", {
+          ...replyBase,
+          text: `Workflow started: ${parsed.label}\nWorkflow: ${parsed.workflow}`,
+          reply_markup: {
+            inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]],
+          },
+        });
+      } else {
+        await tgApi(env, "sendMessage", {
+          ...replyBase,
+          text: `Failed to dispatch ${parsed.workflow}: ${dispatched.error}`,
+        });
+      }
       return;
     }
 
@@ -2487,6 +2749,14 @@ async function handleCallback(cb, env) {
     }
 
     const updated = decoded.action ? applyStateAction(decoded.state, decoded.action) : decoded.state;
+    if (decoded.state.kind === "l" && decoded.action === "nm" && LKM_VARIANTS[decoded.state.vr] === "NoMount-only") {
+      await tgApi(env, "answerCallbackQuery", {
+        callback_query_id: cb.id,
+        text: "NoMount-only requires NoMount enabled.",
+        show_alert: false,
+      });
+      return;
+    }
     if (decoded.action && decoded.action.startsWith("m") && updated.m === decoded.state.m) {
       await tgApi(env, "answerCallbackQuery", {
         callback_query_id: cb.id,
