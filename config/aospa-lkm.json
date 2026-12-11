@@ -1,0 +1,37 @@
+{
+  "branches": [
+    "calcite",
+    "beryl",
+    "vauxite"
+  ],
+  "default_branch": "calcite",
+  "default_variant": "KernelSU-Official",
+  "clang_dir": "clang-r596125",
+  "nomount": {
+    "repo": "maxsteeel/nomount",
+    "default_kver": "5.10",
+    "default_akver": "android12"
+  },
+  "variants": {
+    "KernelSU-Official": {
+      "repo": "tiann/KernelSU",
+      "branch": "main"
+    },
+    "KernelSU-Next": {
+      "repo": "KernelSU-Next/KernelSU-Next",
+      "branch": "dev"
+    },
+    "SukiSU-Nova": {
+      "repo": "SukiSU-Nova/SukiSU-Nova",
+      "branch": "main"
+    },
+    "BakaSU": {
+      "repo": "Baka-SU/BakaSU",
+      "branch": "main"
+    },
+    "KOWX712": {
+      "repo": "KOWX712/KernelSU",
+      "branch": "master"
+    }
+  }
+}
