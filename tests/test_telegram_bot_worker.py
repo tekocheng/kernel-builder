@@ -750,6 +750,102 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(ops_dispatch["body"]["inputs"]["target"], "admin")
         self.assertEqual(ops_dispatch["body"]["inputs"]["dry_run"], "false")
 
+    def test_logs_diagnostics_and_status_logs_button(self) -> None:
+        out = self.run_node(
+            f"""
+            import worker, {{ summarizeRunLogs }} from {json.dumps(WORKER.as_uri())};
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {{
+              const u = String(url);
+              calls.push({{ url: u, method: (init && init.method) || 'GET', body: init && init.body ? JSON.parse(init.body) : null }});
+              if (u.includes('/actions/runs?per_page=30&status=completed')) {{
+                return new Response(JSON.stringify({{
+                  workflow_runs: [
+                    {{ id: 5001, name: 'Build Kernel AOSPA', run_number: 40, status: 'completed', conclusion: 'success' }},
+                    {{ id: 5000, name: 'Build Kernel AOSP', run_number: 39, status: 'completed', conclusion: 'failure', updated_at: '2026-12-11T08:12:00Z', html_url: 'https://github.com/tekocheng/kernel-builder/actions/runs/5000' }},
+                  ],
+                }}), {{ status: 200 }});
+              }}
+              if (u.includes('/actions/runs?per_page=25')) {{
+                return new Response(JSON.stringify({{
+                  workflow_runs: [
+                    {{ id: 5000, name: 'Build Kernel AOSP', run_number: 39, status: 'completed', conclusion: 'failure' }},
+                  ],
+                }}), {{ status: 200 }});
+              }}
+              if (u.includes('/actions/runs/5000/jobs')) {{
+                return new Response(JSON.stringify({{
+                  jobs: [
+                    {{
+                      id: 9001,
+                      name: 'Build (marble / kernelsu-next)',
+                      conclusion: 'failure',
+                      started_at: '2026-12-11T08:00:00Z',
+                      completed_at: '2026-12-11T08:12:00Z',
+                      steps: [
+                        {{ number: 4, name: 'Apply SUSFS', conclusion: 'success' }},
+                        {{ number: 5, name: 'Compile kernel', conclusion: 'failure' }},
+                      ],
+                    }},
+                  ],
+                }}), {{ status: 200 }});
+              }}
+              if (u.includes('/check-runs/9001/annotations')) {{
+                return new Response(JSON.stringify([
+                  {{ annotation_level: 'failure', message: 'Process completed with exit code 2.' }},
+                  {{ annotation_level: 'failure', message: 'fs/susfs.c:123: error: undeclared identifier <foo>' }},
+                ]), {{ status: 200 }});
+              }}
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+            }};
+
+            // /logs without args inspects latest failed run #5000
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/logs' }} }}),
+            }}), env);
+
+            // /logs bad-arg returns format help
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/logs abc' }} }}),
+            }}), env);
+
+            // /status shows Logs #39 button for failed run
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/status' }} }}),
+            }}), env);
+
+            const sentMsgs = calls.filter((c) => c.url.includes('/sendMessage')).map((c) => c.body);
+            console.log(JSON.stringify({{ sentMsgs }}));
+            """
+        )
+
+        logs_msg = out["sentMsgs"][0]
+        self.assertIn("Build Kernel AOSP #39", logs_msg["text"])
+        self.assertIn("Step #5: Compile kernel", logs_msg["text"])
+        self.assertIn("fs/susfs.c:123: error: undeclared identifier &lt;foo&gt;", logs_msg["text"])
+        self.assertNotIn("Process completed with exit code 2", logs_msg["text"])
+
+        bad_msg = out["sentMsgs"][1]
+        self.assertIn("/logs [run_id]", bad_msg["text"])
+
+        status_msg = out["sentMsgs"][2]
+        cbs = [btn.get("callback_data") for row in status_msg["reply_markup"]["inline_keyboard"] for btn in row]
+        self.assertIn("logs:5000", cbs)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -472,6 +472,157 @@ async function renderHealthMessage(env) {
   return summarizeHealth(runsData.workflow_runs || [], rateData, repo);
 }
 
+function fmtDuration(startIso, endIso) {
+  if (!startIso || !endIso) return "";
+  const ms = Date.parse(endIso) - Date.parse(startIso);
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${mins}m ${rem}s`;
+}
+
+export function summarizeRunLogs(run, jobs, annotationsByJobId, repo) {
+  const runUrl = String((run && run.html_url) || `https://github.com/${repo}/actions/runs/${run && run.id ? run.id : ""}`);
+  const state = run && run.status === "completed" ? (run.conclusion || "completed") : ((run && run.status) || "unknown");
+  const when = String((run && (run.updated_at || run.created_at)) || "").replace("T", " ").slice(0, 16) || "-";
+  const lines = [
+    `<b>Run Diagnostics</b> — <a href="${escapeHtml(runUrl)}">${escapeHtml((run && run.name) || "Workflow")} #${escapeHtml((run && run.run_number) || "?")}</a>`,
+    `Run ID: <code>${escapeHtml(run && run.id)}</code> | State: <code>${escapeHtml(state)}</code> | ${escapeHtml(when)} UTC`,
+    "",
+  ];
+
+  const jobList = Array.isArray(jobs) ? jobs : [];
+  const failedJobs = jobList.filter((j) => j && (j.conclusion === "failure" || j.conclusion === "timed_out"));
+
+  if (jobList.length === 0) {
+    lines.push("No job details available for this run.");
+  } else if (failedJobs.length === 0) {
+    lines.push("No failed jobs in this run:");
+    for (const j of jobList.slice(0, 8)) {
+      const dur = fmtDuration(j.started_at, j.completed_at);
+      const durText = dur ? ` (${dur})` : "";
+      lines.push(`- ${escapeHtml(j.name)}: <code>${escapeHtml(j.conclusion || j.status || "unknown")}</code>${escapeHtml(durText)}`);
+    }
+  } else {
+    for (const job of failedJobs.slice(0, 4)) {
+      const dur = fmtDuration(job.started_at, job.completed_at);
+      const durText = dur ? ` (${dur})` : "";
+      lines.push(`<b>Job: ${escapeHtml(job.name)}</b> — <code>${escapeHtml(job.conclusion)}</code>${escapeHtml(durText)}`);
+      const steps = Array.isArray(job.steps) ? job.steps : [];
+      const badSteps = steps.filter((s) => s && (s.conclusion === "failure" || s.conclusion === "timed_out"));
+      if (badSteps.length > 0) {
+        for (const st of badSteps.slice(0, 3)) {
+          lines.push(`  Step #${escapeHtml(st.number)}: ${escapeHtml(st.name)}`);
+        }
+      } else {
+        lines.push("  Failed step not reported by API.");
+      }
+
+      const anns = (annotationsByJobId && annotationsByJobId[String(job.id)]) || [];
+      const failAnns = anns.filter((a) => a && a.message && a.annotation_level === "failure");
+      const nonExit = failAnns.filter((a) => !/^Process completed with exit code \d+\.?$/i.test(String(a.message).trim()));
+      const picked = (nonExit.length > 0 ? nonExit : failAnns).slice(0, 3);
+      for (const ann of picked) {
+        const msg = String(ann.message).replace(/\s+/g, " ").trim().slice(0, 220);
+        lines.push(`  Error: <code>${escapeHtml(msg)}</code>`);
+      }
+      lines.push("");
+    }
+    if (failedJobs.length > 4) {
+      lines.push(`...and ${failedJobs.length - 4} more failed job(s).`);
+    }
+  }
+
+  let text = lines.join("\n").trim();
+  if (text.length > 3900) {
+    text = `${text.slice(0, 3880)}\n...(truncated)`;
+  }
+
+  return {
+    text,
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Refresh", callback_data: `logs:${run.id}` },
+          { text: "Open Run", url: runUrl },
+        ],
+        [
+          { text: "Status", callback_data: "status:refresh" },
+          { text: "Menu", callback_data: "menu:root" },
+        ],
+      ],
+    },
+  };
+}
+
+async function renderLogsMessage(env, runIdArg = "") {
+  const repo = repoFromEnv(env);
+  const cleanId = String(runIdArg || "").trim();
+  let run = null;
+
+  if (cleanId) {
+    if (!/^\d+$/.test(cleanId)) {
+      return { text: "Format: /logs [run_id] (numeric run ID, or omit to inspect the latest failed run)." };
+    }
+    const runRes = await ghFetch(env, `/repos/${repo}/actions/runs/${encodeURIComponent(cleanId)}`);
+    if (!runRes.ok) {
+      return { text: `Failed to fetch run #${cleanId} (HTTP ${runRes.status}).` };
+    }
+    run = await runRes.json();
+  } else {
+    const listRes = await ghFetch(env, `/repos/${repo}/actions/runs?per_page=30&status=completed`);
+    if (!listRes.ok) {
+      return { text: `Failed to fetch recent workflow runs (HTTP ${listRes.status}).` };
+    }
+    const listData = await listRes.json();
+    const allRuns = Array.isArray(listData.workflow_runs) ? listData.workflow_runs : [];
+    run = allRuns.find((r) => r && (r.conclusion === "failure" || r.conclusion === "timed_out")) || null;
+    if (!run) {
+      return {
+        text: `No recent failed workflow runs found in ${repo}.`,
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "Status", callback_data: "status:refresh" },
+              { text: "Menu", callback_data: "menu:root" },
+            ],
+          ],
+        },
+      };
+    }
+  }
+
+  const jobsRes = await ghFetch(env, `/repos/${repo}/actions/runs/${encodeURIComponent(run.id)}/jobs?per_page=50`);
+  if (!jobsRes.ok) {
+    return { text: `Failed to fetch jobs for run #${run.id} (HTTP ${jobsRes.status}).` };
+  }
+  const jobsData = await jobsRes.json();
+  const jobs = Array.isArray(jobsData.jobs) ? jobsData.jobs : [];
+  const failedJobs = jobs.filter((j) => j && (j.conclusion === "failure" || j.conclusion === "timed_out")).slice(0, 3);
+
+  const annotationsByJobId = {};
+  if (failedJobs.length > 0) {
+    await Promise.all(
+      failedJobs.map(async (job) => {
+        try {
+          const annRes = await ghFetch(env, `/repos/${repo}/check-runs/${encodeURIComponent(job.id)}/annotations?per_page=20`);
+          if (annRes.ok) {
+            const anns = await annRes.json();
+            if (Array.isArray(anns)) annotationsByJobId[String(job.id)] = anns;
+          }
+        } catch {
+          // Optional: Checks permission may not be granted on the PAT.
+        }
+      })
+    );
+  }
+
+  return summarizeRunLogs(run, jobs, annotationsByJobId, repo);
+}
+
 const SUSFS_CODES = { l: "latest", s: "stable", n: "none" };
 const NOMOUNT_CODES = { n: "none", s: "stable", d: "dev" };
 const LTO_CODES = { t: "thin", f: "full", n: "none" };
@@ -1560,16 +1711,21 @@ async function renderStatusMessage(env) {
   const stamp = new Date().toISOString().slice(11, 19);
   const lines = [`📊 Status Build (${repo})`, ""];
   const cancelRow = [];
+  const logsRow = [];
   for (const r of runs) {
     const state = r.status === "completed" ? r.conclusion || "done" : r.status;
     lines.push(`${statusIcon(r)} ${r.name} #${r.run_number} — ${state}`);
     if (isActive(r) && cancelRow.length < 3) {
       cancelRow.push({ text: `🛑 Cancel #${r.run_number}`, callback_data: `cancel:${r.id}` });
     }
+    if ((r.conclusion === "failure" || r.conclusion === "timed_out") && logsRow.length < 2) {
+      logsRow.push({ text: `Logs #${r.run_number}`, callback_data: `logs:${r.id}` });
+    }
   }
   lines.push("", `Updated ${stamp} UTC`);
   const keyboard = [];
   if (cancelRow.length > 0) keyboard.push(cancelRow);
+  if (logsRow.length > 0) keyboard.push(logsRow);
   keyboard.push([
     { text: "🔄 Refresh", callback_data: "status:refresh" },
     { text: "📋 Buka Actions", url: `https://github.com/${repo}/actions` },
@@ -1607,6 +1763,7 @@ function helpText() {
     "• /presets [id] — 1-tap saved build profiles (with confirmation)",
     "• /ops [id] — Trigger maintenance workflows (updates, auto-build, cleanup, digest)",
     "• /health — Status of scheduled workflows and GitHub API rate limit",
+    "• /logs [run_id] — Inspect failed jobs, steps, and errors (latest failed run if omitted)",
     "• /latest [rom] — Lihat release terbaru per ROM + link download & sha256",
     "• /status — Cek workflow terbaru & tombol cancel",
     "• /cancel <run_id> — Batalkan workflow run tertentu",
@@ -1695,6 +1852,17 @@ async function handleMessage(msg, env) {
         text: view.text,
         ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
         reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
+    if (cmd === "logs" || cmd === "log") {
+      const view = await renderLogsMessage(env, rest);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
       });
       return;
     }
@@ -1971,6 +2139,23 @@ async function handleCallback(cb, env) {
         reply_markup: view.reply_markup,
       });
       await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Updated" });
+      return;
+    }
+
+    if (data.startsWith("logs:")) {
+      const runId = data.slice("logs:".length);
+      if (!/^\d+$/.test(runId)) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid run ID" });
+        return;
+      }
+      const view = await renderLogsMessage(env, runId);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
+      });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Loaded logs" });
       return;
     }
 
