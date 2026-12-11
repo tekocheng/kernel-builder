@@ -95,13 +95,27 @@ _ak3_sha1_file() {
   fi
 }
 
+_ak3_slot_key() {
+  printf '%s' "${SLOT:-}" | tr -cd 'A-Za-z0-9_'
+}
+
 # Returns 0 when the currently installed kernel in split_img is already from this builder.
 _ak3_is_our_kernel() {
-  local old_kimg="$1" backup_dir="$2" cur_sha="" marker_file="" id_file="" identity="" banner=""
+  local old_kimg="$1" backup_dir="$2" cur_sha="" slot_key="" log_file="" marker_file="" id_file="" identity="" banner=""
   [ -s "$old_kimg" ] || return 1
 
   cur_sha="$(_ak3_sha1_file "$old_kimg" 2>/dev/null || true)"
   if [ -n "$cur_sha" ]; then
+    slot_key="$(_ak3_slot_key)"
+    log_file="${backup_dir}/last-flash.log"
+    if [ -s "$log_file" ]; then
+      if grep -Fxq "flashed_sha1${slot_key}=${cur_sha}" "$log_file" 2>/dev/null || \
+         grep -Fxq "flashed_sha1${slot_key}_dec=${cur_sha}" "$log_file" 2>/dev/null; then
+        return 0
+      fi
+    fi
+    # Read-only legacy fallback so the first upgrade from older builds still detects our kernel
+    # before record_flashed_kernel_marker silently cleans up those legacy marker files.
     for marker_file in \
       "${backup_dir}/.last-flashed${SLOT:-}.sha1" \
       "${KB_ADB_DIR:-/data/adb}/.kb-last-flashed${SLOT:-}.sha1"; do
@@ -259,9 +273,19 @@ _ak3_build_restore_zip() {
 }
 
 # Record SHA-1 of the kernel image we just flashed (both raw and decompressed if gzipped)
-# so future updates recognize our own kernel even after magiskboot unpacks Image.gz.
+# inside <backup_dir>/last-flash.log (keeping /data/adb clean with zero standalone .sha1 files),
+# and silently clean up any legacy .kb-last-flashed*.sha1 / .last-flashed*.sha1 marker files.
 record_flashed_kernel_marker() {
   local dev_name backup_base="" backup_dir="" new_kimg="" raw_sha="" dec_sha="" raw_tmp="" c=""
+  local slot_key="" log_file="" tmp_log="" old_m=""
+  AK3_FLASHED_SHA1_RAW=""
+  AK3_FLASHED_SHA1_DEC=""
+
+  # Silently remove any legacy marker files from /data/adb left by older builds.
+  for old_m in "${KB_ADB_DIR:-/data/adb}"/.kb-last-flashed*.sha1; do
+    [ -e "$old_m" ] && rm -f "$old_m" 2>/dev/null || true
+  done
+
   dev_name="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
   [ -n "$dev_name" ] || dev_name="marble"
   for c in "${AKHOME:-.}/Image" "${AKHOME:-.}/Image.gz" "${AKHOME:-.}/Image.gz-dtb"; do
@@ -277,27 +301,49 @@ record_flashed_kernel_marker() {
     rm -f "$raw_tmp" 2>/dev/null || true
   fi
   [ -n "$raw_sha" ] || [ -n "$dec_sha" ] || return 0
+  AK3_FLASHED_SHA1_RAW="$raw_sha"
+  [ -n "$dec_sha" ] && [ "$dec_sha" != "$raw_sha" ] && AK3_FLASHED_SHA1_DEC="$dec_sha"
 
   if type _ak3_backup_base_dir >/dev/null 2>&1; then
     backup_base="$(_ak3_backup_base_dir 2>/dev/null || true)"
   else
     backup_base="${BACKUP_BASE_DIR:-/sdcard}"
   fi
-  if [ -n "$backup_base" ]; then
-    backup_dir="${backup_base}/${dev_name}-kernel-backup"
-    if mkdir -p "$backup_dir" 2>/dev/null; then
-      {
-        [ -n "$raw_sha" ] && printf '%s\n' "$raw_sha"
-        [ -n "$dec_sha" ] && [ "$dec_sha" != "$raw_sha" ] && printf '%s\n' "$dec_sha"
-      } > "${backup_dir}/.last-flashed${SLOT:-}.sha1" 2>/dev/null || true
+  [ -n "$backup_base" ] || return 0
+
+  backup_dir="${backup_base}/${dev_name}-kernel-backup"
+  for old_m in "${backup_dir}"/.last-flashed*.sha1; do
+    [ -e "$old_m" ] && rm -f "$old_m" 2>/dev/null || true
+  done
+
+  mkdir -p "$backup_dir" 2>/dev/null || return 0
+  slot_key="$(_ak3_slot_key)"
+  log_file="${backup_dir}/last-flash.log"
+  tmp_log="${log_file}.sha.tmp"
+  if {
+    if [ -s "$log_file" ]; then
+      awk -v k1="flashed_sha1${slot_key}" -v k2="flashed_sha1${slot_key}_dec" '
+        {
+          eq = index($0, "=")
+          if (eq > 0) {
+            k = substr($0, 1, eq - 1)
+            if (k == k1 || k == k2) next
+          }
+          print
+        }
+      ' "$log_file" 2>/dev/null || true
     fi
+    if [ -n "$AK3_FLASHED_SHA1_RAW" ]; then
+      printf 'flashed_sha1%s=%s\n' "$slot_key" "$AK3_FLASHED_SHA1_RAW"
+    fi
+    if [ -n "$AK3_FLASHED_SHA1_DEC" ]; then
+      printf 'flashed_sha1%s_dec=%s\n' "$slot_key" "$AK3_FLASHED_SHA1_DEC"
+    fi
+  } > "$tmp_log" 2>/dev/null && mv -f "$tmp_log" "$log_file" 2>/dev/null; then
+    return 0
   fi
-  if [ -d "${KB_ADB_DIR:-/data/adb}" ]; then
-    {
-      [ -n "$raw_sha" ] && printf '%s\n' "$raw_sha"
-      [ -n "$dec_sha" ] && [ "$dec_sha" != "$raw_sha" ] && printf '%s\n' "$dec_sha"
-    } > "${KB_ADB_DIR:-/data/adb}/.kb-last-flashed${SLOT:-}.sha1" 2>/dev/null || true
-  fi
+  rm -f "$tmp_log" 2>/dev/null || true
+  return 0
 }
 
 # Automatically back up the device's original kernel as a flashable restore .zip on FIRST install.
@@ -923,7 +969,7 @@ handle_post_boot_tweaks() {
 # Helps troubleshoot ROM/slot/manager mismatches without needing any extra prompts during install.
 write_flash_log() {
   local dev_name backup_base="" backup_dir log_file tmp_log kstr="" new_kimg="" new_ver="" c=""
-  local stamp="" rom_fp="" android_ver=""
+  local stamp="" rom_fp="" android_ver="" slot_key="" preserved_sha=""
   if type _ak3_backup_base_dir >/dev/null 2>&1; then
     backup_base="$(_ak3_backup_base_dir 2>/dev/null || true)"
   else
@@ -951,6 +997,26 @@ write_flash_log() {
   mkdir -p "$backup_dir" 2>/dev/null || return 0
   log_file="${backup_dir}/last-flash.log"
   tmp_log="${log_file}.tmp"
+  if type _ak3_slot_key >/dev/null 2>&1; then
+    slot_key="$(_ak3_slot_key)"
+  else
+    slot_key="$(printf '%s' "${SLOT:-}" | tr -cd 'A-Za-z0-9_')"
+  fi
+
+  if [ -s "$log_file" ]; then
+    if [ -n "${AK3_FLASHED_SHA1_RAW:-}" ] || [ -n "${AK3_FLASHED_SHA1_DEC:-}" ]; then
+      preserved_sha="$(awk -v k1="flashed_sha1${slot_key}" -v k2="flashed_sha1${slot_key}_dec" '
+        /^flashed_sha1[A-Za-z0-9_]*=/ {
+          eq = index($0, "=")
+          k = substr($0, 1, eq - 1)
+          if (k != k1 && k != k2) print
+        }
+      ' "$log_file" 2>/dev/null || true)"
+    else
+      preserved_sha="$(awk '/^flashed_sha1[A-Za-z0-9_]*=/ { print }' "$log_file" 2>/dev/null || true)"
+    fi
+  fi
+
   if {
     printf 'timestamp=%s\n' "$stamp"
     printf 'device=%s\n' "$dev_name"
@@ -964,6 +1030,15 @@ write_flash_log() {
     printf 'restore_backup=%s\n' "${AK3_BACKUP_STATUS:-unknown}"
     printf 'ntsync_script=%s\n' "${AK3_NTSYNC_STATUS:-unknown}"
     printf 'post_boot_tweaks=%s\n' "${AK3_TWEAKS_STATUS:-unknown}"
+    if [ -n "$preserved_sha" ]; then
+      printf '%s\n' "$preserved_sha"
+    fi
+    if [ -n "${AK3_FLASHED_SHA1_RAW:-}" ]; then
+      printf 'flashed_sha1%s=%s\n' "$slot_key" "$AK3_FLASHED_SHA1_RAW"
+    fi
+    if [ -n "${AK3_FLASHED_SHA1_DEC:-}" ]; then
+      printf 'flashed_sha1%s_dec=%s\n' "$slot_key" "$AK3_FLASHED_SHA1_DEC"
+    fi
   } > "$tmp_log" 2>/dev/null && mv -f "$tmp_log" "$log_file" 2>/dev/null; then
     ui_print " ";
     ui_print "Flash log saved: $log_file";

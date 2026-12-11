@@ -115,16 +115,18 @@ class OnDeviceRestoreZipBackupTests(unittest.TestCase):
                 self.assertIn("flash_boot;", ak_inside)
 
             # 2. Updating while already running our flashed kernel skips backup EVEN if backup ZIP was moved off /sdcard
+            # Also verify zero standalone .sha1 marker files were created in /data/adb or backup_dir
+            self.assertEqual(list(adb_dir.glob(".kb-last-flashed*.sha1")), [])
+            self.assertEqual(list(backup_dir.glob(".last-flashed*.sha1")), [])
+            self.assertTrue((backup_dir / "last-flash.log").is_file())
             zips[0].unlink()
             (split_dir / "kernel").write_bytes(our_new_kernel)
             second = run_ak("backup_current_boot")
             self.assertIn("Current kernel is already from this builder; skipping backup.", second.stdout)
             self.assertEqual(list(backup_dir.glob("restore-kernel-*.zip")), [])
 
-            # 3. Even without SHA-1 markers, builder-identity.txt match skips backup for our kernel
-            for marker in (backup_dir / ".last-flashed_a.sha1", adb_dir / ".kb-last-flashed_a.sha1"):
-                if marker.exists():
-                    marker.unlink()
+            # 3. Even without last-flash.log, builder-identity.txt match skips backup for our kernel
+            (backup_dir / "last-flash.log").unlink(missing_ok=True)
             third = run_ak("backup_current_boot")
             self.assertIn("Current kernel is already from this builder; skipping backup.", third.stdout)
             self.assertEqual(list(backup_dir.glob("restore-kernel-*.zip")), [])
@@ -165,7 +167,8 @@ class OnDeviceRestoreZipBackupTests(unittest.TestCase):
             (ak_home / "Image.gz").write_bytes(gzip.compress(raw_our))
             (split_dir / "kernel").write_bytes(raw_our)
 
-            # 1. record_flashed_kernel_marker hashes both Image.gz and decompressed raw Image
+            # 1. record_flashed_kernel_marker hashes both Image.gz and decompressed raw Image into last-flash.log
+            #    (never creating standalone .sha1 files in /data/adb or backup_dir)
             proc = subprocess.run(
                 [
                     "sh",
@@ -180,6 +183,7 @@ class OnDeviceRestoreZipBackupTests(unittest.TestCase):
                         'SLOT="_a"\n'
                         f"{common_text}\n"
                         "record_flashed_kernel_marker\n"
+                        "write_flash_log\n"
                         "backup_current_boot\n"
                     ),
                 ],
@@ -188,12 +192,16 @@ class OnDeviceRestoreZipBackupTests(unittest.TestCase):
                 check=True,
             )
             self.assertIn("Current kernel is already from this builder; skipping backup.", proc.stdout)
-            marker_lines = (backup_base / "marble-kernel-backup" / ".last-flashed_a.sha1").read_text().splitlines()
-            self.assertEqual(len(marker_lines), 2)
+            self.assertEqual(list(adb_dir.glob(".kb-last-flashed*.sha1")), [])
+            self.assertEqual(list((backup_base / "marble-kernel-backup").glob(".last-flashed*.sha1")), [])
+            log_text = (backup_base / "marble-kernel-backup" / "last-flash.log").read_text(encoding="utf-8")
+            sha_lines = [ln for ln in log_text.splitlines() if ln.startswith("flashed_sha1_a")]
+            self.assertEqual(len(sha_lines), 2, log_text)
+            self.assertTrue(any(ln.startswith("flashed_sha1_a=") for ln in sha_lines))
+            self.assertTrue(any(ln.startswith("flashed_sha1_a_dec=") for ln in sha_lines))
 
-            # 2. Removing markers still detects our kernel via banner even with format string first
-            for mf in (backup_base / "marble-kernel-backup" / ".last-flashed_a.sha1", adb_dir / ".kb-last-flashed_a.sha1"):
-                mf.unlink(missing_ok=True)
+            # 2. Removing last-flash.log still detects our kernel via banner even with format string first
+            (backup_base / "marble-kernel-backup" / "last-flash.log").unlink(missing_ok=True)
             proc2 = subprocess.run(
                 [
                     "sh",
@@ -236,6 +244,73 @@ class OnDeviceRestoreZipBackupTests(unittest.TestCase):
             )
             self.assertNotEqual(proc3.returncode, 0)
             self.assertFalse(bad_zip.exists())
+
+    def test_multi_slot_sha1_preserved_and_legacy_adb_markers_cleaned_silently(self) -> None:
+        common_text = COMMON_SH.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            # No builder-identity.txt (simulates generic KBUILD_BUILD_USER like android-build)
+            ak_home, tools_dir, split_dir, _ = _make_ak3_env(tmp, build_identity="")
+            backup_base = tmp / "sdcard"
+            backup_dir = backup_base / "marble-kernel-backup"
+            adb_dir = tmp / "adb"
+            backup_dir.mkdir(parents=True)
+            adb_dir.mkdir()
+
+            kern_a = b"\x00Linux version 5.10.272-slot-a (android-build@abfarm) #1 SMP\x00" + b"\x11" * 4096
+            kern_b = b"\x00Linux version 5.10.272-slot-b (android-build@abfarm) #1 SMP\x00" + b"\x22" * 4096
+            import hashlib
+
+            sha_b = hashlib.sha1(kern_b).hexdigest()
+            # Plant legacy markers from an older install on slot _b
+            legacy_adb = adb_dir / ".kb-last-flashed_b.sha1"
+            legacy_sd = backup_dir / ".last-flashed_b.sha1"
+            legacy_adb.write_text(sha_b + "\n", encoding="utf-8")
+            legacy_sd.write_text(sha_b + "\n", encoding="utf-8")
+
+            def run_slot(slot: str, img: bytes, old_img: bytes, tail: str) -> subprocess.CompletedProcess[str]:
+                (ak_home / "Image").write_bytes(img)
+                (split_dir / "kernel").write_bytes(old_img)
+                return subprocess.run(
+                    [
+                        "sh",
+                        "-c",
+                        (
+                            'ui_print() { echo "$1"; }\n'
+                            f'AKHOME="{ak_home}"\n'
+                            f'BIN="{tools_dir}"\n'
+                            f'SPLITIMG="{split_dir}"\n'
+                            f'BACKUP_BASE_DIR="{backup_base}"\n'
+                            f'KB_ADB_DIR="{adb_dir}"\n'
+                            'BACKUP_MIN_FREE_KB="1"\n'
+                            f'SLOT="{slot}"\n'
+                            f"{common_text}\n"
+                            f"{tail}\n"
+                        ),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+
+            # 1. Upgrading slot _b reads legacy marker first (skips duplicate backup), then silently cleans both legacy files
+            up_b = run_slot("_b", kern_b, kern_b, "backup_current_boot\nrecord_flashed_kernel_marker\nwrite_flash_log")
+            self.assertIn("Current kernel is already from this builder; skipping backup.", up_b.stdout)
+            self.assertFalse(legacy_adb.exists())
+            self.assertFalse(legacy_sd.exists())
+            self.assertEqual(list(adb_dir.glob(".kb-last-flashed*.sha1")), [])
+
+            # 2. Flashing slot _a afterwards preserves slot _b's SHA-1 inside last-flash.log with zero duplicates
+            run_slot("_a", kern_a, kern_a, "record_flashed_kernel_marker\nwrite_flash_log")
+            log_lines = (backup_dir / "last-flash.log").read_text(encoding="utf-8").splitlines()
+            sha_a_lines = [ln for ln in log_lines if ln.startswith("flashed_sha1_a=")]
+            sha_b_lines = [ln for ln in log_lines if ln.startswith("flashed_sha1_b=")]
+            self.assertEqual(len(sha_a_lines), 1, log_lines)
+            self.assertEqual(len(sha_b_lines), 1, log_lines)
+
+            # 3. Switching back to slot _b still recognizes kern_b via last-flash.log alone (no /data/adb marker, no builder-identity.txt)
+            back_b = run_slot("_b", kern_b, kern_b, "backup_current_boot")
+            self.assertIn("Current kernel is already from this builder; skipping backup.", back_b.stdout)
 
 
 if __name__ == "__main__":
