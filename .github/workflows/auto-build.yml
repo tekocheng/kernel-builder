@@ -350,6 +350,7 @@ jobs:
     needs: [check, build]
     if: ${{ !cancelled() && needs.check.outputs.has_builds == 'true' && (needs.build.result == 'success' || needs.build.result == 'failure') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write

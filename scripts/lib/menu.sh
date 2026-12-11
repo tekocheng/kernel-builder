@@ -299,8 +299,8 @@ menu_stock_stage() {
   rm -f "${RELEASE}"/Image*
   make_kernel
   save_variant stock
-  log "Resetting the kernel tree after the stock variant"
-  prepare_clean_variant_tree
+  # Each menu_manager_stage resets the tree and re-applies common patches before building,
+  # so avoid a redundant reset + NoMount re-download at the end of menu_stock_stage.
 }
 
 menu_manager_stage() {
