@@ -106,12 +106,12 @@ class DryRunMatrixTests(unittest.TestCase):
                 expected_sources=["aospa-shadedark", "evolutionx"],
                 run_url="https://example.invalid/run/9",
             )
-            self.assertIn("❌ Dry-Run Matrix: 1/2 passed", tg_fail)
+            self.assertIn("[FAIL] Dry-Run Matrix: 1/2 passed", tg_fail)
             self.assertIn("Failed: evolutionx", tg_fail)
             self.assertIn("Extra Kconfig: gaming", tg_fail)
 
             tg_ok = sdr.render_telegram_summary([records[0]], expected_sources=["aospa-shadedark"])
-            self.assertIn("✅ Dry-Run Matrix: 1/1 passed", tg_ok)
+            self.assertIn("[PASS] Dry-Run Matrix: 1/1 passed", tg_ok)
             self.assertIn("Sources: aospa-shadedark", tg_ok)
 
     def test_dry_run_workflow_wires_parallel_matrix_and_summary(self) -> None:

@@ -300,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.send_telegram and report["action"] in {"rerun-failed-jobs", "dispatched-thin"}:
         msg = (
-            f"🔁 Auto-retry triggered\n"
+            f"Auto-retry triggered\n"
             f"Workflow: {report['workflow']} (#{report['run_number'] or report['run_id']})\n"
             f"Action: {report['reason']}\n"
             f"Run: {report['html_url']}"

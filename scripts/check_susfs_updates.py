@@ -252,7 +252,7 @@ def render_step_summary(results: list[dict[str, object]]) -> str:
 
 def render_telegram_message(results: list[dict[str, object]], run_url: str = "") -> str:
     any_update = any(bool(item["has_update"]) for item in results)
-    header = "🔔 SUSFS Stable update detected" if any_update else "✅ SUSFS Stable pins are up to date"
+    header = "SUSFS Stable update detected" if any_update else "SUSFS Stable pins are up to date"
     lines = [header]
     for item in results:
         branch = str(item["branch"])

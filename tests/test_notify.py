@@ -68,7 +68,7 @@ class NotifyTelegramTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0)
             args = (tmp / "args.txt").read_text()
-            self.assertIn("\u274c Build failed: marble / aospa-shadedark / kernelsu", args)
+            self.assertIn("Build failed: marble / aospa-shadedark / kernelsu", args)
             self.assertIn("uname: <code>5.10.272-vertex-gabc-ab1</code>", args)
             self.assertNotIn("zip:", args)  # the attachment already shows the file name
             self.assertNotIn("SECRET", args)
@@ -110,7 +110,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("sha256: <code>" + "a" * 64 + "</code>", args)
 
     def test_success_and_cancelled_icons(self) -> None:
-        for status, expected in (("success", "\u2705 Build succeeded"), ("cancelled", "\u26a0\ufe0f Build cancelled")):
+        for status, expected in (("success", "Build succeeded"), ("cancelled", "Build cancelled")):
             with tempfile.TemporaryDirectory() as d:
                 tmp = Path(d)
                 self.run_script(tmp, JOB_STATUS=status, TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1")
@@ -222,7 +222,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("--http1.1", args)
             self.assertIn("Expect:", args)
             self.assertIn("--speed-time", args)
-            self.assertIn("\u2705 Build succeeded: marble / aospa-shadedark / kernelsu", args)
+            self.assertIn("Build succeeded: marble / aospa-shadedark / kernelsu", args)
             self.assertIn("sha256: <code>" + "a" * 64 + "</code>", args)
             self.assertIn("bot123:SECRET/sendDocument", stdin)
             self.assertNotIn("sendMessage", stdin)
@@ -626,7 +626,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("sendDocument", stdin)
             self.assertNotIn("SECRET", args)
             self.assertIn("message_thread_id=12", args)
-            self.assertIn("\U0001f680 Build started: marble / aospa-shadedark / kernelsu", args)
+            self.assertIn("Build started: marble / aospa-shadedark / kernelsu", args)
             self.assertIn("Workflow: Build Kernel AOSPA (#62)", args)
             self.assertIn("Config: image-only · lto=full · android-r596125", args)
             self.assertIn("Features: SUSFS=stable · NoMount=stable · Droidspaces", args)

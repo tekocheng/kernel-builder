@@ -181,12 +181,12 @@ def render_telegram_summary(
     ordered_sources = sorted(set(by_source) | set(expected_sources or []))
     passed = [s for s in ordered_sources if by_source.get(s, {}).get("status") == "passed"]
     failed = [s for s in ordered_sources if s not in passed]
-    icon = "✅" if not failed and ordered_sources else "❌"
+    status_label = "PASS" if not failed and ordered_sources else "FAIL"
 
     first = next((by_source[s] for s in ordered_sources if s in by_source), {})
     ctx_bits = [b for b in (first.get("manager"), f"susfs={first['susfs']}" if first.get("susfs") else "", f"lto={first['lto']}" if first.get("lto") else "") if b]
     ctx = f" ({' / '.join(ctx_bits)})" if ctx_bits else ""
-    lines = [f"{icon} Dry-Run Matrix: {len(passed)}/{len(ordered_sources)} passed{ctx}"]
+    lines = [f"[{status_label}] Dry-Run Matrix: {len(passed)}/{len(ordered_sources)} passed{ctx}"]
     if first.get("extra_kconfig"):
         lines.append(f"Extra Kconfig: {first['extra_kconfig']}")
     if failed:

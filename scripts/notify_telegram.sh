@@ -228,10 +228,10 @@ elif [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
 fi
 
 case "${JOB_STATUS:-unknown}" in
-  started) icon="🚀"; word="Build started" ;;
-  success) icon="✅"; word="Build succeeded" ;;
-  cancelled) icon="⚠️"; word="Build cancelled" ;;
-  *) icon="❌"; word="Build failed" ;;
+  started) word="Build started" ;;
+  success) word="Build succeeded" ;;
+  cancelled) word="Build cancelled" ;;
+  *) word="Build failed" ;;
 esac
 
 release="${RELEASE_DIR:-release}"
@@ -246,7 +246,7 @@ fi
 # The Bot API accepts uploads up to 50 MB. Stay a little below it.
 max_zip_bytes="${MAX_ZIP_BYTES:-51380224}"
 
-text="<b>${icon} ${word}: $(html_escape "$(single_line "${DEVICE:-?}")") / $(html_escape "$(single_line "${SOURCE:-?}")") / $(html_escape "$(single_line "${MANAGER:-?}")")</b>"
+text="<b>${word}: $(html_escape "$(single_line "${DEVICE:-?}")") / $(html_escape "$(single_line "${SOURCE:-?}")") / $(html_escape "$(single_line "${MANAGER:-?}")")</b>"
 [[ -n "${uname_line}" ]] && text+=$'\n'"uname: <code>$(html_escape "$(single_line "${uname_line}")")</code>"
 # Started builds report concise run configuration; finished builds omit the run link on success
 # (the ZIP is attached) and keep it on failure/cancellation for debugging.
@@ -556,21 +556,21 @@ if status == "success":
     # Keep public channel captions free of GitHub/Hub links; attach URL buttons only in private admin DMs.
     if admin_dm == "1":
         if is_https(repo_url):
-            row.append({"text": "📦 Releases", "url": repo_url.rstrip("/") + "/releases"})
+            row.append({"text": "Releases", "url": repo_url.rstrip("/") + "/releases"})
         if is_https(run_url):
-            row.append({"text": "📋 Run Logs", "url": run_url})
+            row.append({"text": "Run Logs", "url": run_url})
         if is_https(ota_url):
-            row.append({"text": "🔄 OTA", "url": ota_url})
+            row.append({"text": "OTA", "url": ota_url})
         if is_https(hub_url):
-            row.append({"text": "🌐 Hub", "url": hub_url})
+            row.append({"text": "Hub", "url": hub_url})
 elif status == "started":
     if is_https(run_url):
-        row.append({"text": "📋 Run Logs", "url": run_url})
+        row.append({"text": "Run Logs", "url": run_url})
     if is_https(hub_url):
-        row.append({"text": "🌐 Hub", "url": hub_url})
+        row.append({"text": "Hub", "url": hub_url})
 else:
     if is_https(run_url):
-        row.append({"text": "📋 Run Logs", "url": run_url})
+        row.append({"text": "Run Logs", "url": run_url})
 
 if row:
     print(json.dumps({"inline_keyboard": [row]}, separators=(",", ":")))

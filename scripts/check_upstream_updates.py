@@ -381,11 +381,11 @@ def render_telegram_message(
 ) -> str:
     updates = [r for r in toolchain_rows if r.get("has_update")]
     if updates:
-        lines = ["🔔 Upstream toolchain update(s) available:"]
+        lines = ["Upstream toolchain update(s) available:"]
         for row in updates:
             lines.append(f"• {row['key']}: {row['current']} -> {row['latest']}")
     else:
-        lines = ["✅ All tracked toolchains are up to date."]
+        lines = ["All tracked toolchains are up to date."]
     rel_tag = (pzqqt_info.get("latest_release") or {}).get("tag")
     if rel_tag:
         lines.append(f"Latest Pzqqt release: {rel_tag}")

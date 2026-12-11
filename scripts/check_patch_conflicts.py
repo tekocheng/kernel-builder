@@ -401,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
             fh.write(f"sources_checked={len(reports)}\n")
 
     if has_conflicts and args.send_telegram:
-        conflict_lines = ["⚠️ Pre-flight patch conflict detected in patches/:"]
+        conflict_lines = ["Pre-flight patch conflict detected in patches/:"]
         for rep in reports:
             for item in rep["results"]:  # type: ignore[union-attr]
                 if item["status"] in {"conflict", "error"}:
