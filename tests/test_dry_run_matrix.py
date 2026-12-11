@@ -20,7 +20,7 @@ class DryRunMatrixTests(unittest.TestCase):
         all_sources = sdr.resolve_matrix_sources("all")
         self.assertEqual(
             all_sources,
-            ["aospa-shadedark", "crdroid", "evolutionx", "infinityx", "lineage", "lunaris", "pixelos", "shinkai"],
+            ["aospa-shadedark", "crdroid", "evolutionx", "infinityx", "lineage", "lunaris", "pixelos"],
         )
         self.assertNotIn("custom", all_sources)
         self.assertEqual(sdr.resolve_matrix_sources("pixelos"), ["pixelos"])

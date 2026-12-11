@@ -22,7 +22,6 @@ on:
           - lineage
           - crdroid
           - infinityx
-          - shinkai
           - lunaris
       source_ref:
         description: "Kernel branch, tag, or commit (leave blank for preset default)"
@@ -83,7 +82,6 @@ on:
           - android-r614150
           - llvm-23.1.7
           - llvm-slim-23.1.7
-          - alchemist-llvm-23
       lto:
         description: "LTO mode (thin is safest; full needs ~30 GB RAM+swap and takes much longer)"
         type: choice

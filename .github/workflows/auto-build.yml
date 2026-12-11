@@ -43,7 +43,6 @@ on:
           - lineage
           - lunaris
           - pixelos
-          - shinkai
       manager:
         description: "Root manager"
         type: choice

@@ -10,14 +10,13 @@ on:
       toolchain:
         description: "Toolchain key in config/toolchains.json to update"
         type: choice
-        default: alchemist-llvm-23
+        default: android-r614150
         options:
           - android-r510928
           - android-r596125
           - android-r614150
           - llvm-23.1.7
           - llvm-slim-23.1.7
-          - alchemist-llvm-23
       target_version:
         description: "Optional version/tag/clang-rXXXXXX (leave blank for latest upstream)"
         type: string

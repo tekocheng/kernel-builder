@@ -32,8 +32,8 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
             "llvm-slim-23.1.7": {
                 "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz",
             },
-            "alchemist-llvm-23": {
-                "url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261105/Alchemist-LLVM-23-20261105.tar.xz",
+            "custom-llvm-23": {
+                "url": "https://github.com/example/custom-llvm/releases/download/lto-20261105/Custom-LLVM-23-20261105.tar.xz",
             },
         }
 
@@ -50,7 +50,7 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
                 )
             if "llvm/llvm-project/releases/latest" in url:
                 return json.dumps({"tag_name": "llvmorg-23.1.8", "published_at": "2026-12-01T00:00:00Z"})
-            if "Alchemist-LLVM/releases/latest" in url:
+            if "custom-llvm/releases/latest" in url:
                 return json.dumps({"tag_name": "lto-20261105", "published_at": "2026-11-05T00:00:00Z"})
             raise AssertionError(f"Unexpected URL: {url}")
 
@@ -62,7 +62,7 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
         self.assertEqual(rows["llvm-23.1.7"]["latest"], "llvmorg-23.1.8")
         self.assertTrue(rows["llvm-slim-23.1.7"]["has_update"])
         self.assertEqual(rows["llvm-slim-23.1.7"]["latest"], "llvm-23.1.8")
-        self.assertFalse(rows["alchemist-llvm-23"]["has_update"])
+        self.assertFalse(rows["custom-llvm-23"]["has_update"])
 
     def test_checks_sources_pzqqt_and_renders_markdown_and_telegram(self) -> None:
         sources = {

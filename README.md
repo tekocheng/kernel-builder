@@ -11,7 +11,7 @@
 All-in-one, **zero-edit forkable** GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475) — easily extensible to other Android devices via `config/devices/*.env`.
 
 ### Why Use or Fork This Builder?
-- **10 Ready-to-Build ROM Trees**: Paranoid Android (`AOSPA`), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Shinkai, Lunaris, `Bouquet` (AOSP), and `Melt` (HyperOS) — plus **Build Kernel Custom** for any Git repo or repo manifest.
+- **9 Ready-to-Build ROM Trees**: Paranoid Android (`AOSPA`), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Lunaris, `Bouquet` (AOSP), and `Melt` (HyperOS) — plus **Build Kernel Custom** for any Git repo or repo manifest.
 - **4 Root Managers + Multi-Manager Volume-Key Menu**: `KernelSU` (official), `KernelSU-Next`, `SukiSU-Nova`, and `BakaSU` — build single ZIPs or pack Stock + multiple managers + SUSFS into one compact **HDiffPatch** interactive menu ZIP.
 - **Built-In Patch Ecosystem**: **SUSFS** (`stable` with auto-pinned official KernelSU, or `latest`), **NoMount**, **Droidspaces** (kABI-safe container patches), **28 Kconfig presets & 1-word bundles** (`daily`, `gaming`, `winlator`, `container`, `otg_pro`, `bbr`, `ntsync`, `mglru`, `ntfs3`, `gamepads`, `uinput_uhid`, `usb_eth`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), config-driven `patches/optional/` (`config/optional-patches.json`), and local `patches/` with automated daily pre-flight conflict checks.
 - **End-User Distribution Ready**: Automatic **In-App OTA `ota.json`** (Franco Kernel Manager / SmartPack / Horizon Kernel Flasher), **Web Kernel Hub** (`docs/index.html` with **Build Stats SVG charts**, **Interactive Build Composer**, feature badges, shareable filter links, & QR codes for 1-click GitHub Pages), **SLSA Build Provenance Attestations** (`actions/attest@v4`), **opt-in GKI v4 fastboot `boot.img`**, **Release Diff & Inter-Release Changelog**, **KMI / Symbol CRC Guard**, SHA-256 checksums, Telegram delivery (with inline buttons & per-source topic routing), and optional **Smart Auto-Build**.
@@ -40,11 +40,11 @@ You can fork this repository and build your own branded kernels **without editin
 | Goal | Workflow | File | Highlights |
 | --- | --- | --- | --- |
 | Paranoid Android (`aospa-shadedark`) | **Build Kernel AOSPA** | `build-aospa.yml` | Dedicated standalone workflow for AOSPA with official AOSPA `uname` formatting (`uname_hash` toggle), multi-manager `image-menu`, `full` techpack modules, and `boot.img`. |
-| Evolution X 6.6, PixelOS 6.6, LineageOS, crDroid, InfinityX, Shinkai, Lunaris | **Build Kernel AOSP** | `build-aosp.yml` | Dedicated AOSP/LineageOS workflow with multi-manager `image-menu`, `full` techpack modules, toolchains, LTO, `uname_run_id`, and `boot.img`. |
+| Evolution X 6.6, PixelOS 6.6, LineageOS, crDroid, InfinityX, Lunaris | **Build Kernel AOSP** | `build-aosp.yml` | Dedicated AOSP/LineageOS workflow with multi-manager `image-menu`, `full` techpack modules, toolchains, LTO, `uname_run_id`, and `boot.img`. |
 | Any external Git kernel or repo manifest | **Build Kernel Custom** | `build-custom.yml` | Point at `owner/repo#branch` with the full patch, Kconfig, menu, and OTA pipeline. |
 | Pzqqt `Bouquet` (AOSP) or `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified Pzqqt builder with Stock + KernelSU + SUSFS menu, `melt-seed` auto-discovery, selectable toolchains, and `uname_hash` toggle. |
 | Hands-free daily updates only when upstream changes | **Smart Auto-Build** | `auto-build.yml` | Zero-clone `git ls-remote` fingerprint check; skips in ~15 s when unchanged, builds + publishes `ota.json` when updated. See [`docs/auto-build/README.md`](docs/auto-build/README.md). |
-| Fast patch & defconfig check (single or `all` parallel matrix) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Tests one source or all 8 sources in parallel (`kernel_source=all`), applies patches + `olddefconfig` + audit, outputs a ✅/❌ compatibility matrix table + optional Telegram summary. |
+| Fast patch & defconfig check (single or `all` parallel matrix) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Tests one source or all 7 sources in parallel (`kernel_source=all`), applies patches + `olddefconfig` + audit, outputs a ✅/❌ compatibility matrix table + optional Telegram summary. |
 | Rebuild an older release or run with 1 click | **Reproduce Build** | `reproduce.yml` | Give a Release tag or Run ID (plus optional overrides) to automatically dispatch the exact matching workflow via `reproduce.json`. |
 | Bump a toolchain with verified SHA-256 PR | **Update Toolchain (Auto-PR)** | `update-toolchain.yml` | Resolves latest upstream release, hashes archive SHA-256, runs `validate.py` + unit tests, and opens a ready-to-merge PR. |
 | Upstream, manager & patch health monitoring *(daily)* | **Check SUSFS Stable Updates** | `check-updates.yml` | Tracks `susfs4ksu` pins (with Auto-PR), upstream toolchains, sources, all 4 root managers, and runs pre-flight checks on `patches/` + `patches/optional/`. |
@@ -87,7 +87,6 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 | `infinityx` | `aosp-pablo/android_kernel_xiaomi_sm8450` (`17`) | `git` | InfinityX / AOSP | `android-r596125` | Includes `17` modules & devicetrees. |
 | `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | `git` | Official LineageOS | `android-r596125` | Includes `lineage-24.0` modules & devicetrees. |
 | `crdroid` | `crdroidandroid/android_kernel_xiaomi_sm8450` (`17.0`) | `git` | crDroid AOSP (Linux 5.10) | `android-r596125` | Modules/DTs on `16.0-marble`; `source_ref=16.0-marble` builds crDroid 12.x. |
-| `shinkai` | `nekoshirro/platform_kernel_xiaomi_marble` (`17`) | `git` | AOSP / Shinkai Project | `alchemist-llvm-23` | `builtin_nomount: true`; modules/DTs on branch `16`. |
 | `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | `git` | Lunaris AOSP | `android-r596125` | Backported 5.10.276 (`apply_susfs_compat.py` handles SUSFS context). |
 | `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | `git` | Evolution X (Linux 6.6) | `android-r510928` | `susfs_branch: gki-android15-6.6`; stock `kleaf@build-host` & `-android15-8-g<sha>-4k` uname; auto KCFI Full LTO fixup. |
 | `pixelos` | `tgiraud2007/android_kernel_xiaomi_sm8450-6.6` (`seventeen`) | `git` | PixelOS (Linux 6.6) | `android-r510928` | `susfs_branch: gki-android15-6.6`; stock `kleaf@build-host` & `-android15-8-g<sha>-4k` uname; auto KCFI Full LTO fixup; includes `seventeen` 6.6 modules & DTs. |
@@ -112,7 +111,6 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 | `android-r614150` | Google AOSP `main-kernel` (`clang-r614150`, Clang 23.0.1) | Sparse Git checkout | `auto` | Newer AOSP Clang 23 toolchain; opt-in via dropdown. |
 | `llvm-23.1.7` | GitHub `llvm/llvm-project` release (`23.1.7`) | Pinned SHA-256 | `2` | Capped make jobs to stay inside 16 GB runner RAM. |
 | `llvm-slim-23.1.7` | `mirrors.edge.kernel.org` slim LLVM `23.1.7` | Pinned SHA-256 | `2` | Smaller kernel-focused archive; default for Bouquet & Melt. |
-| `alchemist-llvm-23` | `nekoshirro/Alchemist-LLVM` (`lto-20261128`, Alchemist-LLVM-24) | Pinned SHA-256 | `2` | Default for `shinkai`. |
 
 ---
 
@@ -124,7 +122,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
   - `sukisu-nova` (`SukiSU-Nova/SukiSU-Nova`, `main`; switches to `builtin` when SUSFS is enabled).
   - `bakasu` (`Baka-SU/BakaSU`, `main`) — Built-in manager-side KSU_SUSFS.
 - **SUSFS (`config/patch.json`)**: `none`, `latest` (branch tip of `gki-android12-5.10` or `gki-android15-6.6`), or `stable` (pinned commit per branch in `config/patch.json` with automatic official KernelSU commit pinning on SUSFS variants).
-- **NoMount (`config/patch.json`)**: `none`, `dev`, or `stable` (`v2.3.1`). Skipped automatically on `shinkai` (`builtin_nomount: true`).
+- **NoMount (`config/patch.json`)**: `none`, `dev`, or `stable` (`v2.3.1`). Automatically skipped for sources with `builtin_nomount: true`.
 - **Droidspaces (`scripts/apply_droidspaces.py`)**: Opt-in GKI kABI-safe container patches (`droidspaces=true`).
 - **Extra Kconfig (`config/kconfig-presets.json` & `scripts/apply_extra_kconfig.py`)**: 23 validated shorthand presets, **5 one-word meta-bundles**, plus raw `CONFIG_NAME=y|n|m|<int>|"<str>"` overrides applied before `olddefconfig` and verified post-`olddefconfig` (`--verify`):
   - **One-Word Bundles**: `daily` (`bbr + f2fs_compress + zstd + mglru`), `gaming` (`bbr + ntsync + gamepads + lz4 + uinput_uhid`), `winlator` (`ntsync + gamepads + uinput_uhid + lz4 + tmpfs_xattr`), `container` (`docker_lxc + overlayfs + tmpfs_xattr + bpf_jit + zram_writeback`), `otg_pro` (`ntfs3 + exfat + usb_serial + usb_eth + hid_gadget`)
@@ -210,7 +208,6 @@ This repository automates and connects the work of the developers and projects b
   - [aospa-shadedark](https://github.com/aospa-shadedark) (with [pa-gr](https://github.com/pa-gr) tooling)
   - [LineageOS](https://github.com/LineageOS)
   - [aosp-pablo](https://github.com/aosp-pablo)
-  - [nekoshirro](https://github.com/nekoshirro)
   - [dhanush281](https://github.com/dhanush281)
   - [Evolution-X-Devices](https://github.com/Evolution-X-Devices)
   - [Pzqqt](https://github.com/Pzqqt)
@@ -225,6 +222,5 @@ This repository automates and connects the work of the developers and projects b
 - **Toolchains & packaging**:
   - [Google Android Clang prebuilts](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86)
   - [LLVM Project](https://github.com/llvm/llvm-project) & [kernel.org LLVM slim](https://mirrors.edge.kernel.org/pub/tools/llvm/files/)
-  - [nekoshirro/Alchemist-LLVM](https://github.com/nekoshirro/Alchemist-LLVM)
   - [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) & [Pzqqt/AnyKernel3](https://github.com/Pzqqt/AnyKernel3)
   - [sisong/HDiffPatch](https://github.com/sisong/HDiffPatch)

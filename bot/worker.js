@@ -24,7 +24,6 @@ export const AOSP_SOURCES = [
   "lineage",
   "crdroid",
   "infinityx",
-  "shinkai",
   "lunaris",
 ];
 
@@ -44,7 +43,6 @@ export const KCONFIG_PRESETS = [
 
 export const TOOLCHAINS_PZQQT = [
   "llvm-slim-23.1.7",
-  "alchemist-llvm-23",
   "android-r510928",
   "android-r596125",
   "android-r614150",

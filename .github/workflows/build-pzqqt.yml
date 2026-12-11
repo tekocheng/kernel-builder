@@ -48,7 +48,6 @@ on:
         default: llvm-slim-23.1.7
         options:
           - llvm-slim-23.1.7
-          - alchemist-llvm-23
           - android-r510928
           - android-r596125
           - android-r614150

@@ -71,7 +71,6 @@ on:
           - android-r614150
           - llvm-23.1.7
           - llvm-slim-23.1.7
-          - alchemist-llvm-23
       lto:
         description: "LTO mode (thin is safest; full needs ~30 GB RAM+swap and can OOM the runner)"
         type: choice

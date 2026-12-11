@@ -42,12 +42,21 @@ class PlanResolutionTests(unittest.TestCase):
     def test_a_source_can_still_opt_out_of_both_uname_parts(self) -> None:
         self.assertEqual(plan.resolve_uname_parts("true", "r35", {"uname_suffix": False}), (False, "off"))
 
-    def test_shinkai_uses_its_own_fragments(self) -> None:
+    def test_source_config_fragments_override_device_defaults(self) -> None:
         device = plan.load_device("marble")
         self.assertIn("vendor/xiaomi_GKI.config", plan.fragments_for(plan.SOURCES["lineage"], device))
-        shinkai = plan.fragments_for(plan.SOURCES["shinkai"], device).split()
-        self.assertNotIn("vendor/xiaomi_GKI.config", shinkai)
-        self.assertEqual(shinkai[-1], "vendor/extra.config")
+        custom_frags = plan.fragments_for(
+            {
+                "config_fragments": [
+                    "vendor/waipio_GKI.config",
+                    "vendor/marble_GKI.config",
+                    "vendor/extra.config",
+                ]
+            },
+            device,
+        ).split()
+        self.assertNotIn("vendor/xiaomi_GKI.config", custom_frags)
+        self.assertEqual(custom_frags[-1], "vendor/extra.config")
 
     def test_evolutionx_uses_66_fragments_and_susfs_branch(self) -> None:
         device = plan.load_device("marble")
@@ -115,7 +124,6 @@ class PlanResolutionTests(unittest.TestCase):
             "lunaris": "android-r596125",
             "evolutionx": "android-r510928",
             "pixelos": "android-r510928",
-            "shinkai": "alchemist-llvm-23",
         }
         for key, tc in expected.items():
             resolved, _ = plan.resolve_toolchain("auto", plan.SOURCES[key])
@@ -126,7 +134,7 @@ class PlanResolutionTests(unittest.TestCase):
     def test_builtin_nomount_is_opt_in_per_source(self) -> None:
         self.assertFalse(plan.builtin_nomount({}))
         self.assertFalse(plan.builtin_nomount(plan.SOURCES["infinityx"]))
-        self.assertTrue(plan.builtin_nomount(plan.SOURCES["shinkai"]))
+        self.assertTrue(plan.builtin_nomount({"builtin_nomount": True}))
 
     def test_renamed_managers_keep_their_upstream_config(self) -> None:
         nova = plan.resolve_manager("sukisu-nova", True, "")

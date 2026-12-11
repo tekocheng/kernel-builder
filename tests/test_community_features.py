@@ -504,16 +504,16 @@ class CommunityFeaturesTests(unittest.TestCase):
         dry_wf = (ROOT / ".github" / "workflows" / "dry-run.yml").read_text(encoding="utf-8")
         self.assertIn("if: ${{ !cancelled() && needs.plan.result == 'success' }}", dry_wf)
 
-        # 3. cleanup.yml ccache regex must keep -23 on alchemist-llvm-23 single-suffix keys.
+        # 3. cleanup.yml ccache regex must keep numeric suffixes (e.g. -23) on single-suffix keys.
         import re as _re
         cleanup_wf = (ROOT / ".github" / "workflows" / "cleanup.yml").read_text(encoding="utf-8")
         self.assertIn(r"-\d{6,}(?:-\d+)?$", cleanup_wf)
-        m1 = _re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d{6,}(?:-\d+)?$", "ccache-v2-Linux-marble-shinkai-alchemist-llvm-23-48690960354")
-        m2 = _re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d{6,}(?:-\d+)?$", "ccache-v2-Linux-marble-shinkai-alchemist-llvm-23-48690960354-0")
+        m1 = _re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d{6,}(?:-\d+)?$", "ccache-v2-Linux-marble-evolutionx-custom-llvm-23-48690960354")
+        m2 = _re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d{6,}(?:-\d+)?$", "ccache-v2-Linux-marble-evolutionx-custom-llvm-23-48690960354-0")
         self.assertIsNotNone(m1)
         self.assertIsNotNone(m2)
         self.assertEqual(m1.group(1), m2.group(1))
-        self.assertTrue(m1.group(1).endswith("alchemist-llvm-23"))
+        self.assertTrue(m1.group(1).endswith("custom-llvm-23"))
 
         # 4. check_autobuild fingerprint covers lto & build_boot_img, sorts drafts by date, and flags manifest failures.
         def fake_resolver(repo: str, ref: str) -> str:

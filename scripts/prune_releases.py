@@ -39,7 +39,6 @@ _SOURCE_HEURISTICS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("lineage", ("lineage",)),
     ("crdroid", ("crdroid",)),
     ("infinityx", ("infinityx",)),
-    ("shinkai", ("shinkai",)),
     ("lunaris", ("lunaris",)),
     ("bouquet", ("bouquet",)),
     ("melt", ("melt", "glow")),

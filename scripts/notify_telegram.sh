@@ -389,7 +389,6 @@ src_map = {
     "lineage": ["lineage"],
     "crdroid": ["crdroid"],
     "infinityx": ["infinityx"],
-    "shinkai": ["shinkai"],
     "lunaris": ["lunaris"],
     "melt": ["melt", "hyperos"],
     "bouquet": ["bouquet"],

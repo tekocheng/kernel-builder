@@ -288,11 +288,11 @@ class TestBumpToolchain(unittest.TestCase):
             "dir": "clang-r614150",
             "notes": "Official Google AOSP clang-r614150.",
         },
-        "alchemist-llvm-23": {
-            "url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261105/Alchemist-LLVM-23-20261105.tar.xz",
+        "custom-llvm-23": {
+            "url": "https://github.com/example/custom-llvm/releases/download/lto-20261105/Custom-LLVM-23-20261105.tar.xz",
             "sha256": "0" * 64,
             "max_jobs": 2,
-            "notes": "Alchemist LLVM 23, release lto-20261105.",
+            "notes": "Custom LLVM 23, release lto-20261105.",
         },
         "llvm-slim-23.1.7": {
             "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz",
@@ -321,20 +321,20 @@ class TestBumpToolchain(unittest.TestCase):
         fake_rel = {
             "tag_name": "lto-20261128",
             "assets": [
-                {"name": "Alchemist-LLVM-23-20261128.tar.xz.sha256", "browser_download_url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261128/Alchemist-LLVM-23-20261128.tar.xz.sha256"},
-                {"name": "Alchemist-LLVM-23-20261128.tar.xz", "browser_download_url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261128/Alchemist-LLVM-23-20261128.tar.xz"},
+                {"name": "Custom-LLVM-23-20261128.tar.xz.sha256", "browser_download_url": "https://github.com/example/custom-llvm/releases/download/lto-20261128/Custom-LLVM-23-20261128.tar.xz.sha256"},
+                {"name": "Custom-LLVM-23-20261128.tar.xz", "browser_download_url": "https://github.com/example/custom-llvm/releases/download/lto-20261128/Custom-LLVM-23-20261128.tar.xz"},
             ],
         }
         res = bump_toolchain.compute_toolchain_bump(
             toolchains,
-            "alchemist-llvm-23",
+            "custom-llvm-23",
             getter=lambda _u, **_kw: json.dumps(fake_rel),
             hasher=lambda _u: ("f" * 64, 150 * 1024 * 1024),
         )
         self.assertTrue(res["changed"])
         self.assertEqual(res["new_version"], "lto-20261128")
         self.assertEqual(res["updated_entry"]["sha256"], "f" * 64)
-        self.assertTrue(res["updated_entry"]["url"].endswith("Alchemist-LLVM-23-20261128.tar.xz"))
+        self.assertTrue(res["updated_entry"]["url"].endswith("Custom-LLVM-23-20261128.tar.xz"))
 
     def test_bump_kernel_org_slim_llvm(self) -> None:
         toolchains = json.loads(json.dumps(self.SAMPLE_TOOLCHAINS))

@@ -1,6 +1,6 @@
 name: Fast Dry-Run (Patch & Config Check)
 
-# Fast (~2-3 minute per source) dry-run workflow that clones one kernel tree (or all 8 presets
+# Fast (~2-3 minute per source) dry-run workflow that clones one kernel tree (or all 7 presets
 # in parallel when kernel_source=all), applies selected root manager, SUSFS, NoMount, Droidspaces,
 # custom patches/, and EXTRA_KCONFIG, runs make olddefconfig + Kconfig verification + audit, and
 # stops BEFORE compiling the kernel Image.
@@ -27,7 +27,6 @@ on:
           - lineage
           - lunaris
           - pixelos
-          - shinkai
       source_ref:
         description: "Optional branch, tag, or commit override (ignored when kernel_source=all)"
         type: string
@@ -81,7 +80,6 @@ on:
           - android-r614150
           - llvm-23.1.7
           - llvm-slim-23.1.7
-          - alchemist-llvm-23
       lto:
         description: "LTO mode to verify in final .config"
         type: choice
