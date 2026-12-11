@@ -109,7 +109,7 @@ That fingerprint is embedded inside each auto-build release body (`<!-- autobuil
 
 ## Recommended Companion Settings
 
-- **Keep your Telegram channel clean**: set `TELEGRAM_ADMIN_CHAT_ID` (Secret or Variable) to your personal Telegram user ID so `🚀 Build started`, `❌ Build failed`, and `⚠️ Build cancelled` alerts go to you privately while only `✅ Build succeeded` ZIPs post to `TELEGRAM_CHAT_ID`.
+- **Keep your Telegram channel clean**: set `TELEGRAM_ADMIN_CHAT_ID` (Secret or Variable) to your personal Telegram user ID so `🚀 Build started`, `❌ Build failed`, and `⚠️ Build cancelled` alerts go to you privately while only `✅ Build succeeded` ZIPs post to `TELEGRAM_CHAT_ID` (you also receive a concise completion DM by default; set `TELEGRAM_ADMIN_NOTIFY_SUCCESS=false` to mute it).
 - **Automatic release retention**: set Variable `RELEASE_RETENTION_KEEP` (e.g. `5`) so the daily [`cleanup.yml`](../../.github/workflows/cleanup.yml) keeps only the newest 5 releases per kernel source (automatically protecting `melt-seed` and drafts).
 - **Custom schedule time**: edit the cron expression in [`.github/workflows/auto-build.yml`](../../.github/workflows/auto-build.yml) (default `0 6 * * *` = 06:00 UTC daily).
 

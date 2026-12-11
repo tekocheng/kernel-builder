@@ -20,7 +20,10 @@ is_false_flag() {
 TELEGRAM_BOT_TOKEN="$(trim_ws "${TELEGRAM_BOT_TOKEN:-}")"
 TELEGRAM_CHAT_ID="$(trim_ws "${TELEGRAM_CHAT_ID:-}")"
 TELEGRAM_ADMIN_CHAT_ID="$(trim_ws "${TELEGRAM_ADMIN_CHAT_ID:-}")"
+TELEGRAM_TOPIC_ID="$(trim_ws "${TELEGRAM_TOPIC_ID:-}")"
+TELEGRAM_THREAD_ID="$(trim_ws "${TELEGRAM_THREAD_ID:-}")"
 ORIGINAL_CHAT_ID="${TELEGRAM_CHAT_ID}"
+ROUTED_TO_ADMIN="${ROUTED_TO_ADMIN:-0}"
 
 # Route non-success alerts (started, failure, cancelled) to TELEGRAM_ADMIN_CHAT_ID when set,
 # keeping the public channel (TELEGRAM_CHAT_ID) strictly for finished successful ZIP releases.
@@ -29,9 +32,37 @@ if [[ "${JOB_STATUS:-unknown}" != "success" && -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]
   TELEGRAM_TOPIC_ID=""
   TELEGRAM_THREAD_ID=""
   TELEGRAM_TOPIC_MAP=""
+  ROUTED_TO_ADMIN=1
 fi
 
-if [[ -z "${TELEGRAM_BOT_TOKEN}" || -z "${TELEGRAM_CHAT_ID}" ]]; then
+if [[ -z "${TELEGRAM_BOT_TOKEN}" ]]; then
+  echo "Telegram notification skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set"
+  exit 0
+fi
+
+# Admin-only setup (TELEGRAM_ADMIN_CHAT_ID set without public TELEGRAM_CHAT_ID):
+# deliver a concise admin success DM instead of silently dropping success notifications.
+if [[ -z "${TELEGRAM_CHAT_ID}" ]]; then
+  if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
+    if is_false_flag "${TELEGRAM_ADMIN_NOTIFY_SUCCESS:-true}"; then
+      echo "Telegram notification skipped: TELEGRAM_CHAT_ID is not set and TELEGRAM_ADMIN_NOTIFY_SUCCESS=false"
+      exit 0
+    fi
+    mapfile -t _adm_only_ids < <(printf '%s\n' "${TELEGRAM_ADMIN_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
+    for _raw_adm in "${_adm_only_ids[@]}"; do
+      _adm_target="${_raw_adm}"
+      _adm_topic=""
+      if [[ "${_raw_adm}" =~ ^([^:]+):([0-9]+)$ ]]; then
+        _adm_target="${BASH_REMATCH[1]}"
+        _adm_topic="${BASH_REMATCH[2]}"
+      fi
+      echo "Telegram admin DM (success)"
+      NOTIFY_ONE_CHAT=1 NOTIFY_ADMIN_DM=1 ROUTED_TO_ADMIN=1 TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_AUTO_PIN=false SEND_ZIP=false \
+        TELEGRAM_CHAT_ID="${_adm_target}" TELEGRAM_TOPIC_ID="${_adm_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" \
+        bash "${BASH_SOURCE[0]}" || true
+    done
+    exit 0
+  fi
   echo "Telegram notification skipped: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set"
   exit 0
 fi
@@ -101,7 +132,7 @@ maybe_dm_admin_on_success() {
   local -a orig_ids=() admin_ids=()
   mapfile -t orig_ids < <(printf '%s\n' "${ORIGINAL_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
   mapfile -t admin_ids < <(printf '%s\n' "${TELEGRAM_ADMIN_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
-  local raw_adm adm_target adm_topic raw_orig orig_base dup
+  local raw_adm adm_target adm_topic raw_orig orig_base orig_topic dup
   for raw_adm in "${admin_ids[@]}"; do
     adm_target="${raw_adm}"
     adm_topic=""
@@ -112,17 +143,19 @@ maybe_dm_admin_on_success() {
     dup="false"
     for raw_orig in "${orig_ids[@]}"; do
       orig_base="${raw_orig}"
+      orig_topic="${default_topic:-}"
       if [[ "${raw_orig}" =~ ^([^:]+):([0-9]+)$ ]]; then
         orig_base="${BASH_REMATCH[1]}"
+        orig_topic="${BASH_REMATCH[2]}"
       fi
-      if [[ "${orig_base,,}" == "${adm_target,,}" ]]; then
+      if [[ "${orig_base,,}" == "${adm_target,,}" && "${orig_topic}" == "${adm_topic}" ]]; then
         dup="true"
         break
       fi
     done
     [[ "${dup}" == "true" ]] && continue
     echo "Telegram admin DM (success)"
-    NOTIFY_ONE_CHAT=1 NOTIFY_ADMIN_DM=1 TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_AUTO_PIN=false SEND_ZIP=false \
+    NOTIFY_ONE_CHAT=1 NOTIFY_ADMIN_DM=1 ROUTED_TO_ADMIN=1 TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_AUTO_PIN=false SEND_ZIP=false \
       TELEGRAM_CHAT_ID="${adm_target}" TELEGRAM_TOPIC_ID="${adm_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" \
       bash "${BASH_SOURCE[0]}" || true
   done
@@ -147,7 +180,7 @@ if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" =~ [,[:space:]] ]]; the
       chat_target="${BASH_REMATCH[1]}"
       chat_topic="${BASH_REMATCH[2]}"
     fi
-    NOTIFY_ONE_CHAT=1 TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
+    NOTIFY_ONE_CHAT=1 ROUTED_TO_ADMIN="${ROUTED_TO_ADMIN}" ORIGINAL_CHAT_ID="${ORIGINAL_CHAT_ID}" TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
   done
   maybe_dm_admin_on_success
   exit 0
@@ -163,6 +196,37 @@ if [[ -n "${topic_id}" && ! "${topic_id}" =~ ^[0-9]+$ ]]; then
   topic_id=""
 fi
 
+# Determine whether GitHub/Hub links are allowed on this destination.
+# Public channels/groups (@name or -100...) NEVER receive GitHub/Hub links unless explicitly routed
+# via a distinct TELEGRAM_ADMIN_CHAT_ID (or NOTIFY_ADMIN_DM=1).
+allow_private_links="false"
+if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" ]]; then
+  allow_private_links="true"
+elif [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
+  is_public_channel="false"
+  if [[ "${TELEGRAM_CHAT_ID}" == @* || "${TELEGRAM_CHAT_ID}" == -* ]]; then
+    is_public_channel="true"
+  fi
+  if [[ "${ROUTED_TO_ADMIN}" == "1" ]]; then
+    # Allow links unless the admin target is identical to a public channel in ORIGINAL_CHAT_ID.
+    same_as_public="false"
+    if [[ "${is_public_channel}" == "true" && -n "${ORIGINAL_CHAT_ID}" ]]; then
+      mapfile -t _orig_check < <(printf '%s\n' "${ORIGINAL_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
+      for _oc in "${_orig_check[@]}"; do
+        _oc_base="${_oc%%:*}"
+        if [[ "${_oc_base,,}" == "${TELEGRAM_CHAT_ID,,}" ]]; then
+          same_as_public="true"
+          break
+        fi
+      done
+    fi
+    [[ "${same_as_public}" == "false" ]] && allow_private_links="true"
+  elif [[ "${is_public_channel}" == "false" ]]; then
+    # Direct personal DM (positive numeric user ID) with no separate admin chat configured.
+    allow_private_links="true"
+  fi
+fi
+
 case "${JOB_STATUS:-unknown}" in
   started) icon="🚀"; word="Build started" ;;
   success) icon="✅"; word="Build succeeded" ;;
@@ -176,7 +240,7 @@ zip_path=""
 zip_name=""
 if [[ "${JOB_STATUS:-unknown}" != "started" ]]; then
   uname_line="$(head -n1 "${release}/kernel-release.txt" 2>/dev/null || true)"
-  zip_path="$(find "${release}" -maxdepth 1 -name '*.zip' ! -name 'restore-boot-*' -print 2>/dev/null | head -n1)"
+  zip_path="$(find "${release}" -maxdepth 1 -name '*.zip' ! -name 'restore-boot-*' -print 2>/dev/null | sort | head -n1)"
   zip_name="${zip_path##*/}"
 fi
 # The Bot API accepts uploads up to 50 MB. Stay a little below it.
@@ -230,11 +294,11 @@ if [[ "${JOB_STATUS:-unknown}" == "started" ]]; then
 
   [[ -n "${TRIGGER_ACTOR:-}" ]] && text+=$'\n'"Trigger: $(html_escape "${TRIGGER_ACTOR}")"
 
-  if [[ "${inline_buttons_enabled}" == "false" && -n "${RUN_URL:-}" ]]; then
+  if [[ "${allow_private_links}" == "true" && "${inline_buttons_enabled}" == "false" && -n "${RUN_URL:-}" ]]; then
     text+=$'\n'"$(html_escape "${RUN_URL}")"
   fi
 elif [[ "${JOB_STATUS:-unknown}" != "success" ]]; then
-  [[ -n "${RUN_URL:-}" ]] && text+=$'\n'"$(html_escape "${RUN_URL}")"
+  [[ "${allow_private_links}" == "true" && -n "${RUN_URL:-}" ]] && text+=$'\n'"$(html_escape "${RUN_URL}")"
   if [[ "${JOB_STATUS:-unknown}" != "cancelled" && -s "${release}/build-error-summary.txt" ]]; then
     err_excerpt="$(python3 - "${release}/build-error-summary.txt" 2>/dev/null <<'PY' || true
 import sys
@@ -257,7 +321,7 @@ has_nomount="false"
 has_droidspaces="false"
 if [[ "${JOB_STATUS:-unknown}" == "success" ]]; then
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  app_lines="$(python3 - "${MANAGERS_JSON:-${root}/config/managers.json}" "${MANAGER:-}" "${release}/manager-version.txt" 2>/dev/null <<'PY' || true
+  app_lines="$(python3 - "${MANAGERS_JSON:-${root}/config/managers.json}" "${MANAGER:-}" "${release}/manager-version.txt" "${allow_private_links}" 2>/dev/null <<'PY' || true
 import html
 import json
 import sys
@@ -267,6 +331,7 @@ try:
 except Exception:
     sys.exit(0)
 names = [n.strip() for n in sys.argv[2].split(",") if n.strip()]
+allow_gh_fallback = sys.argv[4].strip() == "true" if len(sys.argv) > 4 else False
 # manager-version.txt holds the numeric version printed during the kernel build:
 # either one integer or comma-separated key=number pairs.
 try:
@@ -288,7 +353,7 @@ for name in names:
     if not key or key == "none":
         continue
     entry = managers[key]
-    url = entry.get("apk") or (f"https://github.com/{entry['repo']}/releases" if entry.get("repo") else "")
+    url = entry.get("apk") or (f"https://github.com/{entry['repo']}/releases" if (allow_gh_fallback and entry.get("repo")) else "")
     version = versions.get(name_lc) or versions.get(key.lower()) or ""
     tag = f" ({version})" if version else ""
     if url:
@@ -476,7 +541,7 @@ PY
 fi
 
 reply_markup_json=""
-if [[ "${inline_buttons_enabled}" == "true" ]]; then
+if [[ "${inline_buttons_enabled}" == "true" && "${allow_private_links}" == "true" ]]; then
   reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" "${NOTIFY_ADMIN_DM:-0}" 2>/dev/null <<'PY' || true
 import json
 import sys
@@ -586,7 +651,7 @@ out = "\n".join(kept)
 if out.count("<pre>") > out.count("</pre>"):
     out += "</pre>"
 if not out:
-    # Last resort: strip HTML tags and hard-truncate by UTF-16 code units.
+    # Last resort: strip HTML tags and hard-truncate by UTF-16 code units without slicing HTML entities.
     plain = re.sub(r"<[^>]+>", "", text)
     acc: list[str] = []
     used = 0
@@ -596,7 +661,7 @@ if not out:
             break
         acc.append(ch)
         used += w
-    out = "".join(acc)
+    out = re.sub(r"&[A-Za-z0-9#]{0,10}$", "", "".join(acc))
 sys.stdout.write(out)
 PY
 }
@@ -623,36 +688,61 @@ send_message() {
 
 build_safe_caption() {
   local base_text="$1" footer_text="$2" max_len=1020
-  local full="${base_text}"
-  [[ -n "${footer_text}" ]] && full+=$'\n'"${footer_text}"
-  if (( ${#full} <= max_len )); then
-    printf '%s' "${full}"
-    return 0
-  fi
-  # Drop lines from the bottom of base_text before appending reserved footer lines
-  # (hashtags + sha256) so HTML tags are never sliced mid-tag and hashtags stay intact.
-  local budget out="" line
-  budget=$(( max_len - ${#footer_text} - 2 ))
-  if (( budget < 64 )); then
-    truncate_html_text "${full}" "${max_len}"
-    return 0
-  fi
-  while IFS= read -r line; do
-    if [[ -z "${out}" ]]; then
-      if (( ${#line} <= budget )); then
-        out="${line}"
-      else
-        out="$(truncate_html_text "${line}" "${budget}")"
+  python3 - "${base_text}" "${footer_text}" "${max_len}" <<'PY'
+import re
+import sys
+
+base_text, footer_text, limit_raw = sys.argv[1], sys.argv[2], int(sys.argv[3])
+
+def utf16_len(s: str) -> int:
+    return len(s.encode("utf-16-le")) // 2
+
+full = f"{base_text}\n{footer_text}" if footer_text else base_text
+if utf16_len(full) <= limit_raw:
+    sys.stdout.write(full)
+    sys.exit(0)
+
+# Drop lines from the bottom of base_text before appending reserved footer lines
+# (hashtags + sha256) using UTF-16 code units so Telegram never rejects with CAPTION_TOO_LONG.
+footer_cost = (utf16_len(footer_text) + 1) if footer_text else 0
+budget = limit_raw - footer_cost
+
+def hard_trunc(s: str, lim: int) -> str:
+    plain = re.sub(r"<[^>]+>", "", s)
+    acc: list[str] = []
+    used = 0
+    for ch in plain:
+        w = utf16_len(ch)
+        if used + w > lim:
+            break
+        acc.append(ch)
+        used += w
+    return re.sub(r"&[A-Za-z0-9#]{0,10}$", "", "".join(acc))
+
+if budget < 64:
+    sys.stdout.write(hard_trunc(full, limit_raw))
+    sys.exit(0)
+
+kept: list[str] = []
+used = 0
+for line in base_text.splitlines():
+    cost = utf16_len(line) + (1 if kept else 0)
+    if not kept and cost > budget:
+        kept.append(hard_trunc(line, budget))
         break
-      fi
-    elif (( ${#out} + 1 + ${#line} <= budget )); then
-      out+=$'\n'"${line}"
-    else
-      break
-    fi
-  done <<< "${base_text}"
-  [[ -n "${footer_text}" ]] && out+=$'\n'"${footer_text}"
-  printf '%s' "${out}"
+    if used + cost <= budget:
+        kept.append(line)
+        used += cost
+    else:
+        break
+
+out = "\n".join(kept)
+if out.count("<pre>") > out.count("</pre>"):
+    out += "</pre>"
+if footer_text:
+    out = f"{out}\n{footer_text}" if out else footer_text
+sys.stdout.write(out)
+PY
 }
 
 sum_line=""
@@ -686,7 +776,7 @@ send_document() {
     --form-string "parse_mode=HTML" \
     "${extra_args[@]}" \
     --form-string "caption=${caption}" \
-    -F "document=@${zip_path}" \
+    -F "document=@\"${zip_path}\"" \
     -o "${resp_file}" \
     --write-out 'Telegram upload: http=%{http_code} sent=%{size_upload}B speed=%{speed_upload}B/s time=%{time_total}s\n' \
     <<< "$(api sendDocument)"
@@ -703,17 +793,18 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_enabled}" == "true" &
     fi
     echo "::warning::Telegram zip upload failed; sending the text message instead"
   else
-    oversize_note="The zip is $(( size / 1048576 )) MB, too large for Telegram."
-    if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" && -n "${RUN_URL:-}" ]]; then
-      oversize_note+=$'\n'"$(html_escape "${RUN_URL}")"
-    fi
-    text+=$'\n'"${oversize_note}"
+    text+=$'\n'"The zip is $(( size / 1048576 )) MB, too large for Telegram."
   fi
 fi
 
-if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" && -n "${zip_name}" && -s "${zip_path}" ]]; then
-  dm_mib="$(awk -v b="$(stat -c%s "${zip_path}")" 'BEGIN { printf "%.1f MiB", b / 1048576 }')"
-  text+=$'\n'"ZIP: <code>$(html_escape "${zip_name}")</code> (${dm_mib})"
+if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" ]]; then
+  if [[ -n "${zip_name}" && -s "${zip_path}" ]]; then
+    dm_mib="$(awk -v b="$(stat -c%s "${zip_path}")" 'BEGIN { printf "%.1f MiB", b / 1048576 }')"
+    text+=$'\n'"ZIP: <code>$(html_escape "${zip_name}")</code> (${dm_mib})"
+  fi
+  if [[ "${inline_buttons_enabled}" == "false" && -n "${RUN_URL:-}" ]]; then
+    text+=$'\n'"$(html_escape "${RUN_URL}")"
+  fi
 fi
 
 [[ -n "${footer_lines}" ]] && text+=$'\n'"${footer_lines}"

@@ -146,6 +146,97 @@ class OnDeviceRestoreZipBackupTests(unittest.TestCase):
             self.assertIn("Existing restore backup found, skipping backup:", fifth.stdout)
             self.assertEqual(len(list(backup_dir.glob("restore-kernel-marble_a-*.zip"))), 1)
 
+    def test_banner_skips_rodata_format_string_and_image_gz_marker_matches_unpacked_kernel(self) -> None:
+        common_text = COMMON_SH.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            ak_home, tools_dir, split_dir, _ = _make_ak3_env(tmp, build_identity="tekocheng@build-host")
+            backup_base = tmp / "sdcard"
+            adb_dir = tmp / "adb"
+            backup_base.mkdir()
+            adb_dir.mkdir()
+
+            # Simulate real Linux kernel .rodata containing format string BEFORE actual linux_banner
+            raw_our = (
+                b"\x00\x01Linux version %s (%s)\x00"
+                b"\x00Linux version 6.6.144-android15 (tekocheng@build-host) #1 SMP\x00"
+                + b"\x42" * 4096
+            )
+            (ak_home / "Image.gz").write_bytes(gzip.compress(raw_our))
+            (split_dir / "kernel").write_bytes(raw_our)
+
+            # 1. record_flashed_kernel_marker hashes both Image.gz and decompressed raw Image
+            proc = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'SPLITIMG="{split_dir}"\n'
+                        f'BACKUP_BASE_DIR="{backup_base}"\n'
+                        f'KB_ADB_DIR="{adb_dir}"\n'
+                        'SLOT="_a"\n'
+                        f"{common_text}\n"
+                        "record_flashed_kernel_marker\n"
+                        "backup_current_boot\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Current kernel is already from this builder; skipping backup.", proc.stdout)
+            marker_lines = (backup_base / "marble-kernel-backup" / ".last-flashed_a.sha1").read_text().splitlines()
+            self.assertEqual(len(marker_lines), 2)
+
+            # 2. Removing markers still detects our kernel via banner even with format string first
+            for mf in (backup_base / "marble-kernel-backup" / ".last-flashed_a.sha1", adb_dir / ".kb-last-flashed_a.sha1"):
+                mf.unlink(missing_ok=True)
+            proc2 = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'SPLITIMG="{split_dir}"\n'
+                        f'BACKUP_BASE_DIR="{backup_base}"\n'
+                        f'KB_ADB_DIR="{adb_dir}"\n'
+                        'SLOT="_a"\n'
+                        f"{common_text}\n"
+                        "backup_current_boot\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Current kernel is already from this builder; skipping backup.", proc2.stdout)
+
+            # 3. Missing magiskboot causes _ak3_build_restore_zip to fail cleanly without committing corrupt ZIP
+            (tools_dir / "magiskboot").unlink()
+            bad_zip = backup_base / "bad.zip"
+            proc3 = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f"{common_text}\n"
+                        f'_ak3_build_restore_zip "{split_dir}/kernel" "{bad_zip}"\n'
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc3.returncode, 0)
+            self.assertFalse(bad_zip.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

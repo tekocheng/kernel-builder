@@ -247,6 +247,10 @@ def filter_and_apply_overrides(
             resolved.pop("susfs_ref", None)
             if resolved.pop("manager_ref", None):
                 warnings.append("Cleared pinned manager_ref because override_susfs changed the SUSFS mode")
+            ksu_repo = str(resolved.get("ksu_repo") or "").strip().lower()
+            if workflow == "build-pzqqt.yml" and (not ksu_repo or ksu_repo == "tiann/kernelsu"):
+                if resolved.pop("ksu_ref", None):
+                    warnings.append("Cleared pinned ksu_ref because override_susfs changed the SUSFS mode")
         else:
             warnings.append(f"Ignored override_susfs='{override_susfs}' ({workflow} has no susfs input)")
 

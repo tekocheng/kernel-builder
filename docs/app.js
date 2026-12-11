@@ -802,7 +802,7 @@
           }
           actions.appendChild(
             createButton("SLSA Verify", () =>
-              copyText(`gh attestation verify ${asset.name} -R ${repo}`, "SLSA verify command")
+              copyText(`gh attestation verify ${shQuote(asset.name)} -R ${shQuote(repo)}`, "SLSA verify command")
             )
           );
           row.appendChild(actions);

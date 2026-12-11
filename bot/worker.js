@@ -8,7 +8,7 @@
  *   TELEGRAM_BOT_TOKEN      - Bot token from @BotFather (Secret)
  *   TELEGRAM_WEBHOOK_SECRET - Random secret passed to Telegram setWebhook (Secret)
  *   ALLOWED_USER_IDS        - Comma-separated numeric Telegram user IDs (Secret/Var)
- *   GH_TOKEN                - GitHub Fine-Grained PAT with Actions: Read & write (Secret)
+ *   GH_TOKEN                - GitHub Fine-Grained PAT with Actions: Read & write + optional Contents: Read-only (Secret)
  * Optional Variables:
  *   GH_REPO                 - "owner/repo" (default: "tekocheng/kernel-builder")
  *   GH_REF                  - Branch to dispatch on (default: "main")
@@ -434,7 +434,9 @@ export function parseQuickCommand(cmd, argsText) {
   } else if (cmd === "aosp") {
     st = defaultState("a");
     if (tokens.length > 0 && !tokens[0].includes("=")) {
-      const idx = AOSP_SOURCES.indexOf(tokens[0].toLowerCase());
+      const aospAlias = { evox: "evolutionx", "evolution-x": "evolutionx", los: "lineage", "pixel-os": "pixelos" };
+      const rawSrc = tokens[0].toLowerCase();
+      const idx = AOSP_SOURCES.indexOf(aospAlias[rawSrc] || rawSrc);
       if (idx !== -1) {
         st.src = idx;
         tokens.shift();
@@ -538,10 +540,10 @@ export function parseQuickCommand(cmd, argsText) {
       overrides.kernel_name = val;
     } else if (key === "toolchain" || key === "tc") {
       const allowedTc = st.kind === "z" ? TOOLCHAINS_PZQQT : TOOLCHAINS_STANDARD;
-      if (!allowedTc.includes(val)) {
+      if (!allowedTc.includes(valLow)) {
         return { error: `Toolchain '${val}' tidak valid. Pilihan: ${allowedTc.join(", ")}` };
       }
-      overrides.toolchain = val;
+      overrides.toolchain = valLow;
     } else {
       return { error: `Opsi tidak dikenal: '${key}'` };
     }
@@ -567,7 +569,7 @@ function mergeKconfigTokens(argsText) {
     if (
       tokens.length > 0 &&
       tokens[tokens.length - 1].endsWith(",") &&
-      /^(?:kconfig|extra_kconfig)=/i.test(tokens[tokens.length - 1])
+      /^(?:kconfig|extra_kconfig|override_extra_kconfig|manager|mgr|override_manager)=/i.test(tokens[tokens.length - 1])
     ) {
       tokens[tokens.length - 1] += tok;
     } else {
@@ -602,15 +604,19 @@ export function parseRebuildCommand(argsText) {
     ksu: "kernelsu",
     kernelsu: "kernelsu",
     "ksu-next": "kernelsu-next",
+    ksunext: "kernelsu-next",
     "kernelsu-next": "kernelsu-next",
     next: "kernelsu-next",
     sukisu: "sukisu-nova",
+    suki: "sukisu-nova",
     "sukisu-nova": "sukisu-nova",
     nova: "sukisu-nova",
     bakasu: "bakasu",
     baka: "bakasu",
-    none: "none",
+    all: "all",
   };
+  const allowedRebuildMgrs = new Set(["kernelsu", "kernelsu-next", "sukisu-nova", "bakasu", "all"]);
+  const kconfigParts = [];
 
   for (const raw of tokens) {
     const low = raw.toLowerCase();
@@ -626,19 +632,26 @@ export function parseRebuildCommand(argsText) {
     const val = raw.slice(eq + 1).trim();
     const valLow = val.toLowerCase();
     if (key === "susfs" || key === "override_susfs") {
-      if (!["none", "latest", "stable"].includes(valLow)) {
+      const mapped = valLow === "off" ? "none" : valLow;
+      if (!["none", "latest", "stable"].includes(mapped)) {
         return { error: `SUSFS tidak valid: '${val}'. Pilih: none, latest, stable` };
       }
-      inputs.override_susfs = valLow;
+      inputs.override_susfs = mapped;
     } else if (key === "manager" || key === "mgr" || key === "override_manager") {
-      const mapped = val
-        .split(",")
-        .map((p) => mgrMap[p.trim().toLowerCase()] || p.trim().toLowerCase())
-        .filter(Boolean);
-      if (mapped.length === 0) return { error: "Manager override tidak boleh kosong." };
+      const rawParts = val.split(",").map((p) => p.trim().toLowerCase()).filter(Boolean);
+      if (rawParts.length === 0) return { error: "Manager override tidak boleh kosong." };
+      const mapped = [];
+      for (const part of rawParts) {
+        const norm = mgrMap[part] || part;
+        if (!allowedRebuildMgrs.has(norm)) {
+          return { error: `Manager tidak valid: '${part}'. Pilih: kernelsu, kernelsu-next, sukisu-nova, bakasu, all` };
+        }
+        if (!mapped.includes(norm)) mapped.push(norm);
+      }
       inputs.override_manager = mapped.join(",");
     } else if (key === "kconfig" || key === "extra_kconfig" || key === "override_extra_kconfig") {
-      inputs.override_extra_kconfig = val;
+      const parts = val.split(",").map((p) => p.trim()).filter(Boolean);
+      kconfigParts.push(...parts);
     } else if (key === "index" || key === "artifact_index") {
       if (!/^[1-9]\d*$/.test(val)) return { error: `index harus angka >= 1: '${val}'` };
       inputs.artifact_index = val;
@@ -647,6 +660,9 @@ export function parseRebuildCommand(argsText) {
     } else {
       return { error: `Parameter /rebuild tidak dikenali: '${key}'` };
     }
+  }
+  if (kconfigParts.length > 0) {
+    inputs.override_extra_kconfig = kconfigParts.join(", ");
   }
 
   return {
@@ -768,6 +784,8 @@ export function parseDryRunCommand(argsText) {
       inputs.source_ref = val;
     } else if (key === "manager_ref") {
       inputs.manager_ref = val;
+    } else if (key === "droidspaces" || key === "ds") {
+      inputs.droidspaces = valLow === "true" || valLow === "1" || valLow === "on" || valLow === "yes" ? "true" : "false";
     } else if (key === "tg" || key === "send_telegram") {
       inputs.send_telegram = valLow === "false" || valLow === "0" || valLow === "no" ? "false" : "true";
     } else {
@@ -813,9 +831,12 @@ const SOURCE_KEY_TO_ROM = {
   "aospa-shadedark": "AOSPA",
   aospa: "AOSPA",
   evolutionx: "Evolution X",
+  "evolution-x": "Evolution X",
   evox: "Evolution X",
   pixelos: "PixelOS",
+  "pixel-os": "PixelOS",
   lineage: "LineageOS",
+  los: "LineageOS",
   crdroid: "crDroid",
   infinityx: "InfinityX",
   lunaris: "Lunaris",
@@ -865,11 +886,30 @@ function extractReleaseSha256(body, zipName) {
   if (!text) return "";
   if (zipName) {
     const escaped = zipName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const byName = text.match(new RegExp(`${escaped}[\\s\\S]{0,600}?([0-9a-f]{64})`, "i"));
+    const sections = text.split(/^###\s+/m);
+    for (const sec of sections) {
+      if (!new RegExp(`^\\s*\`?${escaped}\`?\\b`, "i").test(sec)) continue;
+      const zipRow = sec.match(/\|\s*\*\*ZIP\s*&\s*SHA-256\*\*[^\n]*?([0-9a-f]{64})/i);
+      if (zipRow) return zipRow[1].toLowerCase();
+      const nonBoot = sec
+        .split("\n")
+        .filter((line) => !/fastboot\s+`?boot\.img`?/i.test(line))
+        .join("\n");
+      const secSha = nonBoot.match(/\b([0-9a-f]{64})\b/i);
+      if (secSha) return secSha[1].toLowerCase();
+    }
+    const byName = text.match(new RegExp(`${escaped}[\\s\\S]{0,1600}?([0-9a-f]{64})`, "i"));
     if (byName) return byName[1].toLowerCase();
   }
   const anySha = text.match(/\b([0-9a-f]{64})\b/i);
   return anySha ? anySha[1].toLowerCase() : "";
+}
+
+function encodeLatestRefreshCallback(filterLow) {
+  const clean = String(filterLow || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  if (!clean) return "latest:refresh";
+  // Keep well under Telegram's 64-byte callback_data limit.
+  return `latest:r:${clean.slice(0, 32)}`;
 }
 
 export function summarizeLatestReleases(releases, repo, filterQuery = "") {
@@ -893,6 +933,7 @@ export function summarizeLatestReleases(releases, repo, filterQuery = "") {
     return rom.toLowerCase().includes(filterLow);
   });
 
+  const refreshCb = encodeLatestRefreshCallback(filterLow);
   if (orderedRoms.length === 0) {
     const msg = filterLow
       ? `📦 Belum ada release publik untuk filter <code>${escapeHtml(filterLow)}</code>.`
@@ -903,7 +944,7 @@ export function summarizeLatestReleases(releases, repo, filterQuery = "") {
       reply_markup: {
         inline_keyboard: [
           [
-            { text: "🔄 Refresh", callback_data: "latest:refresh" },
+            { text: "🔄 Refresh", callback_data: refreshCb },
             { text: "⬅️ Menu", callback_data: "menu:root" },
           ],
         ],
@@ -936,7 +977,7 @@ export function summarizeLatestReleases(releases, repo, filterQuery = "") {
     reply_markup: {
       inline_keyboard: [
         [
-          { text: "🔄 Refresh", callback_data: "latest:refresh" },
+          { text: "🔄 Refresh", callback_data: refreshCb },
           { text: "📦 All Releases", url: `https://github.com/${repo}/releases` },
           { text: "⬅️ Menu", callback_data: "menu:root" },
         ],
@@ -947,12 +988,26 @@ export function summarizeLatestReleases(releases, repo, filterQuery = "") {
 
 async function renderLatestMessage(env, filterQuery = "") {
   const repo = repoFromEnv(env);
-  const res = await ghFetch(env, `/repos/${repo}/releases?per_page=50`);
+  const path = `/repos/${repo}/releases?per_page=100`;
+  let res = await ghFetch(env, path);
+  // Fine-grained PATs with Actions-only scope get HTTP 403 on /releases even on public repos;
+  // retry anonymously so public repositories work out of the box.
+  if (res.status === 403) {
+    const anon = await fetch(`https://api.github.com${path}`, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": USER_AGENT,
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+    });
+    if (anon.ok) res = anon;
+  }
   if (!res.ok) {
+    const hint = res.status === 403 ? "\nPastikan GH_TOKEN memiliki izin Contents: Read-only." : "";
     return {
-      text: `❌ Gagal mengambil daftar release (HTTP ${res.status}).`,
+      text: `❌ Gagal mengambil daftar release (HTTP ${res.status}).${hint}`,
       reply_markup: {
-        inline_keyboard: [[{ text: "🔄 Coba Lagi", callback_data: "latest:refresh" }]],
+        inline_keyboard: [[{ text: "🔄 Coba Lagi", callback_data: encodeLatestRefreshCallback(filterQuery) }]],
       },
     };
   }
@@ -1208,7 +1263,7 @@ async function handleMessage(msg, env) {
       return;
     }
 
-    if (cmd === "dryrun" || cmd === "dry-run") {
+    if (cmd === "dryrun" || cmd === "dry_run") {
       const parsed = parseDryRunCommand(rest);
       if (!parsed || parsed.error) {
         await tgApi(env, "sendMessage", { ...replyBase, text: `❌ ${parsed ? parsed.error : "Perintah tidak valid."}` });
@@ -1216,9 +1271,12 @@ async function handleMessage(msg, env) {
       }
       const dispatched = await dispatchWorkflow(env, parsed);
       if (dispatched.ok) {
+        const tgNote = parsed.inputs.send_telegram === "true"
+          ? "\nHasil matriks akan dikirim ke Telegram setelah selesai (~2-3 menit)."
+          : "\nNotifikasi Telegram dimatikan (cek hasil di GitHub Actions).";
         await tgApi(env, "sendMessage", {
           ...replyBase,
-          text: `✅ Dry-run dimulai: ${parsed.label}\nHasil matriks akan dikirim ke Telegram setelah selesai (~2-3 menit).`,
+          text: `✅ Dry-run dimulai: ${parsed.label}${tgNote}`,
           reply_markup: {
             inline_keyboard: [[{ text: "📋 Buka Actions", url: dispatched.actionsUrl }]],
           },
@@ -1307,8 +1365,9 @@ async function handleCallback(cb, env) {
       return;
     }
 
-    if (data === "latest:refresh") {
-      const view = await renderLatestMessage(env);
+    if (data === "latest:refresh" || data.startsWith("latest:r:")) {
+      const filterQ = data.startsWith("latest:r:") ? data.slice("latest:r:".length) : "";
+      const view = await renderLatestMessage(env, filterQ);
       await tgApi(env, "editMessageText", {
         ...editBase,
         text: view.text,

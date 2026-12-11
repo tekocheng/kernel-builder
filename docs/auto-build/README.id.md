@@ -109,7 +109,7 @@ Fingerprint ini disisipkan di deskripsi setiap release auto-build (`<!-- autobui
 
 ## Pengaturan Pendamping yang Disarankan
 
-- **Jaga channel Telegram tetap bersih**: isi Secret/Variable `TELEGRAM_ADMIN_CHAT_ID` dengan ID Telegram pribadimu agar alert `🚀 Build started`, `❌ Build failed`, dan `⚠️ Build cancelled` masuk ke chat pribadi, sedangkan `TELEGRAM_CHAT_ID` khusus menerima ZIP rilis sukses (`✅ Build succeeded`).
+- **Jaga channel Telegram tetap bersih**: isi Secret/Variable `TELEGRAM_ADMIN_CHAT_ID` dengan ID Telegram pribadimu agar alert `🚀 Build started`, `❌ Build failed`, dan `⚠️ Build cancelled` masuk ke chat pribadi, sedangkan `TELEGRAM_CHAT_ID` khusus menerima ZIP rilis sukses (`✅ Build succeeded`). Secara default kamu juga menerima DM ringkas saat build sukses (set `TELEGRAM_ADMIN_NOTIFY_SUCCESS=false` untuk mematikannya).
 - **Retensi rilis otomatis**: tambahkan Variable `RELEASE_RETENTION_KEEP` (mis. `5`) agar workflow harian [`cleanup.yml`](../../.github/workflows/cleanup.yml) hanya menyisakan 5 release terbaru per source kernel (otomatis melindungi `melt-seed` dan draft).
 - **Ubah jam jadwal**: edit ekspresi cron di [`.github/workflows/auto-build.yml`](../../.github/workflows/auto-build.yml) (default `0 6 * * *` = 06:00 UTC / 13:00 WIB / 14:00 WITA setiap hari).
 

@@ -28,7 +28,7 @@ Atur fitur opsional melalui **Settings → Secrets and variables → Actions** t
    - `KBUILD_BUILD_HOST` — nama host build kamu (mis. `build-host`).
 2. *(Opsional — Pengiriman Telegram)* Di menu **Secrets**, tambahkan `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` (mendukung daftar dipisah koma dan format `chat_id:topic_id` untuk topik supergroup forum).
 3. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_PUBLISH`).
-4. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **QR code**, dan **Trees & Presets** (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[🌐 Hub]` di Telegram).
+4. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **tautan filter bagikan**, **QR code**, dan **Trees & Presets** (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[🌐 Hub]` di Telegram).
 5. *(Opsional — Flasher Melt HyperOS Lengkap)* Upload file seed `Melt*.zip` / `Glow*.zip` ke sebuah Release bertag `melt-seed` (dideteksi otomatis oleh `build-pzqqt.yml`).
 6. Buka tab **Actions**, pilih workflow di bawah ini, lalu klik **Run workflow**.
 
@@ -152,7 +152,7 @@ Setiap workflow membagi kompilasi ke dalam step Actions yang terpisah agar error
 Tambahkan secrets berikut di GitHub untuk menerima notifikasi saat build mulai serta ringkasan saat build selesai (beserta ZIP siap flash selama ukurannya ≤ 50 MB):
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID` *(channel publik atau chat untuk rilis ZIP sukses; mendukung daftar dipisah koma; tambahkan `:<topic_id>` seperti `-1001234567890:42` untuk topik forum supergroup)*
-- `TELEGRAM_ADMIN_CHAT_ID` *(secret atau variable opsional — jika diisi, semua alert `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `check-updates`, `dry-run`, dan `auto-retry` diarahkan ke chat admin pribadi, ditambah DM ringkas saat build selesai sukses tanpa upload ulang ZIP, sehingga channel publik tetap bersih khusus ZIP rilis sukses)*
+- `TELEGRAM_ADMIN_CHAT_ID` *(secret atau variable opsional — jika diisi, semua alert `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `check-updates`, `dry-run`, `auto-retry`, dan admin `weekly-digest` diarahkan ke chat admin pribadi, ditambah DM ringkas saat build selesai sukses tanpa upload ulang ZIP, sehingga channel publik tetap bersih khusus ZIP rilis sukses)*
 - `TELEGRAM_TOPIC_ID` *(secret atau repository variable opsional untuk `message_thread_id` forum default)*
 
 Repository variables opsional:
@@ -166,7 +166,7 @@ Repository variables opsional:
 - `KERNEL_HUB_URL` — URL GitHub Pages Kernel Hub kamu agar tombol `[🌐 Hub]` muncul.
 - `TELEGRAM_SEND_ZIP=false` — kirim pesan teks saja tanpa mengunggah file ZIP.
 
-> Ingin menjalankan build, memantau (`/status`), dan membatalkan run langsung dari Telegram? Lihat bot Cloudflare Workers gratis & stateless di [`bot/README.id.md`](bot/README.id.md) ([English](bot/README.md)).
+> Ingin menjalankan build, cek `/latest` release, `/rebuild`, `/dryrun`, memantau `/status`, cek `/id`, dan `/cancel` run langsung dari Telegram? Lihat bot Cloudflare Workers gratis & stateless di [`bot/README.id.md`](bot/README.id.md) ([English](bot/README.md)).
 
 ---
 
@@ -209,9 +209,11 @@ Repositori ini mengotomatisasi dan menghubungkan karya para developer dan proyek
 - **Sumber kernel**:
   - [aospa-shadedark](https://github.com/aospa-shadedark) (dengan tooling [pa-gr](https://github.com/pa-gr))
   - [LineageOS](https://github.com/LineageOS)
+  - [crdroidandroid](https://github.com/crdroidandroid)
   - [aosp-pablo](https://github.com/aosp-pablo)
   - [dhanush281](https://github.com/dhanush281)
   - [Evolution-X-Devices](https://github.com/Evolution-X-Devices)
+  - [tgiraud2007](https://github.com/tgiraud2007)
   - [Pzqqt](https://github.com/Pzqqt)
 - **Root manager & patch kernel**:
   - [tiann/KernelSU](https://github.com/tiann/KernelSU)

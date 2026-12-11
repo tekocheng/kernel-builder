@@ -138,7 +138,17 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("artifact:", args)
             self.assertNotIn("example.invalid/run/1", args)
             self.assertIn("KernelSU app: https://example.invalid/ksu", args)
-            self.assertIn("SukiSU Nova app: https://github.com/owner/nova/releases", args)
+            # Public success captions must never leak a GitHub Releases URL fallback.
+            self.assertNotIn("https://github.com/owner/nova/releases", args)
+
+            # Admin DM may include the GitHub Releases fallback when no apk URL is configured.
+            adm = tmp / "admin"
+            adm.mkdir()
+            self.run_script(
+                adm, JOB_STATUS="success", NOTIFY_ADMIN_DM="1", MANAGER="ksu,sukisu-nova",
+                MANAGERS_JSON=self.managers_file(adm), TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="1",
+            )
+            self.assertIn("SukiSU Nova app: https://github.com/owner/nova/releases", (adm / "args.txt").read_text())
 
     def test_app_links_omit_commit_hashes_when_version_missing(self) -> None:
         sha_a, sha_b = "9041b540" + "a" * 32, "448405a1" + "b" * 32
@@ -208,7 +218,7 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             args = (tmp / "args.txt").read_text()
             stdin = (tmp / "stdin.txt").read_text()
-            self.assertIn(f"document=@{zip_path}", args)
+            self.assertIn(f'document=@"{zip_path}"', args)
             self.assertIn("--http1.1", args)
             self.assertIn("Expect:", args)
             self.assertIn("--speed-time", args)
@@ -626,10 +636,35 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("uname:", args)
             self.assertNotIn("app:", args)
             self.assertNotIn("Error:", args)
-            self.assertIn("Run Logs", args)
-            self.assertIn("https://github.com/tekocheng/kernel-builder/actions/runs/999", args)
-            self.assertIn("Hub", args)
-            self.assertIn("https://tekocheng.github.io/kernel-builder/", args)
+            # Public supergroup/channel without TELEGRAM_ADMIN_CHAT_ID must NOT receive GitHub/Hub links.
+            self.assertNotIn("Run Logs", args)
+            self.assertNotIn("https://github.com/tekocheng/kernel-builder/actions/runs/999", args)
+            self.assertNotIn("https://tekocheng.github.io/kernel-builder/", args)
+
+            # Private admin target DOES receive Run Logs and Hub buttons.
+            adm = tmp / "admin-start"
+            adm.mkdir()
+            self.make_release(adm)
+            res_adm = self.run_script(
+                adm,
+                JOB_STATUS="started",
+                WORKFLOW_NAME="Build Kernel AOSPA",
+                BUILD_SCOPE="image-only",
+                LTO="full",
+                TOOLCHAIN="android-r596125",
+                RUN_URL="https://github.com/tekocheng/kernel-builder/actions/runs/999",
+                KERNEL_HUB_URL="https://tekocheng.github.io/kernel-builder/",
+                TELEGRAM_BOT_TOKEN="123:SECRET",
+                TELEGRAM_CHAT_ID="-100999",
+                TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+            )
+            self.assertEqual(res_adm.returncode, 0)
+            adm_args = (adm / "args.txt").read_text()
+            self.assertIn("chat_id=999ADMIN", adm_args)
+            self.assertIn("Run Logs", adm_args)
+            self.assertIn("https://github.com/tekocheng/kernel-builder/actions/runs/999", adm_args)
+            self.assertIn("Hub", adm_args)
+            self.assertIn("https://tekocheng.github.io/kernel-builder/", adm_args)
 
     def test_started_status_respects_opt_out_and_inline_buttons_false_and_redacts_url_creds(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -857,6 +892,50 @@ class NotifyTelegramTests(unittest.TestCase):
         self.assertIn("chat_id=555ADMIN", captured[0])
         self.assertNotIn("PUBLIC", captured[0])
         self.assertNotIn("message_thread_id", captured[0])
+
+    def test_audit_regressions_admin_only_topic_dedupe_and_finalize_wiring(self) -> None:
+        # 1. Admin-only setup (TELEGRAM_CHAT_ID empty, TELEGRAM_ADMIN_CHAT_ID set) must still deliver success DM.
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="",
+                TELEGRAM_ADMIN_CHAT_ID="777ADMIN",
+                RUN_URL="https://github.com/o/r/actions/runs/88",
+            )
+            self.assertEqual(res.returncode, 0)
+            args = (tmp / "args.txt").read_text()
+            self.assertIn("chat_id=777ADMIN", args)
+            self.assertIn("Run Logs", args)
+
+            # 2. Same supergroup with different forum topics must NOT dedupe the admin DM.
+            sub = tmp / "same-group-diff-topic"
+            sub.mkdir()
+            self.make_release(sub)
+            res2 = self.run_script(
+                sub,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="-100555:10",
+                TELEGRAM_ADMIN_CHAT_ID="-100555:99",
+            )
+            self.assertEqual(res2.returncode, 0)
+            args2 = (sub / "args.txt").read_text()
+            self.assertIn("message_thread_id=10", args2)
+            self.assertIn("message_thread_id=99", args2)
+
+        # 3. All 5 build workflows wire telegram_admin_notify_success into finalize-build.
+        for wf_name in ("build-aospa.yml", "build-aosp.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
+            text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+            self.assertEqual(
+                text.count("telegram_admin_notify_success:"),
+                text.count("uses: ./.github/actions/finalize-build"),
+                f"{wf_name} must pass telegram_admin_notify_success on every finalize-build call",
+            )
 
 
 if __name__ == "__main__":

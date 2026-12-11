@@ -82,8 +82,10 @@ bundle_tweaks_extra() {
   local has_mglru=0 has_bbr=0 has_zstd=0 has_lz4=0
   grep -Eq '^CONFIG_LRU_GEN=y$' "${cfg_file}" && has_mglru=1
   grep -Eq '^CONFIG_TCP_CONG_BBR=y$' "${cfg_file}" && has_bbr=1
-  grep -Eq '^CONFIG_(CRYPTO_ZSTD|ZRAM_DEF_COMP_ZSTD)=y$' "${cfg_file}" && has_zstd=1
-  grep -Eq '^CONFIG_(CRYPTO_LZ4|ZRAM_DEF_COMP_LZ4)=y$' "${cfg_file}" && has_lz4=1
+  if grep -Eq '^CONFIG_ZRAM=(y|m)$' "${cfg_file}"; then
+    grep -Eq '^CONFIG_(CRYPTO_ZSTD|ZRAM_DEF_COMP_ZSTD)=(y|m)$' "${cfg_file}" && has_zstd=1
+    grep -Eq '^CONFIG_(CRYPTO_LZ4|ZRAM_DEF_COMP_LZ4)=(y|m)$' "${cfg_file}" && has_lz4=1
+  fi
   if (( has_mglru + has_bbr + has_zstd + has_lz4 > 0 )); then
     mkdir -p "${ak_dir}/extras"
     cat > "${ak_dir}/extras/tweaks.env" <<EOF

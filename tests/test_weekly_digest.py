@@ -71,8 +71,15 @@ class WeeklyDigestTests(unittest.TestCase):
             "kernelsu": {"display": "KernelSU", "repo": "tiann/KernelSU", "ref": "main"},
         }
         patch_cfg = {
-            "susfs": {"stable": {"version": "v2.4.0"}},
-            "nomount": {"stable": {"ref": "v2.3.1"}},
+            "susfs": {
+                "channels": {
+                    "stable": {
+                        "ref": "45a057536ddba12fd59fb583a8f5375f83be703e",
+                        "refs": {"gki-android12-5.10": "45a057536ddba12fd59fb583a8f5375f83be703e"},
+                    }
+                }
+            },
+            "nomount": {"channels": {"stable": {"ref": "v2.3.1"}}},
         }
 
         def fake_json(url: str):
@@ -113,7 +120,8 @@ class WeeklyDigestTests(unittest.TestCase):
         self.assertIn("2 commit baru", tg_html)
         self.assertIn("Merge 5.10.277 &lt;tag&gt;", tg_html)
         self.assertIn("KernelSU (1 commit)", tg_html)
-        self.assertIn("v2.4.0", tg_html)
+        self.assertIn("45a05753", tg_html)
+        self.assertIn("v2.3.1", tg_html)
         self.assertIn("#weekly #digest #marble", tg_html)
 
         md = wd.render_markdown_summary(
@@ -131,6 +139,33 @@ class WeeklyDigestTests(unittest.TestCase):
         wf = (ROOT / ".github" / "workflows" / "weekly-digest.yml").read_text(encoding="utf-8")
         self.assertIn("vars.WEEKLY_DIGEST_ENABLED == 'true'", wf)
         self.assertIn("scripts/weekly_digest.py", wf)
+
+    def test_fetch_json_calls_http_get_json_and_admin_target_never_falls_back_to_public_channel(self) -> None:
+        from unittest import mock
+
+        called = {}
+
+        def fake_get_json(url, **kwargs):
+            called["url"] = url
+            called["kwargs"] = kwargs
+            return [{"sha": "abc1234"}]
+
+        with mock.patch.object(wd.gh_http, "http_get_json", side_effect=fake_get_json):
+            res = wd._fetch_json("https://api.github.com/repos/o/r/commits", token="tok123")
+        self.assertEqual(res, [{"sha": "abc1234"}])
+        self.assertEqual(called["kwargs"]["token"], "tok123")
+
+        # --target admin without TELEGRAM_ADMIN_CHAT_ID must NOT send to public TELEGRAM_CHAT_ID
+        with (
+            mock.patch.object(wd, "collect_weekly_releases", return_value=[]),
+            mock.patch.object(wd, "collect_upstream_activity", return_value=[]),
+            mock.patch.object(wd, "collect_ecosystem_status", return_value={"managers": [], "susfs_stable": "", "nomount_stable": ""}),
+            mock.patch.object(wd, "send_digest_telegram") as mock_send,
+            mock.patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@pubchan", "TELEGRAM_ADMIN_CHAT_ID": ""}, clear=False),
+        ):
+            rc = wd.main(["--target", "admin", "--send-telegram"])
+        self.assertEqual(rc, 0)
+        mock_send.assert_not_called()
 
 
 if __name__ == "__main__":

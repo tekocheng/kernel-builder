@@ -6,9 +6,11 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import html
+import http.client
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,8 +36,7 @@ PZQQT_TRACKED_BRANCHES: tuple[tuple[str, str, str], ...] = (
 
 
 def _fetch_json(url: str, *, token: str = "") -> Any:
-    raw = gh_http.http_get_text(url, token=token, user_agent=USER_AGENT, timeout=20, retries=2)
-    return json.loads(raw)
+    return gh_http.http_get_json(url, token=token, user_agent=USER_AGENT, timeout=20, retries=2)
 
 
 def _parse_iso_dt(value: str) -> dt.datetime | None:
@@ -226,10 +227,29 @@ def collect_ecosystem_status(
             mgr_rows.append({"key": key, "display": display, "commits": 0, "capped": False, "latest_sha": ""})
 
     susfs_cfg = patch_cfg.get("susfs", {}) if isinstance(patch_cfg.get("susfs"), dict) else {}
-    susfs_stable = susfs_cfg.get("stable", {}) if isinstance(susfs_cfg.get("stable"), dict) else {}
+    susfs_channels = susfs_cfg.get("channels", {}) if isinstance(susfs_cfg.get("channels"), dict) else {}
+    susfs_stable = (
+        susfs_channels.get("stable")
+        if isinstance(susfs_channels.get("stable"), dict)
+        else (susfs_cfg.get("stable") if isinstance(susfs_cfg.get("stable"), dict) else {})
+    )
     susfs_ver = str(susfs_stable.get("version") or "").strip()
+    if not susfs_ver:
+        raw_ref = str(susfs_stable.get("ref") or "").strip()
+        if not raw_ref and isinstance(susfs_stable.get("refs"), dict):
+            for v in susfs_stable["refs"].values():
+                if str(v or "").strip():
+                    raw_ref = str(v).strip()
+                    break
+        susfs_ver = raw_ref[:8] if len(raw_ref) >= 12 else raw_ref
+
     nomount_cfg = patch_cfg.get("nomount", {}) if isinstance(patch_cfg.get("nomount"), dict) else {}
-    nomount_stable = nomount_cfg.get("stable", {}) if isinstance(nomount_cfg.get("stable"), dict) else {}
+    nomount_channels = nomount_cfg.get("channels", {}) if isinstance(nomount_cfg.get("channels"), dict) else {}
+    nomount_stable = (
+        nomount_channels.get("stable")
+        if isinstance(nomount_channels.get("stable"), dict)
+        else (nomount_cfg.get("stable") if isinstance(nomount_cfg.get("stable"), dict) else {})
+    )
     nomount_ver = str(nomount_stable.get("ref") or "").strip()
 
     return {
@@ -368,34 +388,40 @@ def send_digest_telegram(
             row.append({"text": "🌐 Hub", "url": hub_url.strip()})
     reply_markup = json.dumps({"inline_keyboard": [row]}, separators=(",", ":")) if row else ""
 
+    targets = gh_http.parse_telegram_targets(chat_ids_raw, default_topic)
     sent = 0
-    for raw in [s.strip() for s in chat_ids_raw.replace("\n", ",").split(",") if s.strip()]:
-        chat_id = raw
-        topic = default_topic.strip()
-        if ":" in raw and raw.rsplit(":", 1)[1].isdigit():
-            chat_id, topic = raw.rsplit(":", 1)
+    for chat_id, topic in targets:
         fields: dict[str, str] = {
             "chat_id": chat_id,
             "parse_mode": "HTML",
             "text": html_text,
             "disable_web_page_preview": "true",
         }
-        if topic.isdigit():
+        if topic:
             fields["message_thread_id"] = topic
         if reply_markup:
             fields["reply_markup"] = reply_markup
         payload = urllib.parse.urlencode(fields).encode("utf-8")
-        req = urllib.request.Request(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            data=payload,
-            headers={"User-Agent": USER_AGENT},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                if 200 <= getattr(resp, "status", 200) < 300:
-                    sent += 1
-        except (urllib.error.URLError, OSError) as exc:
-            print(f"::warning::Telegram weekly digest send failed: {exc}", file=sys.stderr)
+        last_exc: Exception | None = None
+        for attempt in range(1, 3):
+            req = urllib.request.Request(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                data=payload,
+                headers={"User-Agent": USER_AGENT},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    if 200 <= getattr(resp, "status", 200) < 300:
+                        sent += 1
+                        last_exc = None
+                        break
+                    last_exc = RuntimeError(f"HTTP {getattr(resp, 'status', 0)}")
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
+                last_exc = exc
+                if attempt < 2:
+                    time.sleep(1.5)
+        if last_exc is not None:
+            print(f"::warning::Telegram weekly digest send failed: {last_exc}", file=sys.stderr)
     return sent
 
 
@@ -430,7 +456,12 @@ def main(argv: list[str] | None = None) -> int:
     md = render_markdown_summary(
         repo=args.repository, since=since, now=now, releases=releases, upstream=upstream, ecosystem=ecosystem
     )
-    is_admin_target = args.target == "admin"
+    public_chat_ids = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    admin_chat_ids = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+    pub_set = {c.lower() for c, _ in gh_http.parse_telegram_targets(public_chat_ids)}
+    adm_set = {c.lower() for c, _ in gh_http.parse_telegram_targets(admin_chat_ids)}
+    # Never allow GitHub links/buttons if target is channel, or if admin chat ID is unset or overlaps public channel.
+    is_admin_target = args.target == "admin" and bool(adm_set) and adm_set.isdisjoint(pub_set)
     tg_html = render_telegram_html(
         repo=args.repository,
         since=since,
@@ -455,10 +486,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.send_telegram and not args.dry_run:
         bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
         if args.target == "admin":
-            chat_ids = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "").strip() or os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+            if not admin_chat_ids:
+                print(
+                    "::warning::Weekly digest skipped: --target admin requires TELEGRAM_ADMIN_CHAT_ID "
+                    "(refusing to fall back to public TELEGRAM_CHAT_ID).",
+                    file=sys.stderr,
+                )
+                return 0
+            chat_ids = admin_chat_ids
             topic = ""
         else:
-            chat_ids = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+            chat_ids = public_chat_ids
             topic = os.environ.get("TELEGRAM_TOPIC_ID", "").strip()
         sent = send_digest_telegram(
             bot_token,

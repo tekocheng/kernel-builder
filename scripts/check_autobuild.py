@@ -415,7 +415,7 @@ def evaluate_autobuild_matrix(
                     "droidspaces": "true" if droidspaces else "false",
                     "extra_kconfig": norm_kconfig,
                     "uname_hash": "true" if uname_hash else "false",
-                    "lto": lto,
+                    "lto": norm_lto,
                     "build_boot_img": "true" if build_boot_img else "false",
                     "publish_release": "true" if publish_release else "false",
                     "toolchain": tc_name,

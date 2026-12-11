@@ -151,8 +151,8 @@ if [ -n "$use_patch" ]; then
 fi;
 rm -rf "$AKHOME/bs_patches";
 
-backup_current_boot;
 show_flash_info;
+backup_current_boot;
 flash_boot;
 record_flashed_kernel_marker;
 handle_ntsync_boot_script;

@@ -2,7 +2,7 @@
 
 > 🌐 **Language:** **English** | [Bahasa Indonesia](README.id.md)
 
-Trigger kernel builds (`AOSPA`, `AOSP`, `Melt`, `Bouquet`), check live run `/status`, and `/cancel` active runs directly from Telegram — **free 24/7**, no VPS, no credit card, and no KV/database required (fully stateless).
+Trigger kernel builds (`AOSPA`, `AOSP`, `Melt`, `Bouquet`), inspect `/latest` releases, `/rebuild` older releases, run `/dryrun` matrix checks, check live `/status`, view `/id`, and `/cancel` active runs directly from Telegram — **free 24/7**, no VPS, no credit card, and no KV/database required (fully stateless).
 
 ---
 
@@ -19,7 +19,8 @@ To ensure strangers cannot trigger builds on your repository, the bot only respo
 3. **Expiration**: choose your preferred lifetime (e.g. 90 days or 1 year).
 4. **Repository access**: select **Only select repositories** → pick `tekocheng/kernel-builder`.
 5. **Permissions → Repository permissions**:
-   - **Actions** → set to **Read and write** *(no other permissions are needed!)*.
+   - **Actions** → set to **Read and write** *(required to dispatch, monitor, and cancel workflows)*.
+   - **Contents** → set to **Read-only** *(optional for public repos — `/latest` falls back anonymously; required for `/latest` on private repos)*.
 6. Click **Generate token** and copy the token starting with `github_pat_...`.
 
 ### Step 3 — Deploy the Worker on Cloudflare (Free Tier)
@@ -96,7 +97,7 @@ npx wrangler deploy
 - **Bot does not reply at all**:
   - Verify `ALLOWED_USER_IDS` in Cloudflare exactly matches your numeric Telegram User ID.
   - Run `getWebhookInfo` — confirm `url` matches your Worker URL and `last_error_message` is empty.
-- **`HTTP 403` when tapping Start Build**:
-  - Make sure `GH_TOKEN` has **Actions: Read and write** permission for the repository set in `GH_REPO`.
+- **`HTTP 403` when tapping Start Build or `/latest`**:
+  - Make sure `GH_TOKEN` has **Actions: Read and write** (and **Contents: Read-only** if the repository is private) for `GH_REPO`.
 - **`HTTP 422` when dispatching**:
-  - Make sure the branch set in `GH_REF` (default `main`) has the latest workflow files (`build-aospa.yml`, `build-aosp.yml`, `build-pzqqt.yml`).
+  - Make sure the branch set in `GH_REF` (default `main`) has the latest workflow files (`build-aospa.yml`, `build-aosp.yml`, `build-pzqqt.yml`, `reproduce.yml`, `dry-run.yml`).

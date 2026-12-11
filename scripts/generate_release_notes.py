@@ -109,6 +109,14 @@ def _title_for_pzqqt_manifest(data: dict) -> str:
     return f"{variant}-{device}-ci"
 
 
+def _safe_load_json_dict(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def generate_release_title(artifacts_dir: Path, *, fallback: str = "") -> str:
     """Derive a concise release title from build-manifest.json / pzqqt-manifest.json."""
     std_manifests = sorted(artifacts_dir.rglob("build-manifest.json"))
@@ -116,27 +124,35 @@ def generate_release_title(artifacts_dir: Path, *, fallback: str = "") -> str:
 
     titles: list[str] = []
     if std_manifests:
-        entries = [_title_for_standard_manifest(json.loads(p.read_text(encoding="utf-8"))) for p in std_manifests]
-        devices = list(dict.fromkeys(d for d, _, _ in entries))
-        sources = list(dict.fromkeys(s for _, s, _ in entries))
-        managers = list(dict.fromkeys(m for _, _, m in entries))
-        if len(entries) == 1:
-            d, s, m = entries[0]
-            titles.append(f"{d}-{s}-{m}")
-        elif len(devices) == 1 and len(sources) == 1:
-            mgr = managers[0] if len(managers) == 1 else "multi"
-            titles.append(f"{devices[0]}-{sources[0]}-{mgr}")
-        elif len(devices) == 1 and len(managers) == 1:
-            src_part = "+".join(sources) if len(sources) <= 3 else "multi"
-            titles.append(f"{devices[0]}-{src_part}-{managers[0]}")
-        else:
-            for d, s, m in entries:
-                t = f"{d}-{s}-{m}"
-                if t not in titles:
-                    titles.append(t)
+        entries = []
+        for p in std_manifests:
+            loaded = _safe_load_json_dict(p)
+            if loaded is not None:
+                entries.append(_title_for_standard_manifest(loaded))
+        if entries:
+            devices = list(dict.fromkeys(d for d, _, _ in entries))
+            sources = list(dict.fromkeys(s for _, s, _ in entries))
+            managers = list(dict.fromkeys(m for _, _, m in entries))
+            if len(entries) == 1:
+                d, s, m = entries[0]
+                titles.append(f"{d}-{s}-{m}")
+            elif len(devices) == 1 and len(sources) == 1:
+                mgr = managers[0] if len(managers) == 1 else "multi"
+                titles.append(f"{devices[0]}-{sources[0]}-{mgr}")
+            elif len(devices) == 1 and len(managers) == 1:
+                src_part = "+".join(sources) if len(sources) <= 3 else "multi"
+                titles.append(f"{devices[0]}-{src_part}-{managers[0]}")
+            else:
+                for d, s, m in entries:
+                    t = f"{d}-{s}-{m}"
+                    if t not in titles:
+                        titles.append(t)
 
     for path in pzqqt_manifests:
-        t = _title_for_pzqqt_manifest(json.loads(path.read_text(encoding="utf-8")))
+        loaded = _safe_load_json_dict(path)
+        if loaded is None:
+            continue
+        t = _title_for_pzqqt_manifest(loaded)
         if t not in titles:
             titles.append(t)
 
@@ -423,12 +439,16 @@ def generate_release_notes(
 
     rendered_any = False
     for path in std_manifests:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = _safe_load_json_dict(path)
+        if data is None:
+            continue
         lines.extend(_render_standard_section(data, managers_cfg))
         rendered_any = True
 
     for path in pzqqt_manifests:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = _safe_load_json_dict(path)
+        if data is None:
+            continue
         lines.extend(_render_pzqqt_section(data, managers_cfg))
         rendered_any = True
 
@@ -438,7 +458,8 @@ def generate_release_notes(
         lines.append("")
         for zp in zips:
             sha_file = zp.with_name(zp.name + ".sha256")
-            sha = sha_file.read_text(encoding="utf-8").split()[0] if sha_file.is_file() else "n/a"
+            sha_parts = sha_file.read_text(encoding="utf-8", errors="replace").split() if sha_file.is_file() else []
+            sha = sha_parts[0] if sha_parts else "n/a"
             lines.append(f"- `{zp.name}` (`{_fmt_mib(zp.stat().st_size)}`) — SHA-256: `{sha}`")
         lines.append("")
 

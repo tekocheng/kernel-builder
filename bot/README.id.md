@@ -2,7 +2,7 @@
 
 > 🌐 **Bahasa:** [English](README.md) | **Bahasa Indonesia**
 
-Jalankan build kernel (`AOSPA`, `AOSP`, `Melt`, `Bouquet`), cek `/status`, dan `/cancel` workflow langsung dari Telegram — **gratis 24/7**, tanpa VPS, tanpa kartu kredit, dan tanpa database tambahan (stateless).
+Jalankan build kernel (`AOSPA`, `AOSP`, `Melt`, `Bouquet`), cek `/latest` release, `/rebuild` rilis lama, jalankan `/dryrun` matriks, pantau `/status`, cek `/id`, dan `/cancel` workflow langsung dari Telegram — **gratis 24/7**, tanpa VPS, tanpa kartu kredit, dan tanpa database tambahan (stateless).
 
 ---
 
@@ -19,7 +19,8 @@ Supaya orang lain tidak bisa memicu build di repo kamu, bot hanya merespons User
 3. **Expiration**: pilih sesuai keinginan (misal 90 hari atau 1 tahun).
 4. **Repository access**: pilih **Only select repositories** → pilih `tekocheng/kernel-builder`.
 5. **Permissions → Repository permissions**:
-   - **Actions** → pilih **Read and write** *(cukup ini saja, tidak perlu izin lain!)*.
+   - **Actions** → pilih **Read and write** *(wajib untuk menjalankan, memantau, dan membatalkan workflow)*.
+   - **Contents** → pilih **Read-only** *(opsional untuk repo publik karena `/latest` punya fallback anonim; wajib jika repo private)*.
 6. Klik **Generate token** lalu salin token yang diawali `github_pat_...`.
 
 ### Langkah 3 — Deploy Worker di Cloudflare (Gratis)
@@ -97,7 +98,7 @@ npx wrangler deploy
 - **Bot tidak membalas sama sekali**:
   - Cek `ALLOWED_USER_IDS` di Cloudflare apakah sudah sama persis dengan User ID kamu.
   - Jalankan `getWebhookInfo` — pastikan `url` sesuai dan `last_error_message` kosong.
-- **Error `HTTP 403` saat klik Start Build**:
-  - Pastikan `GH_TOKEN` punya izin **Actions: Read and write** pada repo yang sesuai dengan `GH_REPO`.
+- **Error `HTTP 403` saat klik Start Build atau `/latest`**:
+  - Pastikan `GH_TOKEN` punya izin **Actions: Read and write** (dan **Contents: Read-only** jika repo private) pada `GH_REPO`.
 - **Error `HTTP 422`**:
-  - Pastikan branch `GH_REF` (default `main`) sudah memiliki workflow terbaru (`build-aospa.yml`, `build-aosp.yml`, `build-pzqqt.yml`).
+  - Pastikan branch `GH_REF` (default `main`) sudah memiliki workflow terbaru (`build-aospa.yml`, `build-aosp.yml`, `build-pzqqt.yml`, `reproduce.yml`, `dry-run.yml`).

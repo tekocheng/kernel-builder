@@ -28,7 +28,7 @@ Configure optional features in **Settings → Secrets and variables → Actions*
    - `KBUILD_BUILD_HOST` — your build host name (e.g. `build-host`).
 2. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (supports comma-separated targets and `chat_id:topic_id` for forum supergroups).
 3. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_PUBLISH`).
-4. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Interactive Build Composer**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
+4. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
 5. *(Optional — Full HyperOS Melt Flasher)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a Release tagged `melt-seed` (auto-discovered by `build-pzqqt.yml`).
 6. Open **Actions**, choose a workflow below, and click **Run workflow**.
 
@@ -107,7 +107,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 | Key | Source | Verification | `max_jobs` | Notes |
 | --- | --- | --- | --- | --- |
 | `android-r510928` | Google AOSP `android15-release` (`clang-r510928`, Clang 18.0.0) | Sparse Git checkout | `auto` | Official Android 15 GKI 6.6 compiler; default for `evolutionx` and `pixelos`. |
-| `android-r596125` *(default)* | Google AOSP `main-kernel` (`clang-r596125`) | Sparse Git checkout | `auto` | Default for AOSP, LineageOS, crDroid, InfinityX, and Lunaris. |
+| `android-r596125` *(default)* | Google AOSP `main-kernel` (`clang-r596125`) | Sparse Git checkout | `auto` | Default for AOSPA, LineageOS, crDroid, InfinityX, and Lunaris. |
 | `android-r614150` | Google AOSP `main-kernel` (`clang-r614150`, Clang 23.0.1) | Sparse Git checkout | `auto` | Newer AOSP Clang 23 toolchain; opt-in via dropdown. |
 | `llvm-23.1.7` | GitHub `llvm/llvm-project` release (`23.1.7`) | Pinned SHA-256 | `2` | Capped make jobs to stay inside 16 GB runner RAM. |
 | `llvm-slim-23.1.7` | `mirrors.edge.kernel.org` slim LLVM `23.1.7` | Pinned SHA-256 | `2` | Smaller kernel-focused archive; default for Bouquet & Melt. |
@@ -152,7 +152,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 Add these repository secrets in GitHub to receive build-start alerts and finished build summaries (plus the flashable ZIP whenever it is 50 MB or smaller):
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID` *(public channel or chat for finished ZIP releases; comma-separated list supported; append `:<topic_id>` such as `-1001234567890:42` for a forum supergroup topic)*
-- `TELEGRAM_ADMIN_CHAT_ID` *(optional secret or variable — when set, routes `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `check-updates`, `dry-run`, and `auto-retry` alerts to your private admin chat, plus sends a concise completion DM on build success without re-uploading the ZIP, keeping your public channel strictly for finished ZIP releases)*
+- `TELEGRAM_ADMIN_CHAT_ID` *(optional secret or variable — when set, routes `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `check-updates`, `dry-run`, `auto-retry`, and admin `weekly-digest` alerts to your private admin chat, plus sends a concise completion DM on build success without re-uploading the ZIP, keeping your public channel strictly for finished ZIP releases)*
 - `TELEGRAM_TOPIC_ID` *(optional secret or repository variable for a default forum `message_thread_id`)*
 
 Optional repository variables:
@@ -166,7 +166,7 @@ Optional repository variables:
 - `KERNEL_HUB_URL` — your GitHub Pages Kernel Hub URL to include a `[🌐 Hub]` inline button.
 - `TELEGRAM_SEND_ZIP=false` — send text-only notifications without uploading the ZIP.
 
-> Want to trigger, monitor (`/status`), and cancel builds directly from Telegram? See the free, stateless Cloudflare Workers bot in [`bot/README.md`](bot/README.md) ([Bahasa Indonesia](bot/README.id.md)).
+> Want to trigger builds, check `/latest` releases, `/rebuild`, `/dryrun`, monitor `/status`, view `/id`, and `/cancel` runs directly from Telegram? See the free, stateless Cloudflare Workers bot in [`bot/README.md`](bot/README.md) ([Bahasa Indonesia](bot/README.id.md)).
 
 ---
 
@@ -209,9 +209,11 @@ This repository automates and connects the work of the developers and projects b
 - **Kernel sources**:
   - [aospa-shadedark](https://github.com/aospa-shadedark) (with [pa-gr](https://github.com/pa-gr) tooling)
   - [LineageOS](https://github.com/LineageOS)
+  - [crdroidandroid](https://github.com/crdroidandroid)
   - [aosp-pablo](https://github.com/aosp-pablo)
   - [dhanush281](https://github.com/dhanush281)
   - [Evolution-X-Devices](https://github.com/Evolution-X-Devices)
+  - [tgiraud2007](https://github.com/tgiraud2007)
   - [Pzqqt](https://github.com/Pzqqt)
 - **Root managers & kernel patches**:
   - [tiann/KernelSU](https://github.com/tiann/KernelSU)

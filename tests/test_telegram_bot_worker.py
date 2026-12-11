@@ -380,7 +380,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(out["rbTag"]["inputs"]["release_tag"], "marble-aospa-r25")
         self.assertEqual(out["rbTag"]["inputs"]["override_susfs"], "stable")
         self.assertEqual(out["rbTag"]["inputs"]["override_manager"], "kernelsu")
-        self.assertEqual(out["rbTag"]["inputs"]["override_extra_kconfig"], "ntsync,mglru")
+        self.assertEqual(out["rbTag"]["inputs"]["override_extra_kconfig"], "ntsync, mglru")
         self.assertEqual(out["rbTag"]["inputs"]["dry_run"], "true")
 
         self.assertEqual(out["rbRun"]["inputs"]["run_id"], "12345678901")
@@ -410,6 +410,93 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertIn("Glow-Kernel-ci-20261210-abc.zip", out["latestAll"]["text"])
         self.assertIn("Glow-Kernel-ci-20261210-abc.zip", out["latestMelt"]["text"])
         self.assertNotIn("AOSPA", out["latestMelt"]["text"])
+        self.assertEqual(out["latestMelt"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"], "latest:r:glow")
+
+    def test_audit_bot_regressions_403_fallback_long_sha256_and_rebuild_validation(self) -> None:
+        out = self.run_node(
+            f"""
+            import worker, {{
+              parseRebuildCommand,
+              parseDryRunCommand,
+              parseQuickCommand,
+              summarizeLatestReleases,
+            }} from '{WORKER.as_uri()}';
+
+            // 1. /rebuild validation fixes
+            const rbNone = parseRebuildCommand('tag1 manager=none');
+            const rbTypo = parseRebuildCommand('tag1 manager=ksutypo');
+            const rbSpaced = parseRebuildCommand('tag1 manager=ksu, ksu-next susfs=off override_extra_kconfig=ntsync, mglru');
+            const drDs = parseDryRunCommand('los droidspaces=true');
+            const aospEvox = parseQuickCommand('aosp', 'evox tc=AUTO');
+
+            // 2. Long (>900 char) multi-ZIP release body SHA-256 extraction
+            const pad = '| **Row** | ' + 'x'.repeat(120) + ' |\\n';
+            const longBody =
+              '### `first.zip`\\n' + pad.repeat(8) + '| **ZIP & SHA-256** | `1111111111111111111111111111111111111111111111111111111111111111` |\\n\\n' +
+              '### `second.zip`\\n' + pad.repeat(8) + '| **ZIP & SHA-256** | `2222222222222222222222222222222222222222222222222222222222222222` |\\n';
+            const longSum = summarizeLatestReleases([
+              {{
+                tag_name: 'marble-aospa-r50',
+                name: 'marble-aospa-multi',
+                draft: false,
+                published_at: '2026-12-11T00:00:00Z',
+                body: longBody,
+                assets: [{{ name: 'second.zip', size: 20000000, browser_download_url: 'https://example.test/second.zip' }}],
+              }},
+            ], 'tekocheng/kernel-builder', 'aospa');
+
+            // 3. /latest retries anonymously on HTTP 403 from Actions-only PAT
+            const fetchAuths = [];
+            let tgReply = '';
+            globalThis.fetch = async (url, init) => {{
+              const u = String(url);
+              if (u.includes('/releases?per_page=100')) {{
+                const hasAuth = Boolean(init && init.headers && init.headers.Authorization);
+                fetchAuths.push(hasAuth);
+                if (hasAuth) return new Response('Forbidden', {{ status: 403 }});
+                return new Response(JSON.stringify([
+                  {{
+                    tag_name: 'marble-aospa-r51',
+                    name: 'marble-aospa-ksu',
+                    draft: false,
+                    published_at: '2026-12-11T00:00:00Z',
+                    body: '',
+                    assets: [{{ name: 'marble-aospa-shadedark-kernelsu-20261211.zip', size: 20000000, browser_download_url: 'https://example.test/a.zip' }}],
+                  }},
+                ]), {{ status: 200 }});
+              }}
+              if (u.includes('/sendMessage')) {{
+                tgReply = JSON.parse(init.body).text;
+              }}
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/latest' }} }}),
+            }}), {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'github_pat_actions_only',
+            }});
+
+            console.log(JSON.stringify({{ rbNone, rbTypo, rbSpaced, drDs, aospEvox, longSum, fetchAuths, tgReply }}));
+            """
+        )
+        self.assertIn("error", out["rbNone"])
+        self.assertIn("error", out["rbTypo"])
+        self.assertEqual(out["rbSpaced"]["inputs"]["override_manager"], "kernelsu,kernelsu-next")
+        self.assertEqual(out["rbSpaced"]["inputs"]["override_susfs"], "none")
+        self.assertEqual(out["rbSpaced"]["inputs"]["override_extra_kconfig"], "ntsync, mglru")
+        self.assertEqual(out["drDs"]["inputs"]["kernel_source"], "lineage")
+        self.assertEqual(out["drDs"]["inputs"]["droidspaces"], "true")
+        self.assertEqual(out["aospEvox"]["inputs"]["kernel_source"], "evolutionx")
+        self.assertEqual(out["aospEvox"]["inputs"]["toolchain"], "auto")
+        self.assertIn("222222222222", out["longSum"]["text"])
+        self.assertNotIn("111111111111", out["longSum"]["text"])
+        self.assertEqual(out["fetchAuths"], [True, False])
+        self.assertIn("marble-aospa-shadedark-kernelsu-20261211.zip", out["tgReply"])
 
 
 if __name__ == "__main__":

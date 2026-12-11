@@ -413,10 +413,11 @@ def validate() -> list[str]:
                     actual_tc == expected_tc,
                     f"update-toolchain.yml choice 'toolchain' mismatch. Expected {expected_tc}, found {actual_tc}",
                 )
-            if aux_wf_name in ("auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml"):
+            if aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml"):
                 jobs_match = re.search(r"(?ms)^jobs:\n(.*)$", aux_text)
                 require(jobs_match is not None, f"{aux_wf_name} must define a jobs: section")
-                used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", jobs_match.group(1)))
+                jobs_no_comments = "\n".join(line for line in jobs_match.group(1).splitlines() if not line.lstrip().startswith("#"))
+                used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", jobs_no_comments))
                 missing = sorted(used - set(aux_inputs))
                 require(not missing, f"{aux_wf_name} references inputs it does not declare: {missing}")
                 dead = sorted(set(aux_inputs) - used)
@@ -432,7 +433,8 @@ def validate() -> list[str]:
     for wf_label, wf_text, wf_inputs in standalone_checks:
         jobs_match = re.search(r"(?ms)^jobs:\n(.*)$", wf_text)
         require(jobs_match is not None, f"{wf_label} must define a jobs: section")
-        used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", jobs_match.group(1)))
+        jobs_no_comments = "\n".join(line for line in jobs_match.group(1).splitlines() if not line.lstrip().startswith("#"))
+        used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", jobs_no_comments))
         missing = sorted(used - set(wf_inputs))
         require(not missing, f"{wf_label} references inputs it does not declare: {missing}")
         dead = sorted(set(wf_inputs) - used)
@@ -480,6 +482,8 @@ def validate() -> list[str]:
     for script in (
         "scripts/plan.py",
         "scripts/gh_http.py",
+        "scripts/notify_telegram.sh",
+        "scripts/weekly_digest.py",
         "scripts/build.sh",
         "scripts/pzqqt_ci.sh",
         "scripts/create_auto_pr.sh",

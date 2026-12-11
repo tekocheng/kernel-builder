@@ -29,9 +29,17 @@ _kb_dev="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME
 [ -n "$_kb_dev" ] || _kb_dev="marble";
 _kb_svc="${RESTORE_SERVICE_DIR:-/data/adb/service.d}";
 _kb_adb="${KB_ADB_DIR:-/data/adb}";
-_kb_bak="${BACKUP_BASE_DIR:-/sdcard}/${_kb_dev}-kernel-backup";
-rm -f "${_kb_svc}/ntsync.sh" "${_kb_svc}/kb-tweaks.sh" 2>/dev/null || true;
-rm -f "${_kb_adb}/.kb-last-flashed${SLOT:-}.sha1" "${_kb_bak}/.last-flashed${SLOT:-}.sha1" 2>/dev/null || true;
+if [ -f "${_kb_svc}/ntsync.sh" ] && { grep -q '^# managed-by: kernel-builder-ntsync' "${_kb_svc}/ntsync.sh" 2>/dev/null || grep -q 'chmod 0666 /dev/ntsync' "${_kb_svc}/ntsync.sh" 2>/dev/null; }; then
+  rm -f "${_kb_svc}/ntsync.sh" 2>/dev/null || true;
+fi;
+if [ -f "${_kb_svc}/kb-tweaks.sh" ] && grep -q '^# managed-by: kernel-builder-tweaks' "${_kb_svc}/kb-tweaks.sh" 2>/dev/null; then
+  rm -f "${_kb_svc}/kb-tweaks.sh" 2>/dev/null || true;
+fi;
+rm -f "${_kb_adb}/.kb-last-flashed${SLOT:-}.sha1" 2>/dev/null || true;
+for _kb_base in "${BACKUP_BASE_DIR:-}" /data/media/0 /sdcard /storage/emulated/0; do
+  [ -n "$_kb_base" ] || continue
+  rm -f "${_kb_base}/${_kb_dev}-kernel-backup/.last-flashed${SLOT:-}.sha1" 2>/dev/null || true;
+done;
 
 ui_print " ";
 ui_print "Original kernel restored successfully!";

@@ -304,7 +304,7 @@ class AnyKernelTemplateTests(unittest.TestCase):
             self.assertIn("Installed", yes_run.stdout)
 
             # 1b. Re-flashing an NTSYNC ZIP when service.d/ntsync.sh already exists refreshes quietly without prompting
-            installed.write_text("#!/system/bin/sh\n# old version\n", encoding="utf-8")
+            installed.write_text("#!/system/bin/sh\n# managed-by: kernel-builder-ntsync\n# old version\n", encoding="utf-8")
             installed.chmod(0o644)
             fake_dev.chmod(0o600)
             keycheck.write_text("#!/bin/sh\necho SHOULD_NOT_PROMPT >&2\nexit 99\n", encoding="utf-8")
@@ -437,11 +437,14 @@ class AnyKernelTemplateTests(unittest.TestCase):
             self.assertIn("/sys/kernel/mm/lru_gen/enabled", body)
             self.assertIn("tcp_congestion_control", body)
             self.assertIn('TARGET_ZRAM_ALGO="zstd"', body)
+            self.assertIn(") >/dev/null 2>&1 &", body)
+            self.assertNotIn('"$orig_size" -gt 0', body)
+            self.assertIn("backing_dev", body)
             self.assertIn("Installed", yes_run.stdout)
             subprocess.run(["sh", "-n", str(installed)], check=True)
 
             # 2. Vol- when already installed keeps existing script untouched
-            installed.write_text("#!/system/bin/sh\n# custom-keep\n", encoding="utf-8")
+            installed.write_text("#!/system/bin/sh\n# managed-by: kernel-builder-tweaks\n# custom-keep\n", encoding="utf-8")
             keep_run = subprocess.run(
                 [
                     "sh",

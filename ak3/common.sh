@@ -13,27 +13,83 @@ _ak3_extract_kernel_banner() {
   local target="$1" raw=""
   [ -s "$target" ] || return 0
   if command -v strings >/dev/null 2>&1; then
-    raw="$(strings "$target" 2>/dev/null | grep -m1 'Linux version ')"
+    raw="$(strings "$target" 2>/dev/null | grep -a -m1 'Linux version [0-9]')"
     if [ -z "$raw" ]; then
-      raw="$(gzip -dc "$target" 2>/dev/null | strings 2>/dev/null | grep -m1 'Linux version ')"
+      raw="$(gzip -dc "$target" 2>/dev/null | strings 2>/dev/null | grep -a -m1 'Linux version [0-9]')"
     fi
   fi
   if [ -z "$raw" ]; then
-    raw="$(tr '\0' '\n' < "$target" 2>/dev/null | grep -m1 'Linux version ')"
+    raw="$(tr '\0' '\n' < "$target" 2>/dev/null | grep -a -m1 'Linux version [0-9]')"
   fi
   if [ -z "$raw" ]; then
-    raw="$(gzip -dc "$target" 2>/dev/null | tr '\0' '\n' 2>/dev/null | grep -m1 'Linux version ')"
+    raw="$(gzip -dc "$target" 2>/dev/null | tr '\0' '\n' 2>/dev/null | grep -a -m1 'Linux version [0-9]')"
   fi
   [ -n "$raw" ] && printf '%s\n' "$raw"
 }
 
+_ak3_is_volatile_mount() {
+  local probe="$1" fs=""
+  [ -r /proc/mounts ] || return 1
+  fs="$(awk -v p="$probe" '
+    {
+      mp = $2
+      if (mp == "/" || p == mp || substr(p, 1, length(mp) + 1) == mp "/") {
+        if (length(mp) > best_len) { best_len = length(mp); best_fs = $3 }
+      }
+    }
+    END { print best_fs }
+  ' /proc/mounts 2>/dev/null || true)"
+  case "$fs" in
+    tmpfs|rootfs|ramfs) return 0 ;;
+  esac
+  return 1
+}
+
+_ak3_backup_base_dir() {
+  local d=""
+  if [ -n "${BACKUP_BASE_DIR:-}" ]; then
+    printf '%s\n' "$BACKUP_BASE_DIR"
+    return 0
+  fi
+  for d in /data/media/0 /sdcard /storage/emulated/0; do
+    [ -d "$d" ] || continue
+    if _ak3_is_volatile_mount "$d" && [ ! -d "$d/Android" ] && [ ! -d "$d/Download" ]; then
+      continue
+    fi
+    if [ -w "$d" ]; then
+      printf '%s\n' "$d"
+      return 0
+    fi
+  done
+  return 1
+}
+
+_ak3_is_managed_script() {
+  local f="$1" kind="$2"
+  [ -f "$f" ] || return 1
+  grep -q "^# managed-by: kernel-builder-${kind}" "$f" 2>/dev/null && return 0
+  if [ "$kind" = "ntsync" ]; then
+    grep -q 'chmod 0666 /dev/ntsync' "$f" 2>/dev/null && return 0
+  fi
+  return 1
+}
+
 _ak3_sha1_file() {
-  local f="$1"
+  local f="$1" mb="${BIN:-${AKHOME:-.}/tools}/magiskboot" out=""
   [ -s "$f" ] || return 1
+  if [ -x "$mb" ]; then
+    out="$("$mb" sha1 "$f" 2>/dev/null | awk '{print $1; exit}')"
+    case "$out" in
+      [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]*)
+        printf '%s\n' "$out"
+        return 0
+        ;;
+    esac
+  fi
   if command -v sha1sum >/dev/null 2>&1; then
-    sha1sum "$f" 2>/dev/null | awk '{print $1}'
+    sha1sum "$f" 2>/dev/null | awk '{print $1; exit}'
   elif command -v sha1 >/dev/null 2>&1; then
-    sha1 "$f" 2>/dev/null | awk '{print $1}'
+    sha1 "$f" 2>/dev/null | awk '{print $1; exit}'
   else
     return 1
   fi
@@ -41,7 +97,7 @@ _ak3_sha1_file() {
 
 # Returns 0 when the currently installed kernel in split_img is already from this builder.
 _ak3_is_our_kernel() {
-  local old_kimg="$1" backup_dir="$2" cur_sha="" marker_file="" saved_sha="" id_file="" identity="" banner=""
+  local old_kimg="$1" backup_dir="$2" cur_sha="" marker_file="" id_file="" identity="" banner=""
   [ -s "$old_kimg" ] || return 1
 
   cur_sha="$(_ak3_sha1_file "$old_kimg" 2>/dev/null || true)"
@@ -49,11 +105,8 @@ _ak3_is_our_kernel() {
     for marker_file in \
       "${backup_dir}/.last-flashed${SLOT:-}.sha1" \
       "${KB_ADB_DIR:-/data/adb}/.kb-last-flashed${SLOT:-}.sha1"; do
-      if [ -s "$marker_file" ]; then
-        saved_sha="$(awk '{print $1; exit}' "$marker_file" 2>/dev/null || true)"
-        if [ -n "$saved_sha" ] && [ "$saved_sha" = "$cur_sha" ]; then
-          return 0
-        fi
+      if [ -s "$marker_file" ] && grep -Fxq "$cur_sha" "$marker_file" 2>/dev/null; then
+        return 0
       fi
     done
   fi
@@ -75,7 +128,8 @@ _ak3_is_our_kernel() {
 _ak3_build_restore_zip() {
   local old_kimg="$1" dest_zip="$2" restore_dir="${AKHOME:-.}/extras/restore" tools_dir="${BIN:-${AKHOME:-.}/tools}"
   local work_dir="" cd_file="" gz_file="" tr_file="" crc_file="" usz_file=""
-  local offset=0 count=0 cd_sz=0 img_entry="Image" tool_f="" tool_name=""
+  local offset=0 count=0 cd_sz=0 final_sz=0 img_entry="Image" tool_f="" tool_name=""
+  local have_bb=0 have_mb=0
   [ -s "$old_kimg" ] || return 1
   [ -s "${restore_dir}/anykernel.sh" ] || return 1
   [ -s "${restore_dir}/META-INF/com/google/android/update-binary" ] || return 1
@@ -91,49 +145,60 @@ _ak3_build_restore_zip() {
   crc_file="${work_dir}/crc.bin"
   usz_file="${work_dir}/usz.bin"
   : > "${dest_zip}.tmp" || { rm -rf "$work_dir"; return 1; }
-  : > "$cd_file"
+  : > "$cd_file" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
 
   _ak3_zip_add() {
-    local src="$1" name="$2" mode="$3" gz_sz=0 comp_sz=0 name_len=0
+    local src="$1" name="$2" mode="$3" gz_sz=0 comp_sz=0 name_len=0 expected_sz=0 actual_sz=0
     [ -f "$src" ] || return 1
-    (gzip -n -c < "$src" > "$gz_file" 2>/dev/null) || gzip -c < "$src" > "$gz_file" 2>/dev/null || return 1
+    (GZIP="" gzip -n -c < "$src" > "$gz_file" 2>/dev/null) || (GZIP="" gzip -c < "$src" > "$gz_file" 2>/dev/null) || return 1
     gz_sz="$(wc -c < "$gz_file" 2>/dev/null | tr -d '[:space:]')"
     case "$gz_sz" in
-      ''|*[!0-9]*) return 1 ;;
+      ''|*[!0-9]*) rm -f "$gz_file"; return 1 ;;
     esac
-    [ "$gz_sz" -ge 18 ] || return 1
+    [ "$gz_sz" -ge 18 ] || { rm -f "$gz_file"; return 1; }
     comp_sz=$(( gz_sz - 18 ))
     name_len="${#name}"
-    tail -c 8 "$gz_file" > "$tr_file" 2>/dev/null || return 1
-    head -c 4 "$tr_file" > "$crc_file" 2>/dev/null || return 1
-    tail -c 4 "$tr_file" > "$usz_file" 2>/dev/null || return 1
+    tail -c 8 "$gz_file" > "$tr_file" 2>/dev/null || { rm -f "$gz_file"; return 1; }
+    head -c 4 "$tr_file" > "$crc_file" 2>/dev/null || { rm -f "$gz_file"; return 1; }
+    tail -c 4 "$tr_file" > "$usz_file" 2>/dev/null || { rm -f "$gz_file"; return 1; }
 
-    printf '\120\113\003\004\024\000\000\000\010\000\000\000\041\134' >> "${dest_zip}.tmp"
-    cat "$crc_file" >> "${dest_zip}.tmp"
-    _ak3_u32le "$comp_sz" >> "${dest_zip}.tmp"
-    cat "$usz_file" >> "${dest_zip}.tmp"
-    _ak3_u16le "$name_len" >> "${dest_zip}.tmp"
-    printf '\000\000' >> "${dest_zip}.tmp"
-    printf '%s' "$name" >> "${dest_zip}.tmp"
+    {
+      printf '\120\113\003\004\024\000\000\000\010\000\000\000\041\134' &&
+      cat "$crc_file" &&
+      _ak3_u32le "$comp_sz" &&
+      cat "$usz_file" &&
+      _ak3_u16le "$name_len" &&
+      printf '\000\000' &&
+      printf '%s' "$name"
+    } >> "${dest_zip}.tmp" || { rm -f "$gz_file"; return 1; }
     if [ "$comp_sz" -gt 0 ]; then
-      tail -c +11 "$gz_file" | head -c "$comp_sz" >> "${dest_zip}.tmp" || return 1
+      tail -c +11 "$gz_file" | head -c "$comp_sz" >> "${dest_zip}.tmp" || { rm -f "$gz_file"; return 1; }
+    fi
+    rm -f "$gz_file" 2>/dev/null || true
+
+    expected_sz=$(( offset + 30 + name_len + comp_sz ))
+    actual_sz="$(wc -c < "${dest_zip}.tmp" 2>/dev/null | tr -d '[:space:]')"
+    if [ "$actual_sz" != "$expected_sz" ]; then
+      return 1
     fi
 
-    printf '\120\113\001\002\024\003\024\000\000\000\010\000\000\000\041\134' >> "$cd_file"
-    cat "$crc_file" >> "$cd_file"
-    _ak3_u32le "$comp_sz" >> "$cd_file"
-    cat "$usz_file" >> "$cd_file"
-    _ak3_u16le "$name_len" >> "$cd_file"
-    printf '\000\000\000\000\000\000\000\000' >> "$cd_file"
-    if [ "$mode" = "755" ]; then
-      printf '\000\000\355\201' >> "$cd_file"
-    else
-      printf '\000\000\244\201' >> "$cd_file"
-    fi
-    _ak3_u32le "$offset" >> "$cd_file"
-    printf '%s' "$name" >> "$cd_file"
+    {
+      printf '\120\113\001\002\024\003\024\000\000\000\010\000\000\000\041\134' &&
+      cat "$crc_file" &&
+      _ak3_u32le "$comp_sz" &&
+      cat "$usz_file" &&
+      _ak3_u16le "$name_len" &&
+      printf '\000\000\000\000\000\000\000\000' &&
+      if [ "$mode" = "755" ]; then
+        printf '\000\000\355\201'
+      else
+        printf '\000\000\244\201'
+      fi &&
+      _ak3_u32le "$offset" &&
+      printf '%s' "$name"
+    } >> "$cd_file" || return 1
 
-    offset=$(( offset + 30 + name_len + comp_sz ))
+    offset="$expected_sz"
     count=$(( count + 1 ))
     return 0
   }
@@ -149,18 +214,43 @@ _ak3_build_restore_zip() {
   for tool_f in "${tools_dir}/busybox"* "${tools_dir}/magiskboot"*; do
     [ -f "$tool_f" ] || continue
     tool_name="${tool_f##*/}"
+    case "$tool_name" in
+      busybox*) have_bb=1 ;;
+      magiskboot*) have_mb=1 ;;
+    esac
     _ak3_zip_add "$tool_f" "tools/${tool_name}" "755" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
   done
+  if [ "$have_bb" = "0" ] || [ "$have_mb" = "0" ]; then
+    rm -rf "$work_dir" "${dest_zip}.tmp"
+    return 1
+  fi
   _ak3_zip_add "$old_kimg" "$img_entry" "644" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
 
   cd_sz="$(wc -c < "$cd_file" 2>/dev/null | tr -d '[:space:]')"
-  cat "$cd_file" >> "${dest_zip}.tmp" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
-  printf '\120\113\005\006\000\000\000\000' >> "${dest_zip}.tmp"
-  _ak3_u16le "$count" >> "${dest_zip}.tmp"
-  _ak3_u16le "$count" >> "${dest_zip}.tmp"
-  _ak3_u32le "$cd_sz" >> "${dest_zip}.tmp"
-  _ak3_u32le "$offset" >> "${dest_zip}.tmp"
-  printf '\000\000' >> "${dest_zip}.tmp"
+  case "$cd_sz" in
+    ''|*[!0-9]*) rm -rf "$work_dir" "${dest_zip}.tmp"; return 1 ;;
+  esac
+  {
+    cat "$cd_file" &&
+    printf '\120\113\005\006\000\000\000\000' &&
+    _ak3_u16le "$count" &&
+    _ak3_u16le "$count" &&
+    _ak3_u32le "$cd_sz" &&
+    _ak3_u32le "$offset" &&
+    printf '\000\000'
+  } >> "${dest_zip}.tmp" || { rm -rf "$work_dir" "${dest_zip}.tmp"; return 1; }
+
+  final_sz="$(wc -c < "${dest_zip}.tmp" 2>/dev/null | tr -d '[:space:]')"
+  if [ "$final_sz" != "$(( offset + cd_sz + 22 ))" ]; then
+    rm -rf "$work_dir" "${dest_zip}.tmp"
+    return 1
+  fi
+  if command -v unzip >/dev/null 2>&1; then
+    if ! unzip -tq "${dest_zip}.tmp" >/dev/null 2>&1; then
+      rm -rf "$work_dir" "${dest_zip}.tmp"
+      return 1
+    fi
+  fi
 
   rm -rf "$work_dir" 2>/dev/null || true
   mv -f "${dest_zip}.tmp" "$dest_zip" 2>/dev/null || { rm -f "${dest_zip}.tmp"; return 1; }
@@ -168,24 +258,45 @@ _ak3_build_restore_zip() {
   return 0
 }
 
-# Record SHA-1 of the kernel image we just flashed so future updates recognize our own kernel
-# and skip creating redundant backups (even if the user moved the original backup ZIP off /sdcard).
+# Record SHA-1 of the kernel image we just flashed (both raw and decompressed if gzipped)
+# so future updates recognize our own kernel even after magiskboot unpacks Image.gz.
 record_flashed_kernel_marker() {
-  local dev_name backup_dir new_kimg="" new_sha="" c=""
+  local dev_name backup_base="" backup_dir="" new_kimg="" raw_sha="" dec_sha="" raw_tmp="" c=""
   dev_name="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
   [ -n "$dev_name" ] || dev_name="marble"
-  backup_dir="${BACKUP_BASE_DIR:-/sdcard}/${dev_name}-kernel-backup"
   for c in "${AKHOME:-.}/Image" "${AKHOME:-.}/Image.gz" "${AKHOME:-.}/Image.gz-dtb"; do
     if [ -s "$c" ]; then new_kimg="$c"; break; fi
   done
   [ -s "$new_kimg" ] || return 0
-  new_sha="$(_ak3_sha1_file "$new_kimg" 2>/dev/null || true)"
-  [ -n "$new_sha" ] || return 0
-  if mkdir -p "$backup_dir" 2>/dev/null; then
-    printf '%s\n' "$new_sha" > "${backup_dir}/.last-flashed${SLOT:-}.sha1" 2>/dev/null || true
+  raw_sha="$(_ak3_sha1_file "$new_kimg" 2>/dev/null || true)"
+  if gzip -t "$new_kimg" 2>/dev/null; then
+    raw_tmp="${AKHOME:-.}/.kb-kimg-dec.tmp"
+    if gzip -dc "$new_kimg" > "$raw_tmp" 2>/dev/null && [ -s "$raw_tmp" ]; then
+      dec_sha="$(_ak3_sha1_file "$raw_tmp" 2>/dev/null || true)"
+    fi
+    rm -f "$raw_tmp" 2>/dev/null || true
+  fi
+  [ -n "$raw_sha" ] || [ -n "$dec_sha" ] || return 0
+
+  if type _ak3_backup_base_dir >/dev/null 2>&1; then
+    backup_base="$(_ak3_backup_base_dir 2>/dev/null || true)"
+  else
+    backup_base="${BACKUP_BASE_DIR:-/sdcard}"
+  fi
+  if [ -n "$backup_base" ]; then
+    backup_dir="${backup_base}/${dev_name}-kernel-backup"
+    if mkdir -p "$backup_dir" 2>/dev/null; then
+      {
+        [ -n "$raw_sha" ] && printf '%s\n' "$raw_sha"
+        [ -n "$dec_sha" ] && [ "$dec_sha" != "$raw_sha" ] && printf '%s\n' "$dec_sha"
+      } > "${backup_dir}/.last-flashed${SLOT:-}.sha1" 2>/dev/null || true
+    fi
   fi
   if [ -d "${KB_ADB_DIR:-/data/adb}" ]; then
-    printf '%s\n' "$new_sha" > "${KB_ADB_DIR:-/data/adb}/.kb-last-flashed${SLOT:-}.sha1" 2>/dev/null || true
+    {
+      [ -n "$raw_sha" ] && printf '%s\n' "$raw_sha"
+      [ -n "$dec_sha" ] && [ "$dec_sha" != "$raw_sha" ] && printf '%s\n' "$dec_sha"
+    } > "${KB_ADB_DIR:-/data/adb}/.kb-last-flashed${SLOT:-}.sha1" 2>/dev/null || true
   fi
 }
 
@@ -193,12 +304,21 @@ record_flashed_kernel_marker() {
 # Skips automatically when the device is already running our builder's kernel or when a backup
 # for the active slot already exists.
 backup_current_boot() {
-  local dev_name backup_base backup_dir existing candidate stamp backup_zip backup_img
+  local dev_name backup_base="" backup_dir existing candidate stamp backup_zip backup_img
   local split_dir old_kimg="" src_bytes src_kb need_kb avail_kb check_dir
 
   dev_name="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
   [ -n "$dev_name" ] || dev_name="marble"
-  backup_base="${BACKUP_BASE_DIR:-/sdcard}"
+  if type _ak3_backup_base_dir >/dev/null 2>&1; then
+    backup_base="$(_ak3_backup_base_dir 2>/dev/null || true)"
+  else
+    backup_base="${BACKUP_BASE_DIR:-/sdcard}"
+  fi
+  if [ -z "$backup_base" ]; then
+    ui_print " ";
+    ui_print "Warning: persistent internal storage not mounted (is /data decrypted?); skipping boot backup.";
+    return 0;
+  fi;
   backup_dir="${backup_base}/${dev_name}-kernel-backup"
   split_dir="${SPLITIMG:-${AKHOME:-.}/split_img}"
 
@@ -246,7 +366,7 @@ backup_current_boot() {
   if [ -n "${BACKUP_MIN_FREE_KB:-}" ]; then
     need_kb="$BACKUP_MIN_FREE_KB"
   else
-    need_kb=$(( src_kb + 16384 ))
+    need_kb=$(( src_kb * 2 + 16384 ))
   fi
 
   check_dir="$backup_dir"
@@ -358,13 +478,29 @@ show_flash_info() {
 # (no tools/keycheck) all return 1 and abort the install. A one-shot override file allows key-less flashers:
 #   touch /sdcard/ak3-allow-major-change   (deleted again after it is used)
 confirm_major_change() {
-  local old_mm="$1" new_mm="$2" override timeout_s rc1 rc2 keybin;
-  override="${MAJOR_OVERRIDE_FILE:-/sdcard/ak3-allow-major-change}";
+  local old_mm="$1" new_mm="$2" override timeout_s rc1 rc2 keybin cand base_dir="";
+  override="${MAJOR_OVERRIDE_FILE:-}";
   timeout_s="${MAJOR_KEY_TIMEOUT:-15}";
-  if [ -f "$override" ]; then
-    rm -f "$override" 2>/dev/null || true;
-    ui_print "- Override file found: allowing $old_mm -> $new_mm once.";
-    return 0;
+  if [ -n "$override" ]; then
+    if [ -f "$override" ]; then
+      rm -f "$override" 2>/dev/null || true;
+      ui_print "- Override file found: allowing $old_mm -> $new_mm once.";
+      return 0;
+    fi;
+  else
+    if type _ak3_backup_base_dir >/dev/null 2>&1; then
+      base_dir="$(_ak3_backup_base_dir 2>/dev/null || true)";
+    else
+      base_dir="${BACKUP_BASE_DIR:-/sdcard}";
+    fi;
+    for cand in "${base_dir:+${base_dir}/ak3-allow-major-change}" /data/media/0/ak3-allow-major-change /sdcard/ak3-allow-major-change; do
+      if [ -n "$cand" ] && [ -f "$cand" ]; then
+        rm -f "$cand" 2>/dev/null || true;
+        ui_print "- Override file found: allowing $old_mm -> $new_mm once.";
+        return 0;
+      fi;
+    done;
+    override="${base_dir:-/sdcard}/ak3-allow-major-change";
   fi;
   keybin="${BIN:-${AKHOME:-.}/tools}/keycheck";
   if [ ! -x "$keybin" ]; then
@@ -417,7 +553,7 @@ handle_ntsync_boot_script() {
   dev_node="${NTSYNC_DEV_NODE:-/dev/ntsync}";
 
   if [ ! -f "$src" ]; then
-    if [ -f "$target" ]; then
+    if _ak3_is_managed_script "$target" ntsync; then
       rm -f "$target" 2>/dev/null || true;
     fi;
     return 0;
@@ -425,6 +561,10 @@ handle_ntsync_boot_script() {
 
   if [ -f "$target" ]; then
     ui_print " ";
+    if ! _ak3_is_managed_script "$target" ntsync; then
+      ui_print "- Custom $target detected; leaving untouched.";
+      return 0;
+    fi;
     if cp -f "$src" "$target" 2>/dev/null && chmod 0755 "$target" 2>/dev/null; then
       ui_print "- NTSYNC boot script already installed; updated $target";
       if [ -e "$dev_node" ]; then
@@ -433,6 +573,12 @@ handle_ntsync_boot_script() {
     else
       ui_print "- NTSYNC boot script already installed ($target); skipping prompt.";
     fi;
+    return 0;
+  fi;
+
+  if [ "$service_dir" = "/data/adb/service.d" ] && [ ! -d "/data/adb" ]; then
+    ui_print " ";
+    ui_print "- Warning: /data/adb not found (is /data decrypted and KernelSU/Magisk installed?). Skipping optional NTSYNC boot script.";
     return 0;
   fi;
 
@@ -528,7 +674,7 @@ handle_post_boot_tweaks() {
   spec="${AKHOME:-.}/extras/tweaks.env";
 
   if [ ! -f "$spec" ]; then
-    if [ -f "$target" ]; then
+    if _ak3_is_managed_script "$target" tweaks; then
       rm -f "$target" 2>/dev/null || true;
     fi;
     return 0;
@@ -544,9 +690,21 @@ handle_post_boot_tweaks() {
   [ "$has_lz4" = "1" ] || has_lz4=0;
 
   if [ "$has_mglru" = "0" ] && [ "$has_bbr" = "0" ] && [ "$has_zstd" = "0" ] && [ "$has_lz4" = "0" ]; then
-    if [ -f "$target" ]; then
+    if _ak3_is_managed_script "$target" tweaks; then
       rm -f "$target" 2>/dev/null || true;
     fi;
+    return 0;
+  fi;
+
+  if [ -f "$target" ] && ! _ak3_is_managed_script "$target" tweaks; then
+    ui_print " ";
+    ui_print "- Custom $target detected; leaving untouched.";
+    return 0;
+  fi;
+
+  if [ "$service_dir" = "/data/adb/service.d" ] && [ ! -d "/data/adb" ]; then
+    ui_print " ";
+    ui_print "- Warning: /data/adb not found (is /data decrypted and KernelSU/Magisk installed?). Skipping optional post-boot tweaks.";
     return 0;
   fi;
 
@@ -667,39 +825,50 @@ handle_post_boot_tweaks() {
     printf '%s\n' '#!/system/bin/sh'
     printf '%s\n' '# managed-by: kernel-builder-tweaks'
     printf '%s\n' '# KMI-safe post-boot kernel tweaks generated by AnyKernel3.'
-    printf '%s\n' 'i=0'
-    printf '%s\n' 'while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ] && [ "$i" -lt 60 ]; do'
-    printf '%s\n' '  sleep 1'
-    printf '%s\n' '  i=$((i + 1))'
-    printf '%s\n' 'done'
+    printf '%s\n' '('
+    printf '%s\n' '  i=0'
+    printf '%s\n' '  while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ] && [ "$i" -lt 60 ]; do'
+    printf '%s\n' '    sleep 1'
+    printf '%s\n' '    i=$((i + 1))'
+    printf '%s\n' '  done'
     if [ "$use_mglru" = "1" ]; then
-      printf '%s\n' 'if [ -w /sys/kernel/mm/lru_gen/enabled ]; then'
-      printf '%s\n' '  echo y > /sys/kernel/mm/lru_gen/enabled 2>/dev/null || true'
-      printf '%s\n' 'fi'
-      printf '%s\n' 'if [ -w /sys/kernel/mm/lru_gen/min_ttl_ms ]; then'
-      printf '%s\n' '  echo 1000 > /sys/kernel/mm/lru_gen/min_ttl_ms 2>/dev/null || true'
-      printf '%s\n' 'fi'
+      printf '%s\n' '  if [ -w /sys/kernel/mm/lru_gen/enabled ]; then'
+      printf '%s\n' '    echo y > /sys/kernel/mm/lru_gen/enabled 2>/dev/null || true'
+      printf '%s\n' '  fi'
+      printf '%s\n' '  if [ -w /sys/kernel/mm/lru_gen/min_ttl_ms ]; then'
+      printf '%s\n' '    echo 1000 > /sys/kernel/mm/lru_gen/min_ttl_ms 2>/dev/null || true'
+      printf '%s\n' '  fi'
     fi
     if [ "$use_bbr" = "1" ]; then
-      printf '%s\n' 'if [ -r /proc/sys/net/ipv4/tcp_available_congestion_control ] && grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then'
-      printf '%s\n' '  echo bbr > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || true'
-      printf '%s\n' 'fi'
+      printf '%s\n' '  if [ -r /proc/sys/net/ipv4/tcp_available_congestion_control ] && grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then'
+      printf '%s\n' '    echo bbr > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || true'
+      printf '%s\n' '  fi'
     fi
     if [ -n "$zram_algo" ]; then
-      printf '%s\n' "TARGET_ZRAM_ALGO=\"${zram_algo}\""
-      printf '%s\n' 'if [ -r /sys/block/zram0/comp_algorithm ] && grep -qw "$TARGET_ZRAM_ALGO" /sys/block/zram0/comp_algorithm 2>/dev/null; then'
-      printf '%s\n' '  if ! grep -Fq "[${TARGET_ZRAM_ALGO}]" /sys/block/zram0/comp_algorithm 2>/dev/null; then'
-      printf '%s\n' '    orig_size="$(cat /sys/block/zram0/disksize 2>/dev/null | tr -cd "0-9")"'
-      printf '%s\n' '    if [ -n "$orig_size" ] && [ "$orig_size" -gt 0 ] 2>/dev/null && swapoff /dev/block/zram0 2>/dev/null; then'
-      printf '%s\n' '      echo 1 > /sys/block/zram0/reset 2>/dev/null || true'
-      printf '%s\n' '      echo "$TARGET_ZRAM_ALGO" > /sys/block/zram0/comp_algorithm 2>/dev/null || true'
-      printf '%s\n' '      echo "$orig_size" > /sys/block/zram0/disksize 2>/dev/null || true'
-      printf '%s\n' '      mkswap /dev/block/zram0 >/dev/null 2>&1 || true'
-      printf '%s\n' '      swapon /dev/block/zram0 >/dev/null 2>&1 || true'
+      printf '%s\n' "  TARGET_ZRAM_ALGO=\"${zram_algo}\""
+      printf '%s\n' '  if [ -r /sys/block/zram0/comp_algorithm ] && grep -qw "$TARGET_ZRAM_ALGO" /sys/block/zram0/comp_algorithm 2>/dev/null; then'
+      printf '%s\n' '    if ! grep -Fq "[${TARGET_ZRAM_ALGO}]" /sys/block/zram0/comp_algorithm 2>/dev/null; then'
+      printf '%s\n' '      orig_size="$(cat /sys/block/zram0/disksize 2>/dev/null | tr -cd "0-9")"'
+      printf '%s\n' '      case "$orig_size" in ""|0|*[!0-9]*) orig_size="" ;; esac'
+      printf '%s\n' '      orig_bdev="$(cat /sys/block/zram0/backing_dev 2>/dev/null | tr -d "\r\n")"'
+      printf '%s\n' '      orig_mem="$(cat /sys/block/zram0/mem_limit 2>/dev/null | tr -cd "0-9")"'
+      printf '%s\n' '      orig_streams="$(cat /sys/block/zram0/max_comp_streams 2>/dev/null | tr -cd "0-9")"'
+      printf '%s\n' '      if [ -n "$orig_size" ] && swapoff /dev/block/zram0 2>/dev/null; then'
+      printf '%s\n' '        echo 1 > /sys/block/zram0/reset 2>/dev/null || true'
+      printf '%s\n' '        if [ -n "$orig_bdev" ] && [ "$orig_bdev" != "none" ] && [ -w /sys/block/zram0/backing_dev ]; then'
+      printf '%s\n' '          echo "$orig_bdev" > /sys/block/zram0/backing_dev 2>/dev/null || true'
+      printf '%s\n' '        fi'
+      printf '%s\n' '        case "$orig_streams" in ""|0|*[!0-9]*) ;; *) [ -w /sys/block/zram0/max_comp_streams ] && echo "$orig_streams" > /sys/block/zram0/max_comp_streams 2>/dev/null || true ;; esac'
+      printf '%s\n' '        echo "$TARGET_ZRAM_ALGO" > /sys/block/zram0/comp_algorithm 2>/dev/null || true'
+      printf '%s\n' '        echo "$orig_size" > /sys/block/zram0/disksize 2>/dev/null || true'
+      printf '%s\n' '        case "$orig_mem" in ""|0|*[!0-9]*) ;; *) [ -w /sys/block/zram0/mem_limit ] && echo "$orig_mem" > /sys/block/zram0/mem_limit 2>/dev/null || true ;; esac'
+      printf '%s\n' '        mkswap /dev/block/zram0 >/dev/null 2>&1 || true'
+      printf '%s\n' '        swapon /dev/block/zram0 >/dev/null 2>&1 || true'
+      printf '%s\n' '      fi'
       printf '%s\n' '    fi'
       printf '%s\n' '  fi'
-      printf '%s\n' 'fi'
     fi
+    printf '%s\n' ') >/dev/null 2>&1 &'
   } > "$tmp_out" 2>/dev/null && mv -f "$tmp_out" "$target" 2>/dev/null && chmod 0755 "$target" 2>/dev/null && {
     ui_print "- Installed $target ($summary)";
     return 0;
