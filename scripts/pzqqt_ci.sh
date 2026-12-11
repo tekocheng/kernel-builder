@@ -434,7 +434,8 @@ stage_build_susfs() {
   if [[ "${INPUT_SUSFS_COMPAT}" == "true" ]]; then
     python3 scripts/apply_susfs_compat.py \
       --kernel-dir pzqqt-kernel \
-      --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch"
+      --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch" \
+      || echo "::warning::SUSFS compat fixup did not resolve all hunks; continuing to let the build script attempt patching"
   fi
   if [[ "${VARIANT}" == "bouquet" ]]; then
     configure_bouquet_defconfig
