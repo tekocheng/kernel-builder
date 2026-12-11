@@ -108,6 +108,7 @@ class WeeklyDigestTests(unittest.TestCase):
         )
         self.assertIn("Weekly Kernel Digest", tg_html)
         self.assertIn("marble-crdroid-kernelsu", tg_html)
+        self.assertNotIn("github.com", tg_html)
         self.assertIn("crDroid", tg_html)
         self.assertIn("2 commit baru", tg_html)
         self.assertIn("Merge 5.10.277 &lt;tag&gt;", tg_html)

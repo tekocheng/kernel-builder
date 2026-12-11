@@ -488,14 +488,16 @@ def is_https(u: str) -> bool:
 
 row: list[dict[str, str]] = []
 if status == "success":
-    if is_https(repo_url):
-        row.append({"text": "📦 Releases", "url": repo_url.rstrip("/") + "/releases"})
-    if admin_dm == "1" and is_https(run_url):
-        row.append({"text": "📋 Run Logs", "url": run_url})
-    if is_https(ota_url):
-        row.append({"text": "🔄 OTA", "url": ota_url})
-    if is_https(hub_url):
-        row.append({"text": "🌐 Hub", "url": hub_url})
+    # Keep public channel captions free of GitHub/Hub links; attach URL buttons only in private admin DMs.
+    if admin_dm == "1":
+        if is_https(repo_url):
+            row.append({"text": "📦 Releases", "url": repo_url.rstrip("/") + "/releases"})
+        if is_https(run_url):
+            row.append({"text": "📋 Run Logs", "url": run_url})
+        if is_https(ota_url):
+            row.append({"text": "🔄 OTA", "url": ota_url})
+        if is_https(hub_url):
+            row.append({"text": "🌐 Hub", "url": hub_url})
 elif status == "started":
     if is_https(run_url):
         row.append({"text": "📋 Run Logs", "url": run_url})
@@ -701,8 +703,10 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_enabled}" == "true" &
     fi
     echo "::warning::Telegram zip upload failed; sending the text message instead"
   else
-    oversize_note="The zip is $(( size / 1048576 )) MB, too large for Telegram. Download it from the run page."
-    [[ -n "${RUN_URL:-}" ]] && oversize_note+=$'\n'"$(html_escape "${RUN_URL}")"
+    oversize_note="The zip is $(( size / 1048576 )) MB, too large for Telegram."
+    if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" && -n "${RUN_URL:-}" ]]; then
+      oversize_note+=$'\n'"$(html_escape "${RUN_URL}")"
+    fi
     text+=$'\n'"${oversize_note}"
   fi
 fi

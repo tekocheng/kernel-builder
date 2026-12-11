@@ -247,6 +247,7 @@ def render_telegram_html(
     releases: list[dict[str, Any]],
     upstream: list[dict[str, Any]],
     ecosystem: dict[str, Any],
+    include_links: bool = False,
 ) -> str:
     esc = html.escape
     period = f"{since.strftime('%d %b')} – {now.strftime('%d %b %Y')}"
@@ -261,7 +262,10 @@ def render_telegram_html(
             title = esc(str(r.get("title") or r.get("tag") or ""))
             url = esc(str(r.get("url") or ""))
             date_s = esc(str(r.get("date") or ""))
-            lines.append(f"• <a href=\"{url}\">{title}</a> ({date_s})")
+            if include_links and url:
+                lines.append(f"• <a href=\"{url}\">{title}</a> ({date_s})")
+            else:
+                lines.append(f"• <b>{title}</b> ({date_s})")
         if len(releases) > 8:
             lines.append(f"• …dan {len(releases) - 8} release lainnya")
     else:
@@ -351,15 +355,17 @@ def send_digest_telegram(
     repo: str,
     hub_url: str = "",
     default_topic: str = "",
+    include_buttons: bool = False,
 ) -> int:
     token = (token or "").strip()
     if not token or not (chat_ids_raw or "").strip():
         return 0
     row: list[dict[str, str]] = []
-    if repo and "/" in repo:
-        row.append({"text": "📦 Releases", "url": f"https://github.com/{repo.strip('/')}/releases"})
-    if hub_url.strip().startswith("https://"):
-        row.append({"text": "🌐 Hub", "url": hub_url.strip()})
+    if include_buttons:
+        if repo and "/" in repo:
+            row.append({"text": "📦 Releases", "url": f"https://github.com/{repo.strip('/')}/releases"})
+        if hub_url.strip().startswith("https://"):
+            row.append({"text": "🌐 Hub", "url": hub_url.strip()})
     reply_markup = json.dumps({"inline_keyboard": [row]}, separators=(",", ":")) if row else ""
 
     sent = 0
@@ -424,8 +430,15 @@ def main(argv: list[str] | None = None) -> int:
     md = render_markdown_summary(
         repo=args.repository, since=since, now=now, releases=releases, upstream=upstream, ecosystem=ecosystem
     )
+    is_admin_target = args.target == "admin"
     tg_html = render_telegram_html(
-        repo=args.repository, since=since, now=now, releases=releases, upstream=upstream, ecosystem=ecosystem
+        repo=args.repository,
+        since=since,
+        now=now,
+        releases=releases,
+        upstream=upstream,
+        ecosystem=ecosystem,
+        include_links=is_admin_target,
     )
 
     if args.step_summary is not None:
@@ -448,7 +461,13 @@ def main(argv: list[str] | None = None) -> int:
             chat_ids = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
             topic = os.environ.get("TELEGRAM_TOPIC_ID", "").strip()
         sent = send_digest_telegram(
-            bot_token, chat_ids, tg_html, repo=args.repository, hub_url=args.hub_url, default_topic=topic
+            bot_token,
+            chat_ids,
+            tg_html,
+            repo=args.repository,
+            hub_url=args.hub_url,
+            default_topic=topic,
+            include_buttons=is_admin_target,
         )
         print(f"Weekly digest sent to {sent} Telegram chat(s).")
     elif args.dry_run:

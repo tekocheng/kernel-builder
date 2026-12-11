@@ -162,7 +162,7 @@ Optional repository variables:
 - `TELEGRAM_AUTO_PIN` — automatically silent-pin the latest successful build message in Telegram (default `true`; set to `false` to disable).
 - `TELEGRAM_HASHTAGS` — append 1-line clickable ROM/feature hashtags (e.g. `#marble #aospa #ksu #susfs #ntsync`) to successful build captions (default `true`; set to `false` to disable).
 - `TELEGRAM_TOPIC_MAP` — route different sources to dedicated forum topics (e.g. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
-- `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable the inline `[📦 Releases]` / `[🌐 Hub]` (and `[📋 Run Logs]` on start/failure) buttons (default `true`).
+- `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable inline URL buttons (`[📦 Releases]` / `[🌐 Hub]` / `[📋 Run Logs]`) on private admin DMs and start/failure alerts (public channel posts never include GitHub/Hub link buttons; default `true`).
 - `KERNEL_HUB_URL` — your GitHub Pages Kernel Hub URL to include a `[🌐 Hub]` inline button.
 - `TELEGRAM_SEND_ZIP=false` — send text-only notifications without uploading the ZIP.
 

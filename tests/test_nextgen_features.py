@@ -393,18 +393,25 @@ class TestTelegramTopicMapAndButtons(unittest.TestCase):
             return log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
 
     def test_topic_map_and_inline_buttons(self) -> None:
+        # Public channel success post stays free of GitHub/Hub URL buttons.
         logged = self._run_notify({"TELEGRAM_TOPIC_MAP": "aospa-shadedark=11,evolutionx=77\r,melt=99"})
         self.assertIn("message_thread_id=77", logged)
-        self.assertIn("reply_markup=", logged)
-        self.assertIn("Releases", logged)
-        self.assertIn("Hub", logged)
-        self.assertNotIn("example.invalid", logged)
+        self.assertNotIn("reply_markup=", logged)
+        self.assertNotIn("github.com", logged)
+        self.assertNotIn("github.io", logged)
         # Minimalist caption guarantee: no Audit: or Changes: lines added.
         self.assertNotIn("Audit:", logged)
         self.assertNotIn("Changes:", logged)
 
+        # Private admin DM still receives Releases, Run Logs, and Hub buttons.
+        dm_logged = self._run_notify({"NOTIFY_ADMIN_DM": "1", "NOTIFY_ONE_CHAT": "1"})
+        self.assertIn("reply_markup=", dm_logged)
+        self.assertIn("Releases", dm_logged)
+        self.assertIn("Run Logs", dm_logged)
+        self.assertIn("Hub", dm_logged)
+
     def test_inline_buttons_can_be_disabled(self) -> None:
-        logged = self._run_notify({"TELEGRAM_INLINE_BUTTONS": "false"})
+        logged = self._run_notify({"NOTIFY_ADMIN_DM": "1", "NOTIFY_ONE_CHAT": "1", "TELEGRAM_INLINE_BUTTONS": "false"})
         self.assertNotIn("reply_markup=", logged)
 
 
