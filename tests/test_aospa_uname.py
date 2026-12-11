@@ -16,12 +16,12 @@ END = BUILD.index("fetch_tree() {")
 HELPERS = BUILD[START:END]
 
 
-def run_helper(rows: list[tuple[str, str, str]], call: str) -> str:
+def run_helper(rows: list[tuple[str, str, str]], call: str, manifest_ref: str = "") -> str:
     with tempfile.TemporaryDirectory() as d:
         release = Path(d)
         lines = [f"{path}\thttps://example.invalid/{path}\t{ref}\t{commit}" for path, ref, commit in rows]
         (release / "project-commits.tsv").write_text("\n".join(lines) + "\n")
-        script = f'RELEASE="{release}"\nKERNEL_PATH="{KERNEL_PATH}"\n{HELPERS}\n{call}\n'
+        script = f'RELEASE="{release}"\nKERNEL_PATH="{KERNEL_PATH}"\nMANIFEST_REF="{manifest_ref}"\n{HELPERS}\n{call}\n'
         return subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True).stdout
 
 
@@ -45,6 +45,15 @@ class AospaUnameTests(unittest.TestCase):
 
     def test_a_commit_id_is_not_used_as_a_name(self) -> None:
         self.assertEqual(run_helper(official_rows("a" * 40), "aospa_kernel_name"), "")
+        self.assertEqual(run_helper(official_rows("4512be1ce87f"), "aospa_kernel_name"), "")
+
+    def test_pinned_commit_id_falls_back_to_manifest_branch_for_rebuilds(self) -> None:
+        self.assertEqual(run_helper(official_rows("a" * 40), "aospa_kernel_name", manifest_ref="calcite"), "calcite")
+        self.assertEqual(
+            run_helper(official_rows("4512be1ce87f"), "aospa_kernel_name", manifest_ref="refs/heads/calcite"),
+            "calcite",
+        )
+        self.assertEqual(run_helper(official_rows("a" * 40), "aospa_kernel_name", manifest_ref="b" * 40), "")
 
     def test_missing_checkout_gives_no_suffix(self) -> None:
         rows = [row for row in official_rows() if not row[0].endswith("sm8450-devicetrees")]

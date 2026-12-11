@@ -129,11 +129,18 @@ aospa_uname_suffix() {
 }
 
 aospa_kernel_name() {
-  local tsv="${RELEASE}/project-commits.tsv" name
+  local tsv="${RELEASE}/project-commits.tsv" name fallback
   [[ -s "${tsv}" ]] || return 0
   name="$(awk -F'\t' -v p="${KERNEL_PATH}" '$1 == p { n = $3; sub(/.*\//, "", n); print n; exit }' "${tsv}")"
-  # A branch name only: a commit id would make a poor kernel name.
-  if [[ "${name}" =~ ^[A-Za-z0-9._-]+$ && ! "${name}" =~ ^[0-9a-f]{40}$ ]]; then
+  # A branch name only: a commit id (e.g. pinned source_ref on /rebuild) would make a poor kernel name.
+  if [[ "${name}" =~ ^[A-Za-z0-9._-]+$ && ! "${name}" =~ ^[0-9a-fA-F]{12,40}$ ]]; then
     printf '%s' "${name}"
+    return 0
+  fi
+  # When source_ref pins the kernel project to a commit SHA, preserve the manifest branch name (e.g. calcite).
+  fallback="${MANIFEST_REF:-}"
+  fallback="${fallback##*/}"
+  if [[ -n "${fallback}" && "${fallback}" =~ ^[A-Za-z0-9._-]+$ && ! "${fallback}" =~ ^[0-9a-fA-F]{12,40}$ ]]; then
+    printf '%s' "${fallback}"
   fi
 }
