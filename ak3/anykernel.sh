@@ -36,3 +36,4 @@ flash_boot;
 record_flashed_kernel_marker;
 handle_ntsync_boot_script;
 handle_post_boot_tweaks;
+write_flash_log;

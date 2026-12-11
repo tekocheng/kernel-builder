@@ -123,11 +123,13 @@ pick_manager() {
         "Vol- moves on. No to every choice installs the plain kernel."; then
       use_patch="$AKHOME/bs_patches/$key.p";
       target_sha1="$sha_m";
+      AK3_SELECTED_VARIANT="$display";
       if [ "$sha_s" != "-" ] && [ -f "$AKHOME/bs_patches/$key-susfs.p" ] && ask_yes_no \
           "Add SUSFS on top of $display?" \
           "Vol- keeps $display without SUSFS."; then
         use_patch="$AKHOME/bs_patches/$key-susfs.p";
         target_sha1="$sha_s";
+        AK3_SELECTED_VARIANT="${display} + SUSFS";
       fi;
       return 0;
     fi;
@@ -144,6 +146,7 @@ show_flash_info;
 
 use_patch=;
 target_sha1=;
+AK3_SELECTED_VARIANT="Stock (no root manager)";
 pick_manager || true;
 
 if [ -n "$use_patch" ]; then
@@ -158,3 +161,4 @@ flash_boot;
 record_flashed_kernel_marker;
 handle_ntsync_boot_script;
 handle_post_boot_tweaks;
+write_flash_log;

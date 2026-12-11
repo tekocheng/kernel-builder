@@ -315,6 +315,7 @@ backup_current_boot() {
     backup_base="${BACKUP_BASE_DIR:-/sdcard}"
   fi
   if [ -z "$backup_base" ]; then
+    AK3_BACKUP_STATUS="skipped (storage unmounted)"
     ui_print " ";
     ui_print "Warning: persistent internal storage not mounted (is /data decrypted?); skipping boot backup.";
     return 0;
@@ -328,6 +329,7 @@ backup_current_boot() {
 
   ui_print " ";
   if [ -s "$old_kimg" ] && type _ak3_is_our_kernel >/dev/null 2>&1 && _ak3_is_our_kernel "$old_kimg" "$backup_dir"; then
+    AK3_BACKUP_STATUS="skipped (already our kernel)"
     ui_print "Current kernel is already from this builder; skipping backup.";
     return 0;
   fi;
@@ -344,6 +346,7 @@ backup_current_boot() {
   done
 
   if [ -n "$existing" ]; then
+    AK3_BACKUP_STATUS="existing (${existing})"
     ui_print "Existing restore backup found, skipping backup:";
     ui_print "$existing";
     case "$existing" in
@@ -354,6 +357,7 @@ backup_current_boot() {
   fi;
 
   if [ ! -s "$old_kimg" ] && [ ! -s "${BOOTIMG:-}" ]; then
+    AK3_BACKUP_STATUS="skipped (boot unavailable)"
     ui_print "Warning: kernel backup skipped (boot image unavailable). Continuing.";
     return 0;
   fi;
@@ -377,6 +381,7 @@ backup_current_boot() {
       ''|*[!0-9]*) ;;
       *)
         if [ "$avail_kb" -lt "$need_kb" ]; then
+          AK3_BACKUP_STATUS="skipped (low free space)"
           ui_print "Warning: low free space on ${backup_base} ($((avail_kb / 1024)) MiB free, need ~$((need_kb / 1024)) MiB); skipping boot backup.";
           return 0;
         fi;
@@ -391,6 +396,7 @@ backup_current_boot() {
     backup_zip="${backup_dir}/restore-kernel-${dev_name}${SLOT:-}-${stamp}.zip";
     ui_print "First install detected: creating flashable restore ZIP...";
     if mkdir -p "$backup_dir" 2>/dev/null && _ak3_build_restore_zip "$old_kimg" "$backup_zip"; then
+      AK3_BACKUP_STATUS="saved (${backup_zip})"
       ui_print "Restore ZIP saved:";
       ui_print "$backup_zip";
       ui_print "Flash this ZIP in Recovery or a kernel flasher to restore your original kernel.";
@@ -404,17 +410,20 @@ backup_current_boot() {
 
   # Fallback: raw boot.img copy when restore template or split kernel is unavailable.
   if [ ! -s "${BOOTIMG:-}" ]; then
+    AK3_BACKUP_STATUS="skipped (boot unavailable)"
     ui_print "Warning: boot backup skipped (boot image unavailable). Continuing.";
     return 0;
   fi;
   backup_img="${backup_dir}/boot-${dev_name}${SLOT:-}-${stamp}.img";
   ui_print "Backing up current boot image...";
   if mkdir -p "$backup_dir" 2>/dev/null && cp -f "$BOOTIMG" "${backup_img}.tmp" 2>/dev/null && mv -f "${backup_img}.tmp" "$backup_img" 2>/dev/null; then
+    AK3_BACKUP_STATUS="saved (${backup_img})"
     ui_print "Backup saved:";
     ui_print "$backup_img";
     ui_print "Restore: fastboot flash boot${SLOT:-} $backup_img";
   else
     rm -f "${backup_img}.tmp" 2>/dev/null || true
+    AK3_BACKUP_STATUS="failed (write error)"
     ui_print "Warning: boot backup was not saved (is ${backup_base} mounted?). Continuing.";
   fi;
 }
@@ -448,6 +457,7 @@ show_flash_info() {
   done
   old_ver="$(extract_kernel_ver "$old_kimg")"
   new_ver="$(extract_kernel_ver "$new_kimg")"
+  AK3_OLD_VER="$old_ver"
   if [ -s "$new_kimg" ]; then
     img_bytes="$(wc -c < "$new_kimg" 2>/dev/null | tr -d '[:space:]')"
     case "$img_bytes" in
@@ -555,6 +565,9 @@ handle_ntsync_boot_script() {
   if [ ! -f "$src" ]; then
     if _ak3_is_managed_script "$target" ntsync; then
       rm -f "$target" 2>/dev/null || true;
+      AK3_NTSYNC_STATUS="not-bundled (removed stale)"
+    else
+      AK3_NTSYNC_STATUS="not-bundled"
     fi;
     return 0;
   fi;
@@ -562,21 +575,25 @@ handle_ntsync_boot_script() {
   if [ -f "$target" ]; then
     ui_print " ";
     if ! _ak3_is_managed_script "$target" ntsync; then
+      AK3_NTSYNC_STATUS="custom-untouched"
       ui_print "- Custom $target detected; leaving untouched.";
       return 0;
     fi;
     if cp -f "$src" "$target" 2>/dev/null && chmod 0755 "$target" 2>/dev/null; then
+      AK3_NTSYNC_STATUS="updated"
       ui_print "- NTSYNC boot script already installed; updated $target";
       if [ -e "$dev_node" ]; then
         chmod 0666 "$dev_node" 2>/dev/null || true;
       fi;
     else
+      AK3_NTSYNC_STATUS="existing"
       ui_print "- NTSYNC boot script already installed ($target); skipping prompt.";
     fi;
     return 0;
   fi;
 
   if [ "$service_dir" = "/data/adb/service.d" ] && [ ! -d "/data/adb" ]; then
+    AK3_NTSYNC_STATUS="skipped (no /data/adb)"
     ui_print " ";
     ui_print "- Warning: /data/adb not found (is /data decrypted and KernelSU/Magisk installed?). Skipping optional NTSYNC boot script.";
     return 0;
@@ -585,6 +602,7 @@ handle_ntsync_boot_script() {
   timeout_s="${NTSYNC_KEY_TIMEOUT:-15}";
   keybin="${BIN:-${AKHOME:-.}/tools}/keycheck";
   if [ ! -x "$keybin" ]; then
+    AK3_NTSYNC_STATUS="skipped (no keycheck)"
     ui_print " ";
     ui_print "- No volume key support; skipping optional NTSYNC boot script.";
     return 0;
@@ -602,6 +620,7 @@ handle_ntsync_boot_script() {
     case $rc1 in
       42|41) ;;
       *)
+        AK3_NTSYNC_STATUS="skipped (timeout)"
         ui_print "- No key pressed. Skipping NTSYNC boot script.";
         return 0;;
     esac;
@@ -609,6 +628,7 @@ handle_ntsync_boot_script() {
     case $rc2 in
       42|41) ;;
       *)
+        AK3_NTSYNC_STATUS="skipped (timeout)"
         ui_print "- No key release detected. Skipping NTSYNC boot script.";
         return 0;;
     esac;
@@ -616,19 +636,23 @@ handle_ntsync_boot_script() {
     if [ "$rc2" = "42" ]; then
       ui_print "- You chose Yes.";
       if [ "$service_dir" = "/data/adb/service.d" ] && [ ! -d "/data/adb" ]; then
+        AK3_NTSYNC_STATUS="skipped (no /data/adb)"
         ui_print "- Warning: /data/adb not found (is /data decrypted and KernelSU/Magisk installed?). Skipping.";
         return 0;
       fi;
       if mkdir -p "$service_dir" 2>/dev/null && cp -f "$src" "$target" 2>/dev/null && chmod 0755 "$target" 2>/dev/null; then
+        AK3_NTSYNC_STATUS="installed"
         ui_print "- Installed $target";
         if [ -e "$dev_node" ]; then
           chmod 0666 "$dev_node" 2>/dev/null || true;
         fi;
       else
+        AK3_NTSYNC_STATUS="failed (write error)"
         ui_print "- Warning: could not write $target (is /data decrypted?). Continuing.";
       fi;
       return 0;
     fi;
+    AK3_NTSYNC_STATUS="skipped (user chose no)"
     ui_print "- You chose No. Skipping NTSYNC boot script.";
     return 0;
   done;
@@ -676,6 +700,9 @@ handle_post_boot_tweaks() {
   if [ ! -f "$spec" ]; then
     if _ak3_is_managed_script "$target" tweaks; then
       rm -f "$target" 2>/dev/null || true;
+      AK3_TWEAKS_STATUS="not-bundled (removed stale)"
+    else
+      AK3_TWEAKS_STATUS="not-bundled"
     fi;
     return 0;
   fi;
@@ -692,17 +719,22 @@ handle_post_boot_tweaks() {
   if [ "$has_mglru" = "0" ] && [ "$has_bbr" = "0" ] && [ "$has_zstd" = "0" ] && [ "$has_lz4" = "0" ]; then
     if _ak3_is_managed_script "$target" tweaks; then
       rm -f "$target" 2>/dev/null || true;
+      AK3_TWEAKS_STATUS="not-bundled (removed stale)"
+    else
+      AK3_TWEAKS_STATUS="not-bundled"
     fi;
     return 0;
   fi;
 
   if [ -f "$target" ] && ! _ak3_is_managed_script "$target" tweaks; then
+    AK3_TWEAKS_STATUS="custom-untouched"
     ui_print " ";
     ui_print "- Custom $target detected; leaving untouched.";
     return 0;
   fi;
 
   if [ "$service_dir" = "/data/adb/service.d" ] && [ ! -d "/data/adb" ]; then
+    AK3_TWEAKS_STATUS="skipped (no /data/adb)"
     ui_print " ";
     ui_print "- Warning: /data/adb not found (is /data decrypted and KernelSU/Magisk installed?). Skipping optional post-boot tweaks.";
     return 0;
@@ -721,6 +753,7 @@ handle_post_boot_tweaks() {
   timeout_s="${TWEAKS_KEY_TIMEOUT:-15}";
   keybin="${BIN:-${AKHOME:-.}/tools}/keycheck";
   if [ ! -x "$keybin" ]; then
+    AK3_TWEAKS_STATUS="skipped (no keycheck)"
     ui_print " ";
     ui_print "- No volume key support; skipping optional post-boot tweaks.";
     return 0;
@@ -730,6 +763,7 @@ handle_post_boot_tweaks() {
     if ! _ak3_vol_ask "$keybin" "$timeout_s" \
         "Post-boot tweaks already installed ($target). Reconfigure?" \
         "Available: $avail | Vol+ = Reconfigure, Vol- = Keep current (${timeout_s}s = Keep)."; then
+      AK3_TWEAKS_STATUS="kept"
       ui_print "- Keeping existing post-boot tweaks ($target).";
       return 0;
     fi;
@@ -737,6 +771,7 @@ handle_post_boot_tweaks() {
     if ! _ak3_vol_ask "$keybin" "$timeout_s" \
         "Configure optional post-boot kernel tweaks (KMI-safe)?" \
         "Available: $avail | Vol+ = Configure, Vol- = Skip (${timeout_s}s = Skip)."; then
+      AK3_TWEAKS_STATUS="skipped"
       ui_print "- Skipping optional post-boot tweaks.";
       return 0;
     fi;
@@ -806,17 +841,20 @@ handle_post_boot_tweaks() {
 
   if [ "$use_mglru" = "0" ] && [ "$use_bbr" = "0" ] && [ -z "$zram_algo" ]; then
     rm -f "$target" 2>/dev/null || true;
+    AK3_TWEAKS_STATUS="skipped (none selected)"
     ui_print "- No post-boot tweaks selected; skipping $target.";
     return 0;
   fi;
 
   if [ "$service_dir" = "/data/adb/service.d" ] && [ ! -d "/data/adb" ]; then
+    AK3_TWEAKS_STATUS="skipped (no /data/adb)"
     ui_print "- Warning: /data/adb not found (is /data decrypted and KernelSU/Magisk installed?). Skipping.";
     return 0;
   fi;
 
   tmp_out="${target}.tmp";
   if ! mkdir -p "$service_dir" 2>/dev/null; then
+    AK3_TWEAKS_STATUS="failed (write error)"
     ui_print "- Warning: could not create $service_dir (is /data decrypted?). Continuing.";
     return 0;
   fi;
@@ -870,10 +908,67 @@ handle_post_boot_tweaks() {
     fi
     printf '%s\n' ') >/dev/null 2>&1 &'
   } > "$tmp_out" 2>/dev/null && mv -f "$tmp_out" "$target" 2>/dev/null && chmod 0755 "$target" 2>/dev/null && {
+    AK3_TWEAKS_STATUS="installed (${summary})"
     ui_print "- Installed $target ($summary)";
     return 0;
   };
   rm -f "$tmp_out" 2>/dev/null || true;
+  AK3_TWEAKS_STATUS="failed (write error)"
   ui_print "- Warning: could not write $target (is /data decrypted?). Continuing.";
   return 0;
+}
+
+# write_flash_log
+# Non-fatal diagnostic summary saved beside the restore backup on persistent internal storage.
+# Helps troubleshoot ROM/slot/manager mismatches without needing any extra prompts during install.
+write_flash_log() {
+  local dev_name backup_base="" backup_dir log_file tmp_log kstr="" new_kimg="" new_ver="" c=""
+  local stamp="" rom_fp="" android_ver=""
+  if type _ak3_backup_base_dir >/dev/null 2>&1; then
+    backup_base="$(_ak3_backup_base_dir 2>/dev/null || true)"
+  else
+    backup_base="${BACKUP_BASE_DIR:-/sdcard}"
+  fi
+  [ -n "$backup_base" ] || return 0
+
+  dev_name="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
+  [ -n "$dev_name" ] || dev_name="marble"
+  kstr="$(sed -n "s/^kernel\.string=//p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
+  for c in "${AKHOME:-.}/Image" "${AKHOME:-.}/Image.gz" "${AKHOME:-.}/Image.gz-dtb"; do
+    if [ -s "$c" ]; then new_kimg="$c"; break; fi
+  done
+  if [ -s "$new_kimg" ] && type extract_kernel_ver >/dev/null 2>&1; then
+    new_ver="$(extract_kernel_ver "$new_kimg" 2>/dev/null || true)"
+  fi
+  stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date +%s 2>/dev/null || echo unknown)"
+  if command -v getprop >/dev/null 2>&1; then
+    rom_fp="$(getprop ro.build.fingerprint 2>/dev/null | tr -d '\r\n' || true)"
+    [ -n "$rom_fp" ] || rom_fp="$(getprop ro.system.build.fingerprint 2>/dev/null | tr -d '\r\n' || true)"
+    android_ver="$(getprop ro.build.version.release 2>/dev/null | tr -d '\r\n' || true)"
+  fi
+
+  backup_dir="${backup_base}/${dev_name}-kernel-backup"
+  mkdir -p "$backup_dir" 2>/dev/null || return 0
+  log_file="${backup_dir}/last-flash.log"
+  tmp_log="${log_file}.tmp"
+  if {
+    printf 'timestamp=%s\n' "$stamp"
+    printf 'device=%s\n' "$dev_name"
+    printf 'slot=%s\n' "${SLOT:-none}"
+    printf 'kernel_string=%s\n' "${kstr:-unknown}"
+    printf 'selected_variant=%s\n' "${AK3_SELECTED_VARIANT:-single}"
+    printf 'previous_kernel=%s\n' "${AK3_OLD_VER:-unknown}"
+    printf 'flashed_kernel=%s\n' "${new_ver:-unknown}"
+    printf 'android_version=%s\n' "${android_ver:-unknown}"
+    printf 'rom_fingerprint=%s\n' "${rom_fp:-unknown}"
+    printf 'restore_backup=%s\n' "${AK3_BACKUP_STATUS:-unknown}"
+    printf 'ntsync_script=%s\n' "${AK3_NTSYNC_STATUS:-unknown}"
+    printf 'post_boot_tweaks=%s\n' "${AK3_TWEAKS_STATUS:-unknown}"
+  } > "$tmp_log" 2>/dev/null && mv -f "$tmp_log" "$log_file" 2>/dev/null; then
+    ui_print " ";
+    ui_print "Flash log saved: $log_file";
+  else
+    rm -f "$tmp_log" 2>/dev/null || true
+  fi
+  return 0
 }
