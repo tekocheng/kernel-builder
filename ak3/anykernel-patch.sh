@@ -140,6 +140,8 @@ pick_manager() {
 [ -s "$AKHOME/Image" ] || abort "! Missing Image.";
 [ "$(sha1 "$AKHOME/Image")" = "$SHA1_STOCK" ] || abort "! Kernel image is corrupted!";
 
+show_flash_info;
+
 use_patch=;
 target_sha1=;
 pick_manager || true;
@@ -151,7 +153,6 @@ if [ -n "$use_patch" ]; then
 fi;
 rm -rf "$AKHOME/bs_patches";
 
-show_flash_info;
 backup_current_boot;
 flash_boot;
 record_flashed_kernel_marker;

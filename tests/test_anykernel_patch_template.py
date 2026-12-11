@@ -50,8 +50,12 @@ class PatchTemplateTests(unittest.TestCase):
 
     def test_image_is_checked_before_any_patch_is_applied(self):
         check = self.text.index('"$SHA1_STOCK" ] || abort "! Kernel image is corrupted!"')
+        info = self.text.index("show_flash_info;")
         menu = self.text.index("pick_manager || true;")
-        self.assertLess(check, menu)
+        backup = self.text.index("backup_current_boot;")
+        self.assertLess(check, info)
+        self.assertLess(info, menu)
+        self.assertLess(menu, backup)
 
     def test_no_placeholder_other_than_the_three_known_ones(self):
         self.assertEqual(
