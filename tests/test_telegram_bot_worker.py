@@ -518,6 +518,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertIn("TELEGRAM_ADMIN_CHAT_ID", wf_text)
 
         self.assertIn('main = "worker.js"', wrangler_text)
+        self.assertIn("preview_urls = false", wrangler_text)
         # Avoid [vars] in wrangler.toml so dashboard Secret/Text bindings never collide on deploy.
         self.assertNotIn("[vars]", wrangler_text)
 
