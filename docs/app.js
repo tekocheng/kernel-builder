@@ -585,7 +585,10 @@
       const rel = romRels[0];
       if (!rel) continue;
       const romDl = romRels.reduce((sum, r) => sum + totalDownloads(r), 0);
-      const zip = (rel.assets || []).find((a) => a.name.endsWith(".zip"));
+      const isRestoreZip = (name) => /^restore-boot-/i.test(name || "");
+      const zip =
+        (rel.assets || []).find((a) => a.name.endsWith(".zip") && !isRestoreZip(a.name)) ||
+        (rel.assets || []).find((a) => a.name.endsWith(".zip"));
       const ota = (rel.assets || []).find((a) => a.name === "ota.json");
       const card = document.createElement("div");
       card.className = "mini-card";
@@ -784,7 +787,9 @@
 
           const actions = document.createElement("div");
           actions.className = "asset-actions";
-          actions.appendChild(createLink("Download", asset.browser_download_url, asset.name.endsWith(".zip")));
+          const isRestore = /^restore-boot-/i.test(asset.name || "");
+          const isPrimaryZip = asset.name.endsWith(".zip") && !isRestore;
+          actions.appendChild(createLink(isRestore ? "Restore ZIP" : "Download", asset.browser_download_url, isPrimaryZip));
           actions.appendChild(createButton("QR", () => openQrModal(asset.name, asset.browser_download_url)));
 
           if (shaMap[asset.name]) {
