@@ -41,6 +41,7 @@ Configure any extra build options you want included automatically:
 | `AUTOBUILD_LTO` | `thin` | `thin`, `none`, `full` | LTO mode (`thin` is fastest & safest on 16 GB hosted runners). |
 | `AUTOBUILD_UNAME_HASH` | `true` | `true`, `false` | Set `false` for clean unames without commit hashes or `-ab<run_id>` (e.g. `5.10.272-calcite`). |
 | `AUTOBUILD_BOOT_IMG` | `false` | `true`, `false` | Also build and attach an opt-in GKI v4 fastboot `boot.img`. |
+| `AUTOBUILD_POST_BOOT_TWEAKS` | `false` | `true`, `false` | Bundle the opt-in AnyKernel3 Vol+/Vol- post-boot tweaks prompt (`MGLRU`, `TCP BBR`, `ZRAM`). |
 | `AUTOBUILD_PUBLISH` | `false` | `true`, `false` | `true` publishes GitHub Releases immediately (visible on Kernel Hub & OTA); `false` creates Draft releases for review. |
 
 ### Step 4 — Verify Workflow Permissions
@@ -98,7 +99,7 @@ On every run, `scripts/check_autobuild.py` computes a 16-char SHA-256 **fingerpr
 - Root manager key & commit SHA
 - SUSFS channel & commit SHA
 - NoMount channel & commit SHA (when enabled)
-- Enabled flags & options (`droidspaces`, `extra_kconfig`, `uname_hash`, `lto`, `build_boot_img`)
+- Enabled flags & options (`droidspaces`, `extra_kconfig`, `uname_hash`, `lto`, `build_boot_img`, `post_boot_tweaks`)
 
 That fingerprint is embedded inside each auto-build release body (`<!-- autobuild-fingerprint:... -->`). Before compiling, `check_autobuild.py` compares the live fingerprint against the newest release matching `autobuild-<device>-<source>-r*`:
 - **Same fingerprint** → skipped immediately (`SKIP`).

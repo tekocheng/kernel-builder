@@ -214,6 +214,7 @@
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
       if (opts.buildBootImg) add("build_boot_img", "true");
+      if (opts.postBootTweaks) add("post_boot_tweaks", "true");
       if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "build-aosp.yml") {
       add("device", opts.device || "marble");
@@ -233,6 +234,7 @@
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
       if (opts.buildBootImg) add("build_boot_img", "true");
+      if (opts.postBootTweaks) add("post_boot_tweaks", "true");
       if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "build-pzqqt.yml") {
       add("variant", opts.source === "melt" ? "melt" : "bouquet");
@@ -241,6 +243,7 @@
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
       if (opts.buildBootImg) add("build_boot_img", "true");
+      if (opts.postBootTweaks) add("post_boot_tweaks", "true");
       if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "dry-run.yml") {
       add("device", opts.device || "marble");
@@ -1092,6 +1095,7 @@
     show("wrap-uname-hash", wf !== "dry-run.yml");
     show("wrap-droidspaces", wf !== "build-pzqqt.yml");
     show("wrap-boot-img", wf !== "dry-run.yml");
+    show("wrap-post-boot-tweaks", wf !== "dry-run.yml");
     show("wrap-draft", wf !== "dry-run.yml");
     show("wrap-send-tg", wf === "dry-run.yml");
     const mgrSel = document.getElementById("cmp-manager");
@@ -1123,6 +1127,7 @@
       unameHash: document.getElementById("cmp-uname-hash").checked,
       droidspaces: document.getElementById("cmp-droidspaces").checked,
       buildBootImg: document.getElementById("cmp-boot-img").checked,
+      postBootTweaks: document.getElementById("cmp-post-boot-tweaks").checked,
       draftRelease: document.getElementById("cmp-draft").checked,
       sendTelegram: document.getElementById("cmp-send-tg").checked,
       extraKconfig: document.getElementById("cmp-extra-kconfig").value.trim(),
@@ -1144,7 +1149,7 @@
     for (const id of [
       "cmp-source", "cmp-manager", "cmp-susfs", "cmp-nomount", "cmp-lto",
       "cmp-scope", "cmp-kname", "cmp-uname-hash", "cmp-droidspaces",
-      "cmp-boot-img", "cmp-draft", "cmp-send-tg",
+      "cmp-boot-img", "cmp-post-boot-tweaks", "cmp-draft", "cmp-send-tg",
     ]) {
       document.getElementById(id).addEventListener("change", updateComposerCommand);
       document.getElementById(id).addEventListener("input", updateComposerCommand);
@@ -1168,6 +1173,7 @@
       document.getElementById("cmp-uname-hash").checked = true;
       document.getElementById("cmp-droidspaces").checked = false;
       document.getElementById("cmp-boot-img").checked = false;
+      document.getElementById("cmp-post-boot-tweaks").checked = false;
       document.getElementById("cmp-draft").checked = false;
       document.getElementById("cmp-send-tg").checked = false;
       populateComposerSources();

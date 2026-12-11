@@ -41,6 +41,7 @@ Atur fitur tambahan yang ingin otomatis disertakan setiap build:
 | `AUTOBUILD_LTO` | `thin` | `thin`, `none`, `full` | Mode LTO (`thin` paling cepat & aman di runner 16 GB). |
 | `AUTOBUILD_UNAME_HASH` | `true` | `true`, `false` | Set `false` untuk uname bersih tanpa hash commit maupun `-ab<run_id>` (mis. `5.10.272-calcite`). |
 | `AUTOBUILD_BOOT_IMG` | `false` | `true`, `false` | Ikut mengemas file fastboot `boot.img` GKI v4 (opt-in). |
+| `AUTOBUILD_POST_BOOT_TWEAKS` | `false` | `true`, `false` | Sertakan prompt Vol+/Vol- tweak pasca-boot opsional di AnyKernel3 (`MGLRU`, `TCP BBR`, `ZRAM`). |
 | `AUTOBUILD_PUBLISH` | `false` | `true`, `false` | `true` langsung mempublikasikan Release (muncul di Kernel Hub & OTA); `false` membuat Draft untuk ditinjau dulu. |
 
 ### Langkah 4 — Pastikan Izin Workflow Aktif
@@ -98,7 +99,7 @@ Di setiap run, `scripts/check_autobuild.py` menghitung **fingerprint** SHA-256 1
 - Root manager & commit SHA-nya
 - Channel SUSFS & commit SHA-nya
 - Channel NoMount & commit SHA-nya (jika aktif)
-- Opsi & flag aktif (`droidspaces`, `extra_kconfig`, `uname_hash`, `lto`, `build_boot_img`)
+- Opsi & flag aktif (`droidspaces`, `extra_kconfig`, `uname_hash`, `lto`, `build_boot_img`, `post_boot_tweaks`)
 
 Fingerprint ini disisipkan di deskripsi setiap release auto-build (`<!-- autobuild-fingerprint:... -->`). Sebelum kompilasi, `check_autobuild.py` membandingkan fingerprint terbaru dengan release terakhir berawalan `autobuild-<device>-<source>-r*`:
 - **Fingerprint sama** → langsung dilewati (`SKIP`).
