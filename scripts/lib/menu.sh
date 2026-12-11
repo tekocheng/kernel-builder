@@ -261,6 +261,7 @@ package_patch_zip() {
     zip -r9 "${RELEASE}/${name}" . -x '.git/*'
   )
   audit_zip "${RELEASE}/${name}" menu
+  verify_packaged_zip "${RELEASE}/${name}" menu
   ( cd "${RELEASE}" && sha256sum "${name}" > "${name}.sha256" )
   package_boot_img "${v}/Image_stock" "boot-${name%.zip}-stock.img"
   write_build_metadata "${name}" "${shown}"

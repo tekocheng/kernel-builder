@@ -546,6 +546,7 @@ stage_package() {
     if [[ ! -s "pzqqt-ak3/${zip_name}" && -s "pzqqt-ak3/Bouquet-Kernel-${build_ver}-multi.zip" ]]; then
       mv -f "pzqqt-ak3/Bouquet-Kernel-${build_ver}-multi.zip" "pzqqt-ak3/${zip_name}"
     fi
+    python3 scripts/verify_ak3_zip.py "pzqqt-ak3/${zip_name}" --kind pzqqt-7z
   elif [[ "${MELT_AK3_MODE:-osm0sis-menu}" == "marble-melt" ]]; then
     zip_name="Glow-Kernel-${build_ver}.zip"
     local release_seed="${RUNNER_TEMP:-/tmp}/melt-release-seed.zip"
@@ -581,9 +582,18 @@ stage_package() {
     for required in anykernel.sh Image.7z _modules_hyperos.7z _dtb.7z bs_patches/ksu.p; do
       grep -Fxq "${required}" <<< "${listing}" || { echo "::error::ZIP missing ${required}" >&2; exit 1; }
     done
+    local -a melt_verify=(
+      "pzqqt-ak3/${zip_name}"
+      --kind pzqqt-7z
+      --require-entry Image.7z
+      --require-entry _modules_hyperos.7z
+      --require-entry _dtb.7z
+      --require-entry bs_patches/ksu.p
+    )
     if [[ -s "${DIST_DIR}/Image_susfs" ]]; then
-      grep -Fxq "bs_patches/susfs.p" <<< "${listing}" || { echo "::error::ZIP missing bs_patches/susfs.p" >&2; exit 1; }
+      melt_verify+=(--require-entry bs_patches/susfs.p)
     fi
+    python3 scripts/verify_ak3_zip.py "${melt_verify[@]}"
   else
     zip_name="Glow-Kernel-${build_ver}.zip"
     local susfs_ver ak_string sha_stock sha_ksu sha_susfs="-"
@@ -670,6 +680,14 @@ stage_package() {
     if [[ "${sha_susfs}" != "-" ]]; then
       grep -Fxq "bs_patches/ksu-susfs.p" <<< "${listing}" || { echo "::error::ZIP missing bs_patches/ksu-susfs.p" >&2; exit 1; }
     fi
+    local -a osm_verify=(
+      "pzqqt-ak3/${zip_name}"
+      --kind menu
+      --post-boot-tweaks "${ENABLE_POST_BOOT_TWEAKS:-false}"
+    )
+    [[ -f ak3/restore-boot.sh ]] && osm_verify+=(--expect-restore)
+    [[ -f pzqqt-kernel/out/.config ]] && osm_verify+=(--config-file pzqqt-kernel/out/.config)
+    python3 scripts/verify_ak3_zip.py "${osm_verify[@]}"
   fi
 
   [[ -s "pzqqt-ak3/${zip_name}" ]] || { echo "::error::Missing ${zip_name}" >&2; exit 1; }

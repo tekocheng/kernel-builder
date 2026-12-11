@@ -175,10 +175,19 @@ package_zip() {
     zip -r9 "${RELEASE}/${name}" . -x '.git/*'
   )
   audit_zip "${RELEASE}/${name}"
+  verify_packaged_zip "${RELEASE}/${name}" plain
   ( cd "${RELEASE}" && sha256sum "${name}" > "${name}.sha256" )
   package_boot_img "${image}" "boot-${name%.zip}.img"
   write_build_metadata "${name}"
   log "Packaged ${name}"
+}
+
+verify_packaged_zip() {
+  local zip_path="$1" kind="${2:-plain}" cfg_file="${3:-${KERNEL_DIR}/out/.config}"
+  local -a verify_args=("${zip_path}" --kind "${kind}" --post-boot-tweaks "${ENABLE_POST_BOOT_TWEAKS:-false}")
+  [[ -f "${ROOT}/ak3/restore-boot.sh" ]] && verify_args+=(--expect-restore)
+  [[ -f "${cfg_file}" ]] && verify_args+=(--config-file "${cfg_file}")
+  python3 "${ROOT}/scripts/verify_ak3_zip.py" "${verify_args[@]}" || die "AK3 ZIP integrity verification failed: $(basename "${zip_path}")"
 }
 
 build_hdiffz() {
