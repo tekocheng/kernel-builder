@@ -75,6 +75,27 @@ bundle_ntsync_extra() {
   fi
 }
 
+bundle_tweaks_extra() {
+  local ak_dir="$1"
+  local cfg_file="${2:-${KERNEL_DIR}/out/.config}"
+  [[ -f "${cfg_file}" ]] || return 0
+  local has_mglru=0 has_bbr=0 has_zstd=0 has_lz4=0
+  grep -Eq '^CONFIG_LRU_GEN=y$' "${cfg_file}" && has_mglru=1
+  grep -Eq '^CONFIG_TCP_CONG_BBR=y$' "${cfg_file}" && has_bbr=1
+  grep -Eq '^CONFIG_(CRYPTO_ZSTD|ZRAM_DEF_COMP_ZSTD)=y$' "${cfg_file}" && has_zstd=1
+  grep -Eq '^CONFIG_(CRYPTO_LZ4|ZRAM_DEF_COMP_LZ4)=y$' "${cfg_file}" && has_lz4=1
+  if (( has_mglru + has_bbr + has_zstd + has_lz4 > 0 )); then
+    mkdir -p "${ak_dir}/extras"
+    cat > "${ak_dir}/extras/tweaks.env" <<EOF
+HAS_MGLRU=${has_mglru}
+HAS_BBR=${has_bbr}
+HAS_ZSTD=${has_zstd}
+HAS_LZ4=${has_lz4}
+EOF
+    log "Bundled optional post-boot tweaks descriptor (extras/tweaks.env: mglru=${has_mglru} bbr=${has_bbr} zstd=${has_zstd} lz4=${has_lz4})"
+  fi
+}
+
 package_zip() {
   local ak="${ROOT}/ak3-work"
   rm -rf "${ak}"
@@ -112,6 +133,7 @@ package_zip() {
     chmod 755 "${ak}/tools/keycheck"
   fi
   bundle_ntsync_extra "${ak}" "${KERNEL_DIR}/out/.config"
+  bundle_tweaks_extra "${ak}" "${KERNEL_DIR}/out/.config"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
   local name="${DEVICE}-${SOURCE_KEY}-${MANAGER}-${BUILD_DATE}.zip"
   (

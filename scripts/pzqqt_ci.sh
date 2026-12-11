@@ -623,6 +623,18 @@ stage_package() {
       cp -f ak3/extras/ntsync.sh pzqqt-ak3/extras/ntsync.sh
       chmod 755 pzqqt-ak3/extras/ntsync.sh
     fi
+    if [[ -f pzqqt-kernel/out/.config ]]; then
+      local has_mglru=0 has_bbr=0 has_zstd=0 has_lz4=0
+      grep -Eq '^CONFIG_LRU_GEN=y$' pzqqt-kernel/out/.config && has_mglru=1
+      grep -Eq '^CONFIG_TCP_CONG_BBR=y$' pzqqt-kernel/out/.config && has_bbr=1
+      grep -Eq '^CONFIG_(CRYPTO_ZSTD|ZRAM_DEF_COMP_ZSTD)=y$' pzqqt-kernel/out/.config && has_zstd=1
+      grep -Eq '^CONFIG_(CRYPTO_LZ4|ZRAM_DEF_COMP_LZ4)=y$' pzqqt-kernel/out/.config && has_lz4=1
+      if (( has_mglru + has_bbr + has_zstd + has_lz4 > 0 )); then
+        mkdir -p pzqqt-ak3/extras
+        printf 'HAS_MGLRU=%s\nHAS_BBR=%s\nHAS_ZSTD=%s\nHAS_LZ4=%s\n' \
+          "${has_mglru}" "${has_bbr}" "${has_zstd}" "${has_lz4}" > pzqqt-ak3/extras/tweaks.env
+      fi
+    fi
     rm -rf pzqqt-ak3/.git pzqqt-ak3/README.md "pzqqt-ak3/"*.placeholder
     (
       cd pzqqt-ak3

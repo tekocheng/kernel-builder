@@ -34,3 +34,4 @@ backup_current_boot;
 show_flash_info;
 flash_boot;
 handle_ntsync_boot_script;
+handle_post_boot_tweaks;

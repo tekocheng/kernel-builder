@@ -388,6 +388,104 @@ class AnyKernelTemplateTests(unittest.TestCase):
             self.assertFalse(installed.exists(), "Non-NTSYNC kernel flash must silently remove leftover ntsync.sh")
             self.assertEqual(silent_run.stdout.strip(), "", "Cleanup must be completely silent")
 
+    def test_handle_post_boot_tweaks_configure_keep_and_silent_cleanup(self) -> None:
+        common_text = (ROOT / "ak3" / "common.sh").read_text(encoding="utf-8")
+        self.assertIn("handle_post_boot_tweaks;", TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("handle_post_boot_tweaks;", (ROOT / "ak3" / "anykernel-patch.sh").read_text(encoding="utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            ak_home = t / "ak"
+            tools_dir = ak_home / "tools"
+            extras_dir = ak_home / "extras"
+            tools_dir.mkdir(parents=True)
+            extras_dir.mkdir(parents=True)
+            (extras_dir / "tweaks.env").write_text(
+                "HAS_MGLRU=1\nHAS_BBR=1\nHAS_ZSTD=1\nHAS_LZ4=1\n",
+                encoding="utf-8",
+            )
+            service_dir = t / "adb" / "service.d"
+            keycheck = tools_dir / "keycheck"
+            keycheck.write_text("#!/bin/sh\nexit \"${STUB_KEY:-42}\"\n", encoding="utf-8")
+            keycheck.chmod(0o755)
+
+            # 1. Vol+ to all prompts installs kb-tweaks.sh with MGLRU, BBR, and zstd
+            yes_run = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'TWEAKS_SERVICE_DIR="{service_dir}"\n'
+                        'TWEAKS_KEY_TIMEOUT="5"\n'
+                        'export STUB_KEY="42"\n'
+                        f"{common_text}\n"
+                        "handle_post_boot_tweaks\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            installed = service_dir / "kb-tweaks.sh"
+            self.assertTrue(installed.is_file())
+            self.assertEqual(installed.stat().st_mode & 0o777, 0o755)
+            body = installed.read_text(encoding="utf-8")
+            self.assertIn("# managed-by: kernel-builder-tweaks", body)
+            self.assertIn("/sys/kernel/mm/lru_gen/enabled", body)
+            self.assertIn("tcp_congestion_control", body)
+            self.assertIn('TARGET_ZRAM_ALGO="zstd"', body)
+            self.assertIn("Installed", yes_run.stdout)
+            subprocess.run(["sh", "-n", str(installed)], check=True)
+
+            # 2. Vol- when already installed keeps existing script untouched
+            installed.write_text("#!/system/bin/sh\n# custom-keep\n", encoding="utf-8")
+            keep_run = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'TWEAKS_SERVICE_DIR="{service_dir}"\n'
+                        'TWEAKS_KEY_TIMEOUT="5"\n'
+                        'export STUB_KEY="41"\n'
+                        f"{common_text}\n"
+                        "handle_post_boot_tweaks\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("# custom-keep", installed.read_text(encoding="utf-8"))
+            self.assertIn("Keeping existing post-boot tweaks", keep_run.stdout)
+
+            # 3. ZIP without extras/tweaks.env silently removes leftover kb-tweaks.sh
+            (extras_dir / "tweaks.env").unlink()
+            clean_run = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'TWEAKS_SERVICE_DIR="{service_dir}"\n'
+                        f"{common_text}\n"
+                        "handle_post_boot_tweaks\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertFalse(installed.exists())
+            self.assertEqual(clean_run.stdout.strip(), "")
+
 
 if __name__ == "__main__":
     unittest.main()
