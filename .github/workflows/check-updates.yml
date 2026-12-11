@@ -2,7 +2,8 @@ name: Check SUSFS Stable Updates
 
 on:
   schedule:
-    - cron: "0 5,17 * * *"
+    - cron: "0 5 * * *"
+    - cron: "0 17 * * *"
   workflow_dispatch:
     inputs:
       notify_always:
@@ -107,7 +108,7 @@ jobs:
 
   check-upstream:
     name: Monitor upstream toolchains, sources & Melt releases
-    if: ${{ github.event_name == 'schedule' || inputs.check_upstream }}
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') || (github.event_name != 'schedule' && inputs.check_upstream) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
