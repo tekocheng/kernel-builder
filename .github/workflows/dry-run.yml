@@ -235,7 +235,7 @@ jobs:
   summary:
     name: Compatibility Matrix Summary
     needs: [plan, dry-run]
-    if: always() && needs.plan.result == 'success'
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

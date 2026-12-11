@@ -76,7 +76,7 @@ runs:
   using: composite
   steps:
     - name: Extract failure diagnostics
-      if: ${{ inputs.job_status == 'failure' }}
+      if: ${{ always() && inputs.job_status == 'failure' }}
       continue-on-error: true
       shell: bash
       env:
@@ -97,6 +97,7 @@ runs:
         python3 scripts/extract_build_error.py "${args[@]}"
 
     - name: Upload build outputs
+      if: ${{ always() }}
       uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.artifact_name }}

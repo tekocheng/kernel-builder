@@ -304,7 +304,11 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path | None)
         "kernel_name": env.get("CUSTOM_LOCALVERSION", "").lstrip("-"),
         "uname_hash": "false" if env.get("USE_UNAME_HASH", "true").strip().lower() == "false" else "",
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
-        "melt_release_zip_url": env.get("MELT_RELEASE_ZIP_URL", ""),
+        "melt_release_zip_url": (
+            "none"
+            if variant_label.lower() == "melt" and env.get("MELT_AK3_MODE") == "osm0sis-menu"
+            else env.get("MELT_RELEASE_ZIP_URL", "")
+        ),
         "build_boot_img": "true" if boot_img_path is not None or env.get("BUILD_BOOT_IMG") == "true" else "",
     }
     reproduce_payload, reproduce_md = format_reproduce_markdown("build-pzqqt.yml", repro_inputs)

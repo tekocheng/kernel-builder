@@ -492,6 +492,100 @@ class CommunityFeaturesTests(unittest.TestCase):
         self.assertEqual(entry["uname_hash"], "false")
         self.assertEqual(len(rows), 1)
 
+    def test_ci_and_autobuild_audit_regressions(self) -> None:
+        # 1. finalize-build composite steps must run under always() on failed jobs.
+        finalize_text = (ROOT / ".github" / "actions" / "finalize-build" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("always() && inputs.job_status == 'failure'", finalize_text)
+        self.assertRegex(finalize_text, r"(?m)name: Upload build outputs\n\s+if: \$\{\{ always\(\) \}\}")
+
+        # 2. auto-build disables -ab<run_id> when uname_hash is false, and dry-run skips summary when cancelled.
+        ab_wf = (ROOT / ".github" / "workflows" / "auto-build.yml").read_text(encoding="utf-8")
+        self.assertIn("USE_UNAME_RUN_ID: ${{ matrix.uname_hash == 'true' && 'auto' || 'off' }}", ab_wf)
+        dry_wf = (ROOT / ".github" / "workflows" / "dry-run.yml").read_text(encoding="utf-8")
+        self.assertIn("if: ${{ !cancelled() && needs.plan.result == 'success' }}", dry_wf)
+
+        # 3. cleanup.yml ccache regex must keep -23 on alchemist-llvm-23 single-suffix keys.
+        import re as _re
+        cleanup_wf = (ROOT / ".github" / "workflows" / "cleanup.yml").read_text(encoding="utf-8")
+        self.assertIn(r"-\d{6,}(?:-\d+)?$", cleanup_wf)
+        m1 = _re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d{6,}(?:-\d+)?$", "ccache-v2-Linux-marble-shinkai-alchemist-llvm-23-48690960354")
+        m2 = _re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d{6,}(?:-\d+)?$", "ccache-v2-Linux-marble-shinkai-alchemist-llvm-23-48690960354-0")
+        self.assertIsNotNone(m1)
+        self.assertIsNotNone(m2)
+        self.assertEqual(m1.group(1), m2.group(1))
+        self.assertTrue(m1.group(1).endswith("alchemist-llvm-23"))
+
+        # 4. check_autobuild fingerprint covers lto & build_boot_img, sorts drafts by date, and flags manifest failures.
+        def fake_resolver(repo: str, ref: str) -> str:
+            return "a" * 40
+
+        s_thin = check_autobuild.resolve_upstream_state(
+            device_key="marble", source_key="evolutionx", manager_key="kernelsu-next",
+            susfs_choice="stable", lto="thin", build_boot_img=False, resolver=fake_resolver,
+        )
+        s_full = check_autobuild.resolve_upstream_state(
+            device_key="marble", source_key="evolutionx", manager_key="kernelsu-next",
+            susfs_choice="stable", lto="full", build_boot_img=False, resolver=fake_resolver,
+        )
+        s_boot = check_autobuild.resolve_upstream_state(
+            device_key="marble", source_key="evolutionx", manager_key="kernelsu-next",
+            susfs_choice="stable", lto="thin", build_boot_img=True, resolver=fake_resolver,
+        )
+        self.assertNotEqual(s_thin["fingerprint"], s_full["fingerprint"])
+        self.assertNotEqual(s_thin["fingerprint"], s_boot["fingerprint"])
+
+        # Stale draft returned first by GitHub API must not shadow a newer published release.
+        releases = [
+            {
+                "id": 10,
+                "draft": True,
+                "tag_name": "autobuild-marble-evolutionx-r1",
+                "created_at": "2026-12-01T00:00:00Z",
+                "published_at": None,
+                "body": "<!-- autobuild-fingerprint:1111111111111111 -->",
+            },
+            {
+                "id": 20,
+                "draft": False,
+                "tag_name": "autobuild-marble-evolutionx-r2",
+                "created_at": "2026-12-10T00:00:00Z",
+                "published_at": "2026-12-10T00:00:00Z",
+                "body": "<!-- autobuild-fingerprint:2222222222222222 -->",
+            },
+        ]
+        tag, fp = check_autobuild.fetch_last_release_fingerprint(
+            "tekocheng/kernel-builder", "autobuild-marble-evolutionx-r", releases=releases
+        )
+        self.assertEqual(tag, "autobuild-marble-evolutionx-r2")
+        self.assertEqual(fp, "2222222222222222")
+
+        # Manifest kernel lookup failure must yield unresolved:manifest-kernel instead of manifest_sha.
+        s_manifest_fail = check_autobuild.resolve_upstream_state(
+            device_key="marble",
+            source_key="aospa-shadedark",
+            manager_key="kernelsu",
+            susfs_choice="stable",
+            resolver=fake_resolver,
+            manifest_resolver=lambda _src: ("", ""),
+        )
+        self.assertTrue(s_manifest_fail["kernel_sha"].startswith("unresolved:"))
+
+        # 5. validate.workflow_choice_options must not bleed into jobs:.
+        import validate as validate_mod
+        wf_sample = (
+            "on:\n"
+            "  workflow_dispatch:\n"
+            "    inputs:\n"
+            "      last_str:\n"
+            "        type: string\n"
+            "jobs:\n"
+            "  build:\n"
+            "    steps:\n"
+            "      - name: x\n"
+            "        type: choice\n"
+        )
+        self.assertEqual(validate_mod.workflow_choice_options(wf_sample, "last_str"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

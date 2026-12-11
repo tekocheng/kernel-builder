@@ -226,7 +226,7 @@ jobs:
       CCACHE_MAXSIZE: "4G"
       MANIFEST_FETCH_JOBS: "4"
       USE_UNAME_HASH: ${{ matrix.uname_hash }}
-      USE_UNAME_RUN_ID: "auto"
+      USE_UNAME_RUN_ID: ${{ matrix.uname_hash == 'true' && 'auto' || 'off' }}
       USE_UNAME_STYLE: ${{ matrix.source == 'aospa-shadedark' && 'aospa' || 'default' }}
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}

@@ -43,13 +43,17 @@ def ls_remote_sha(repo: str, ref: str) -> str:
     if not url:
         return "none"
     query = ref or "HEAD"
-    proc = subprocess.run(
-        ["git", "ls-remote", url, query, f"refs/heads/{query}", f"refs/tags/{query}"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
+    try:
+        proc = subprocess.run(
+            ["git", "ls-remote", url, query, f"refs/heads/{query}", f"refs/tags/{query}"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except subprocess.TimeoutExpired:
+        return f"unresolved:{query}"
     if proc.returncode != 0:
         return f"unresolved:{query}"
     lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
@@ -98,14 +102,27 @@ def fetch_last_release_fingerprint(
 ) -> tuple[str, str]:
     """Return (tag_name, fingerprint) from the newest release matching tag_prefix."""
     rel_list = releases if releases is not None else fetch_releases(repository, token, per_page=100)
+    # GitHub returns draft releases ahead of all published releases regardless of age.
+    # Sort matching candidates by creation/publish timestamp and id descending so stale
+    # drafts never shadow newer published auto-build releases.
+    matches: list[tuple[tuple[str, int], str, str]] = []
     for rel in rel_list:
+        if not isinstance(rel, dict):
+            continue
         tag = str(rel.get("tag_name") or "")
         if not tag.startswith(tag_prefix):
             continue
         fp = extract_fingerprint(str(rel.get("body") or ""))
-        if fp:
-            return tag, fp
-    return "", ""
+        if not fp:
+            continue
+        ts = str(rel.get("published_at") or rel.get("created_at") or "")
+        rid = int(rel.get("id") or 0)
+        matches.append(((ts, rid), tag, fp))
+    if not matches:
+        return "", ""
+    matches.sort(key=lambda item: item[0], reverse=True)
+    _, tag, fp = matches[0]
+    return tag, fp
 
 
 def resolve_manifest_kernel_target(source: dict) -> tuple[str, str]:
@@ -135,22 +152,26 @@ def resolve_manifest_kernel_target(source: dict) -> tuple[str, str]:
                 fetched_raw = False
 
         if not fetched_raw:
-            clone = subprocess.run(
-                [
-                    "git",
-                    "clone",
-                    "--depth=1",
-                    "--single-branch",
-                    "--branch",
-                    manifest_ref,
-                    _to_git_url(manifest_repo),
-                    str(mdir),
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=30,
-            )
+            try:
+                clone = subprocess.run(
+                    [
+                        "git",
+                        "clone",
+                        "--depth=1",
+                        "--single-branch",
+                        "--branch",
+                        manifest_ref,
+                        _to_git_url(manifest_repo),
+                        str(mdir),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=30,
+                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+                )
+            except subprocess.TimeoutExpired:
+                return "", ""
             if clone.returncode != 0 or not xml_path.is_file():
                 return "", ""
 
@@ -181,6 +202,8 @@ def resolve_upstream_state(
     droidspaces: bool = False,
     extra_kconfig: str = "",
     uname_hash: bool = True,
+    lto: str = "thin",
+    build_boot_img: bool = False,
     resolver=ls_remote_sha,
     manifest_resolver=resolve_manifest_kernel_target,
 ) -> dict[str, str]:
@@ -204,7 +227,7 @@ def resolve_upstream_state(
         if k_url and k_rev:
             kernel_sha = resolver(k_url, k_rev)
         else:
-            kernel_sha = manifest_sha
+            kernel_sha = "unresolved:manifest-kernel"
     else:
         kernel_sha = resolver(str(source.get("repo", "")), str(source.get("ref", "")))
 
@@ -231,6 +254,7 @@ def resolve_upstream_state(
                 nomount_sha = resolver(str(nm_patch["repo"]), nm_ref)
 
     norm_kconfig = " ".join(str(extra_kconfig or "").split())
+    norm_lto = str(lto or "thin").strip().lower() or "thin"
 
     components = {
         "device": device_key,
@@ -252,6 +276,10 @@ def resolve_upstream_state(
         components["extra_kconfig"] = norm_kconfig
     if not uname_hash:
         components["uname_hash"] = "false"
+    if norm_lto != "thin":
+        components["lto"] = norm_lto
+    if build_boot_img:
+        components["build_boot_img"] = "true"
     components["fingerprint"] = compute_fingerprint(components)
     return components
 
@@ -308,6 +336,7 @@ def evaluate_autobuild_matrix(
     rows: list[dict[str, object]] = []
     norm_nomount = str(nomount_choice or "none").strip().lower() or "none"
     norm_kconfig = " ".join(str(extra_kconfig or "").split())
+    norm_lto = str(lto or "thin").strip().lower() or "thin"
 
     for source_key in sources_list:
         resolve_kw: dict[str, object] = {
@@ -316,17 +345,27 @@ def evaluate_autobuild_matrix(
             "manager_key": manager_key,
             "susfs_choice": susfs_choice,
         }
-        if state_resolver is None or norm_nomount != "none" or droidspaces or norm_kconfig or not uname_hash:
+        if (
+            state_resolver is None
+            or norm_nomount != "none"
+            or droidspaces
+            or norm_kconfig
+            or not uname_hash
+            or norm_lto != "thin"
+            or build_boot_img
+        ):
             resolve_kw.update(
                 {
                     "nomount_choice": norm_nomount,
                     "droidspaces": droidspaces,
                     "extra_kconfig": norm_kconfig,
                     "uname_hash": uname_hash,
+                    "lto": norm_lto,
+                    "build_boot_img": build_boot_img,
                 }
             )
         state = resolve_fn(**resolve_kw)
-        tag_prefix = f"autobuild-{device_key}-{source_key}-"
+        tag_prefix = f"autobuild-{device_key}-{source_key}-r"
         last_tag, last_fp = fetch_fn(repository, tag_prefix, token)
 
         unresolved_fields = [

@@ -56,7 +56,8 @@ def section_inputs(text: str, section: str, label: str) -> list[str]:
 
 
 def workflow_choice_options(text: str, input_name: str) -> list[str]:
-    lines = text.splitlines()
+    match = re.search(r"(?ms)^  workflow_dispatch:\n    inputs:\n(.*?)(?=^ {0,4}\S|\Z)", text)
+    lines = match.group(1).splitlines() if match else text.splitlines()
     start = None
     for index, line in enumerate(lines):
         if re.match(rf"^      {re.escape(input_name)}:\s*$", line):
@@ -65,7 +66,8 @@ def workflow_choice_options(text: str, input_name: str) -> list[str]:
     require(start is not None, f"Workflow is missing input '{input_name}'")
     end = len(lines)
     for index in range(start + 1, len(lines)):
-        if re.match(r"^      [A-Za-z0-9_-]+:\s*$", lines[index]):
+        line = lines[index]
+        if re.match(r"^      [A-Za-z0-9_-]+:\s*$", line) or (line.strip() and not line.startswith("      ")):
             end = index
             break
     section = lines[start:end]

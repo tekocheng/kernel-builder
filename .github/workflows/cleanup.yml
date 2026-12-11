@@ -103,7 +103,7 @@ jobs:
               if re.match(r"^ccache-(?:bouquet-)?v1-", key):
                   obsolete.append(item)
                   continue
-              m = re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d+(?:-\d+)?$", key)
+              m = re.match(r"^(ccache-(?:bouquet-)?v\d+-.+?)-\d{6,}(?:-\d+)?$", key)
               if not m:
                   continue
               grouped.setdefault(m.group(1), []).append(item)
