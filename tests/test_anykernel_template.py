@@ -303,6 +303,42 @@ class AnyKernelTemplateTests(unittest.TestCase):
             self.assertEqual(fake_dev.stat().st_mode & 0o777, 0o666)
             self.assertIn("Installed", yes_run.stdout)
 
+            # 1b. Re-flashing an NTSYNC ZIP when service.d/ntsync.sh already exists refreshes quietly without prompting
+            installed.write_text("#!/system/bin/sh\n# old version\n", encoding="utf-8")
+            installed.chmod(0o644)
+            fake_dev.chmod(0o600)
+            keycheck.write_text("#!/bin/sh\necho SHOULD_NOT_PROMPT >&2\nexit 99\n", encoding="utf-8")
+            keycheck.chmod(0o755)
+            refresh_run = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'NTSYNC_SERVICE_DIR="{service_dir}"\n'
+                        f'NTSYNC_DEV_NODE="{fake_dev}"\n'
+                        'NTSYNC_KEY_TIMEOUT="5"\n'
+                        f"{common_text}\n"
+                        "handle_ntsync_boot_script\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(installed.read_text(encoding="utf-8"), ntsync_src.read_text(encoding="utf-8"))
+            self.assertEqual(installed.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(fake_dev.stat().st_mode & 0o777, 0o666)
+            self.assertIn("already installed", refresh_run.stdout)
+            self.assertNotIn("Install NTSYNC auto-permission boot script?", refresh_run.stdout)
+            self.assertEqual(refresh_run.stderr.strip(), "")
+
+            # Restore keycheck stub for the Vol- test
+            keycheck.write_text("#!/bin/sh\nexit \"${STUB_KEY:-42}\"\n", encoding="utf-8")
+            keycheck.chmod(0o755)
+
             # 2. Vol- (41) skips installing without touching service.d
             installed.unlink()
             no_run = subprocess.run(

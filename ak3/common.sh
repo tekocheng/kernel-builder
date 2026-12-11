@@ -177,8 +177,10 @@ confirm_major_change() {
 }
 
 # handle_ntsync_boot_script
-# When this ZIP carries extras/ntsync.sh (kernel built with CONFIG_NTSYNC=y|m), ask via Vol+/Vol-
-# whether to install /data/adb/service.d/ntsync.sh (chmod 0666 /dev/ntsync on boot for Winlator/Wine).
+# When this ZIP carries extras/ntsync.sh (kernel built with CONFIG_NTSYNC=y):
+# - If /data/adb/service.d/ntsync.sh is already installed, refresh it quietly without prompting.
+# - Otherwise ask via Vol+/Vol- whether to install /data/adb/service.d/ntsync.sh (chmod 0666 /dev/ntsync
+#   on boot for Winlator/Wine).
 # When this ZIP does NOT carry extras/ntsync.sh (kernel built without NTSYNC), silently remove any
 # leftover /data/adb/service.d/ntsync.sh so switching to a non-NTSYNC kernel leaves /data/adb clean.
 handle_ntsync_boot_script() {
@@ -191,6 +193,19 @@ handle_ntsync_boot_script() {
   if [ ! -f "$src" ]; then
     if [ -f "$target" ]; then
       rm -f "$target" 2>/dev/null || true;
+    fi;
+    return 0;
+  fi;
+
+  if [ -f "$target" ]; then
+    ui_print " ";
+    if cp -f "$src" "$target" 2>/dev/null && chmod 0755 "$target" 2>/dev/null; then
+      ui_print "- NTSYNC boot script already installed; updated $target";
+      if [ -e "$dev_node" ]; then
+        chmod 0666 "$dev_node" 2>/dev/null || true;
+      fi;
+    else
+      ui_print "- NTSYNC boot script already installed ($target); skipping prompt.";
     fi;
     return 0;
   fi;
