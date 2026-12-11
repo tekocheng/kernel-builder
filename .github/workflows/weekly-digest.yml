@@ -1,0 +1,74 @@
+name: Weekly Upstream Digest
+
+# Posts a concise weekly summary of published releases, upstream ROM kernel commits,
+# and root manager / SUSFS status to Telegram (and GitHub Step Summary).
+#
+# Disabled on scheduled runs by default. Enable automatic Sunday digests by setting:
+#   Repository Variable: WEEKLY_DIGEST_ENABLED = true
+
+on:
+  schedule:
+    - cron: "0 9 * * 0"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Lookback window in days (1-30)"
+        type: string
+        default: "7"
+      target:
+        description: "Telegram delivery target (channel = public channel, admin = private admin chat)"
+        type: choice
+        default: channel
+        options:
+          - channel
+          - admin
+      dry_run:
+        description: "Preview digest in Step Summary only without posting to Telegram"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    name: Build & post weekly digest
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.WEEKLY_DIGEST_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Generate and send weekly digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          KERNEL_HUB_URL: ${{ vars.KERNEL_HUB_URL }}
+          IN_DAYS: ${{ inputs.days || '7' }}
+          IN_TARGET: ${{ inputs.target || 'channel' }}
+          IN_DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          days="7"
+          if [[ "${IN_DAYS}" =~ ^[0-9]+$ && "${IN_DAYS}" -ge 1 && "${IN_DAYS}" -le 30 ]]; then
+            days="${IN_DAYS}"
+          fi
+          extra=()
+          [[ "${IN_DRY_RUN}" == "true" ]] && extra+=(--dry-run)
+          python3 scripts/weekly_digest.py \
+            --repository "${GITHUB_REPOSITORY}" \
+            --days "${days}" \
+            --target "${IN_TARGET}" \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --send-telegram \
+            "${extra[@]}"

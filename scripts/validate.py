@@ -380,7 +380,7 @@ def validate() -> list[str]:
         )
         require("llvm-slim-23.1.7" in toolchains, "config/toolchains.json must define llvm-slim-23.1.7 for build-pzqqt.yml")
 
-    for aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml"):
+    for aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml"):
         aux_wf_path = ROOT / ".github" / "workflows" / aux_wf_name
         if aux_wf_path.is_file():
             aux_text = aux_wf_path.read_text(encoding="utf-8")
@@ -413,7 +413,7 @@ def validate() -> list[str]:
                     actual_tc == expected_tc,
                     f"update-toolchain.yml choice 'toolchain' mismatch. Expected {expected_tc}, found {actual_tc}",
                 )
-            if aux_wf_name in ("auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml"):
+            if aux_wf_name in ("auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml"):
                 jobs_match = re.search(r"(?ms)^jobs:\n(.*)$", aux_text)
                 require(jobs_match is not None, f"{aux_wf_name} must define a jobs: section")
                 used = set(re.findall(r"\binputs\.([A-Za-z_][A-Za-z0-9_]*)", jobs_match.group(1)))
