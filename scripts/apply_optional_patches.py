@@ -122,6 +122,8 @@ def validate_registry_data(raw: Any, *, root: Path = ROOT, check_files: bool = T
                         raise OptionalPatchError(f"Optional patch {key!r} {wire_key}.{rf} must be a non-empty string")
                 if not _is_safe_relpath(wire["file"]):
                     raise OptionalPatchError(f"Optional patch {key!r} {wire_key}.file must be a safe relative path")
+                if wire_key == "kconfig_wire" and "anchor" in wire and not isinstance(wire["anchor"], str):
+                    raise OptionalPatchError(f"Optional patch {key!r} kconfig_wire.anchor must be a string")
 
         normalized = dict(entry)
         normalized["triggers"] = clean_triggers
@@ -246,10 +248,11 @@ def _apply_declarative_wiring(kernel_dir: Path, key: str, entry: dict[str, Any])
             raise OptionalPatchError(f"Optional patch {key!r}: missing Kconfig file {kw['file']}")
         text = kpath.read_text(encoding="utf-8", errors="replace")
         if kw["marker"] not in text:
-            anchor = kw.get("anchor", "endmenu")
+            anchor = str(kw.get("anchor", "endmenu") or "")
             snippet = kw["snippet"].rstrip("\n") + "\n"
-            idx = text.rfind(anchor) if anchor else -1
-            if idx != -1:
+            matches = list(re.finditer(rf"(?m)^{re.escape(anchor)}\b", text)) if anchor else []
+            if matches:
+                idx = matches[-1].start()
                 updated = text[:idx] + snippet + "\n" + text[idx:]
             else:
                 updated = text.rstrip("\n") + "\n\n" + snippet

@@ -90,14 +90,9 @@ def source_repo_and_ref(
         if work_dir is None:
             raise RuntimeError("work_dir is required to resolve manifest sources")
         mdir = work_dir / f"manifest-{source_key}"
-        clone = subprocess.run(
-            ["git", "clone", "--depth=1", "--single-branch", "--branch", manifest_ref, manifest_url, str(mdir)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if clone.returncode != 0:
-            raise RuntimeError((clone.stderr or clone.stdout or "manifest clone failed").strip())
+        ok, clone_err = _shallow_clone(manifest_url, manifest_ref, mdir)
+        if not ok:
+            raise RuntimeError(clone_err or "manifest clone failed")
         rows = plan_mod.manifest_project_rows(
             mdir / manifest_file,
             list(entry.get("manifest_skip") or []),
@@ -223,13 +218,20 @@ def _normalize_git_ref(ref: str) -> str:
 def _shallow_clone(repo_url: str, ref: str, dest: Path) -> tuple[bool, str]:
     """Shallow-clone a branch, tag, or commit SHA into ``dest``."""
     clean_ref = _normalize_git_ref(ref)
+    git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     if not _SHA_REF_RE.fullmatch(clean_ref):
-        clone = subprocess.run(
-            ["git", "clone", "--depth=1", "--single-branch", "--branch", clean_ref, repo_url, str(dest)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            clone = subprocess.run(
+                ["git", "clone", "--depth=1", "--single-branch", "--branch", clean_ref, repo_url, str(dest)],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+                env=git_env,
+            )
+        except subprocess.TimeoutExpired:
+            shutil.rmtree(dest, ignore_errors=True)
+            return False, "git clone timed out after 120s"
         if clone.returncode == 0:
             return True, ""
         shutil.rmtree(dest, ignore_errors=True)
@@ -239,16 +241,21 @@ def _shallow_clone(repo_url: str, ref: str, dest: Path) -> tuple[bool, str]:
 
     # Fallback for commit SHAs or non-branch refs (e.g. refs/pull/... or detached tags).
     dest.mkdir(parents=True, exist_ok=True)
-    init = subprocess.run(["git", "init", "-q", str(dest)], capture_output=True, text=True, check=False)
+    init = subprocess.run(["git", "init", "-q", str(dest)], capture_output=True, text=True, check=False, env=git_env)
     if init.returncode != 0:
         return False, (init.stderr or init.stdout or first_err or "git init failed").strip()
-    subprocess.run(["git", "-C", str(dest), "remote", "add", "origin", repo_url], capture_output=True, text=True, check=False)
-    fetch = subprocess.run(
-        ["git", "-C", str(dest), "fetch", "--depth=1", "origin", ref],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    subprocess.run(["git", "-C", str(dest), "remote", "add", "origin", repo_url], capture_output=True, text=True, check=False, env=git_env)
+    try:
+        fetch = subprocess.run(
+            ["git", "-C", str(dest), "fetch", "--depth=1", "origin", ref],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+            env=git_env,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "git fetch timed out after 120s"
     if fetch.returncode != 0:
         detail = (fetch.stderr or fetch.stdout or first_err or "git fetch failed").strip()
         return False, detail
@@ -257,6 +264,7 @@ def _shallow_clone(repo_url: str, ref: str, dest: Path) -> tuple[bool, str]:
         capture_output=True,
         text=True,
         check=False,
+        env=git_env,
     )
     if chk.returncode != 0:
         return False, (chk.stderr or chk.stdout or "git checkout FETCH_HEAD failed").strip()
@@ -295,12 +303,14 @@ def run_check(
                     repo_url, ref = source_repo_and_ref(source_key, sources_cfg, work_dir=tmp_path)
                 except Exception as exc:  # noqa: BLE001
                     has_conflicts = True
+                    exc_lines = str(exc).splitlines()
+                    err_detail = exc_lines[0] if exc_lines else exc.__class__.__name__
                     reports.append(
                         {
                             "source": source_key,
                             "ref": "manifest",
                             "head": "resolve-error",
-                            "results": [{"patch": "*", "status": "error", "detail": str(exc).splitlines()[0]}],
+                            "results": [{"patch": "*", "status": "error", "detail": err_detail}],
                         }
                     )
                     continue

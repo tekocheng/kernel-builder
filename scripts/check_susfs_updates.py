@@ -85,36 +85,57 @@ def evaluate_branch(
     latest_tip_ref = str(latest_tip.get("id", "")).lower()
     latest_tip_title = str(latest_tip.get("title", "")).strip()
 
+    pinned_ref_l = pinned_ref.lower()
+    pinned_ksu_l = pinned_ksu_ref.lower()
+
+    pinned_idx = next(
+        (idx for idx, c in enumerate(commits) if str(c.get("id", "")).lower() == pinned_ref_l),
+        None,
+    )
+
     latest_release: dict | None = None
+    latest_release_idx: int | None = None
     latest_release_version = ""
-    for commit in commits:
+    for idx, commit in enumerate(commits):
         ver = extract_version_bump(str(commit.get("title", "")))
         if ver:
             latest_release = commit
+            latest_release_idx = idx
             latest_release_version = ver
             break
 
     latest_release_ref = str(latest_release.get("id", "")).lower() if latest_release else ""
     release_ksu_ref = extract_ksu_commit(str(latest_release.get("message", ""))) if latest_release else ""
 
+    # Only treat a version-bump commit as a newer release if our pinned commit is NOT already
+    # ahead of it in the branch history (e.g. a manually pinned post-release hotfix).
+    release_is_newer = bool(
+        latest_release_ref
+        and latest_release_ref != pinned_ref_l
+        and (pinned_idx is None or (latest_release_idx is not None and latest_release_idx < pinned_idx))
+    )
+
     latest_sync_ksu_ref = ""
+    latest_sync_commit_ref = ""
     for commit in commits:
         found_ksu = extract_ksu_commit(str(commit.get("message", "")))
         if found_ksu:
             latest_sync_ksu_ref = found_ksu
+            latest_sync_commit_ref = str(commit.get("id", "")).lower()
             break
 
     recommended_ksu_ref = release_ksu_ref or latest_sync_ksu_ref
-    pinned_ref_l = pinned_ref.lower()
-    pinned_ksu_l = pinned_ksu_ref.lower()
+    recommended_susfs_ref = ""
 
-    if latest_release_ref and latest_release_ref != pinned_ref_l:
+    if release_is_newer:
         status = "new_release"
         status_label = f"New release ({latest_release_version})"
+        recommended_susfs_ref = latest_release_ref
         has_update = True
     elif recommended_ksu_ref and pinned_ksu_l and recommended_ksu_ref != pinned_ksu_l:
         status = "ksu_sync"
         status_label = "Newer synced KernelSU commit"
+        recommended_susfs_ref = latest_sync_commit_ref or latest_tip_ref
         has_update = True
     elif latest_tip_ref and latest_tip_ref != pinned_ref_l:
         status = "tip_ahead"
@@ -133,6 +154,7 @@ def evaluate_branch(
         "latest_tip_title": latest_tip_title,
         "latest_release_ref": latest_release_ref,
         "latest_release_version": latest_release_version,
+        "recommended_susfs_ref": recommended_susfs_ref,
         "recommended_ksu_ref": recommended_ksu_ref,
         "status": status,
         "status_label": status_label,
@@ -280,7 +302,7 @@ def apply_updates_to_patch_config(
         if not item.get("has_update"):
             continue
         branch = str(item["branch"])
-        new_ref = str(item.get("latest_release_ref") or "").lower()
+        new_ref = str(item.get("recommended_susfs_ref") or item.get("latest_release_ref") or "").lower()
         new_ksu = str(item.get("recommended_ksu_ref") or "").lower()
         if new_ref and refs.get(branch, "").lower() != new_ref:
             refs[branch] = new_ref

@@ -53,13 +53,23 @@
     const sections = body.split(/^###\s+`/m);
     for (const sec of sections) {
       const nameMatch = sec.match(/^([^`]+)`/);
-      const shaMatch = sec.match(/\b([0-9a-f]{64})\b/i);
-      if (nameMatch && shaMatch) map[nameMatch[1]] = shaMatch[1].toLowerCase();
+      if (nameMatch) {
+        const zipRow = sec.match(/\|\s*\*?\*?ZIP\s*(?:&|and)\s*SHA-256\*?\*?\s*\|\s*[^\n]*?`([0-9a-f]{64})`/i);
+        const fallbackSha = sec.match(/\b([0-9a-f]{64})\b/i);
+        const shaVal = zipRow ? zipRow[1] : (!/Fastboot\s+`boot\.img`/i.test(sec) && fallbackSha ? fallbackSha[1] : "");
+        if (shaVal) map[nameMatch[1]] = shaVal.toLowerCase();
+      }
       const bootRegex = /`([^`\s]+\.img)`[^\n]*?`([0-9a-f]{64})`/gi;
       let bm;
       while ((bm = bootRegex.exec(sec)) !== null) {
         map[bm[1]] = bm[2].toLowerCase();
       }
+    }
+    // Also parse fallback `### Artifacts` bullet lists (`- `file.zip` ... `64-hex``).
+    const bulletRegex = /`([^`\s]+\.(?:zip|img))`[^\n]*?`([0-9a-f]{64})`/gi;
+    let m;
+    while ((m = bulletRegex.exec(body)) !== null) {
+      if (!map[m[1]]) map[m[1]] = m[2].toLowerCase();
     }
     return map;
   }
@@ -428,9 +438,22 @@
   document.getElementById("repo-pill").textContent = repo;
   document.getElementById("hub-title").textContent = `${repo.split("/")[1]} Hub`;
 
+  function matchReleaseSource(rel, source) {
+    if (source === "All") return true;
+    const marker = parseAuditMarker((rel && rel.body) || "");
+    const srcKey = marker && typeof marker.source === "string" ? marker.source.trim().toLowerCase() : "";
+    if (srcKey && SOURCE_KEY_TO_LABEL[srcKey]) {
+      return SOURCE_KEY_TO_LABEL[srcKey] === source;
+    }
+    return matchSource(classifySourceText(rel || {}), source);
+  }
+
   document.getElementById("theme-toggle").addEventListener("click", () => {
     const cur = document.documentElement.getAttribute("data-theme");
-    document.documentElement.setAttribute("data-theme", cur === "light" ? "dark" : "light");
+    const isLight =
+      cur === "light" ||
+      (!cur && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches);
+    document.documentElement.setAttribute("data-theme", isLight ? "dark" : "light");
   });
 
   let toastTimer = null;
@@ -560,7 +583,7 @@
     const cards = [];
 
     for (const rom of romList) {
-      const romRels = allReleases.filter((r) => matchSource(classifySourceText(r), rom));
+      const romRels = allReleases.filter((r) => matchReleaseSource(r, rom));
       const rel = romRels[0];
       if (!rel) continue;
       const romDl = romRels.reduce((sum, r) => sum + totalDownloads(r), 0);
@@ -645,8 +668,8 @@
     const query = (document.getElementById("search-input").value || "").trim().toLowerCase();
 
     const filtered = allReleases.filter((rel) => {
+      if (!matchReleaseSource(rel, activeSource)) return false;
       const srcHay = classifySourceText(rel);
-      if (!matchSource(srcHay, activeSource)) return false;
       if (!matchManager(srcHay, activeManager)) return false;
       if (query && !classifyText(rel).includes(query)) return false;
       return true;
@@ -1295,7 +1318,7 @@
   async function loadReleases() {
     const status = document.getElementById("status-text");
     try {
-      const resp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, {
+      const resp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=100`, {
         headers: { Accept: "application/vnd.github+json" },
       });
       if (!resp.ok) throw new Error(`GitHub API returned HTTP ${resp.status}`);

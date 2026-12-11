@@ -82,6 +82,13 @@ def fetch_github_branch_head(
     }
 
 
+def _parse_semver(ver: str) -> tuple[int, ...] | None:
+    m = re.match(r"^v?(\d+(?:\.\d+)*)$", (ver or "").strip())
+    if not m:
+        return None
+    return tuple(int(p) for p in m.group(1).split("."))
+
+
 def fetch_aosp_latest_clang_dir(
     git_url: str,
     branch: str,
@@ -89,7 +96,7 @@ def fetch_aosp_latest_clang_dir(
     getter: Callable[..., str] = _http_get_text,
 ) -> str:
     base = git_url.rstrip("/")
-    url = f"{base}/+/{urllib.parse.quote(branch, safe='')}/?format=JSON"
+    url = f"{base}/+/{urllib.parse.quote(branch, safe='/')}/?format=JSON"
     raw = getter(url)
     # Gitiles prepends ")]}'\n" as an XSSI guard.
     if raw.startswith(")]}'"):
@@ -166,7 +173,12 @@ def check_toolchains(
                     latest_tag = gh_release_cache[repo]["tag"]
                     latest_ver = latest_tag[len("llvmorg-") :] if latest_tag.startswith("llvmorg-") else latest_tag
                     row["latest"] = f"llvm-{latest_ver}" if latest_ver else "unknown"
-                    row["has_update"] = bool(latest_ver and latest_ver != current_ver)
+                    cur_sv = _parse_semver(current_ver)
+                    lat_sv = _parse_semver(latest_ver)
+                    if cur_sv and lat_sv:
+                        row["has_update"] = lat_sv > cur_sv
+                    else:
+                        row["has_update"] = bool(latest_ver and latest_ver != current_ver)
                 else:
                     row["current"] = Path(urllib.parse.urlsplit(url).path).name or url
                     row["latest"] = "manual"

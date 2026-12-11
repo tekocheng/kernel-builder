@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -236,40 +237,45 @@ def find_previous_release_audit(
     source: str,
     current_tag: str = "",
     token: str = "",
+    max_pages: int = 5,
     getter: Callable[..., str] = _http_get_text,
 ) -> tuple[str, dict[str, Any]] | None:
     if not repository or "/" not in repository or not source:
         return None
     headers = github_headers(token, user_agent="kernel-builder-release-diff")
-    url = f"https://api.github.com/repos/{repository}/releases?per_page=100"
-    try:
-        releases = json.loads(getter(url, headers=headers))
-    except (urllib.error.URLError, json.JSONDecodeError, OSError):
-        return None
-    if not isinstance(releases, list):
-        return None
-    for rel in releases:
-        if not isinstance(rel, dict) or rel.get("draft"):
-            continue
-        tag = str(rel.get("tag_name") or "")
-        if current_tag and tag == current_tag:
-            continue
-        body = str(rel.get("body") or "")
-        parsed = parse_audit_marker(body)
-        if not parsed:
-            continue
-        if str(parsed.get("source") or "") != source:
-            continue
-        if device and str(parsed.get("device") or "") not in ("", device):
-            continue
-        if not parsed.get("kernel_commit"):
-            fb_repo, fb_commit = extract_kernel_source_from_body(body)
-            if fb_commit:
-                parsed = dict(parsed)
-                parsed["kernel_commit"] = fb_commit
-                if fb_repo and not parsed.get("kernel_repo"):
-                    parsed["kernel_repo"] = fb_repo
-        return tag, parsed
+    for page in range(1, max(1, max_pages) + 1):
+        suffix = f"&page={page}" if page > 1 else ""
+        url = f"https://api.github.com/repos/{repository}/releases?per_page=100{suffix}"
+        try:
+            releases = json.loads(getter(url, headers=headers))
+        except (urllib.error.URLError, http.client.HTTPException, json.JSONDecodeError, OSError):
+            return None
+        if not isinstance(releases, list) or not releases:
+            return None
+        for rel in releases:
+            if not isinstance(rel, dict) or rel.get("draft"):
+                continue
+            tag = str(rel.get("tag_name") or "")
+            if current_tag and tag == current_tag:
+                continue
+            body = str(rel.get("body") or "")
+            parsed = parse_audit_marker(body)
+            if not parsed:
+                continue
+            if str(parsed.get("source") or "") != source:
+                continue
+            if device and str(parsed.get("device") or "") not in ("", device):
+                continue
+            if not parsed.get("kernel_commit"):
+                fb_repo, fb_commit = extract_kernel_source_from_body(body)
+                if fb_commit:
+                    parsed = dict(parsed)
+                    parsed["kernel_commit"] = fb_commit
+                    if fb_repo and not parsed.get("kernel_repo"):
+                        parsed["kernel_repo"] = fb_repo
+            return tag, parsed
+        if len(releases) < 100:
+            break
     return None
 
 
@@ -296,7 +302,7 @@ def fetch_inter_release_changelog(
     url = f"https://api.github.com/repos/{repo}/compare/{spec}"
     try:
         payload = json.loads(getter(url, headers=headers))
-    except (urllib.error.URLError, json.JSONDecodeError, OSError):
+    except (urllib.error.URLError, http.client.HTTPException, json.JSONDecodeError, OSError):
         return None
     if not isinstance(payload, dict):
         return None
@@ -397,7 +403,9 @@ def diff_snapshots(
         key = str(cur.get("key") or cur.get("zip_name") or "kernel")
         prev = prev_by_key.get(key)
         if prev is None and len(prev_entries) == 1 and len(current.get("entries") or []) == 1:
-            prev = prev_entries[0]
+            candidate = prev_entries[0]
+            if isinstance(candidate, dict):
+                prev = candidate
         if prev is None:
             continue
 

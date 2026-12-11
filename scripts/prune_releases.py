@@ -9,10 +9,12 @@ are never deleted. Releases are grouped primarily by the embedded ``release-audi
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -143,19 +145,30 @@ def _fetch_all_releases(
     return all_items
 
 
-def _api_delete(url: str, *, token: str, timeout: int = 20) -> int:
-    req = urllib.request.Request(
-        url,
-        headers=gh_http.github_headers(token, user_agent=USER_AGENT),
-        method="DELETE",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return int(getattr(resp, "status", 204))
-    except urllib.error.HTTPError as exc:
-        if exc.code in (404, 422):
-            return exc.code
-        raise
+def _api_delete(url: str, *, token: str, timeout: int = 20, retries: int = 3) -> int:
+    attempts = max(1, retries)
+    for attempt in range(1, attempts + 1):
+        req = urllib.request.Request(
+            url,
+            headers=gh_http.github_headers(token, user_agent=USER_AGENT),
+            method="DELETE",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return int(getattr(resp, "status", 204))
+        except urllib.error.HTTPError as exc:
+            if exc.code in (404, 422):
+                return exc.code
+            if (exc.code == 429 or 500 <= exc.code < 600) and attempt < attempts:
+                time.sleep(1.5 * attempt)
+                continue
+            raise
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
+            if attempt < attempts:
+                time.sleep(1.5 * attempt)
+                continue
+            raise
+    return 0
 
 
 def prune_releases(
@@ -196,8 +209,12 @@ def prune_releases(
                 deleted_tags.append(tag)
             continue
         try:
-            del_fn(f"https://api.github.com/repos/{repository}/releases/{rel_id}", token=token)
-            deleted_releases.append(label)
+            rel_status = del_fn(f"https://api.github.com/repos/{repository}/releases/{rel_id}", token=token)
+            if 200 <= rel_status < 300:
+                deleted_releases.append(label)
+            else:
+                errors.append(f"{label}: HTTP {rel_status}")
+                continue
             if delete_tags and tag and not rel.get("draft"):
                 quoted = urllib.parse.quote(tag, safe="/")
                 status = del_fn(f"https://api.github.com/repos/{repository}/git/refs/tags/{quoted}", token=token)

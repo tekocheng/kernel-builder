@@ -150,8 +150,7 @@
     "options": {
       "CIFS": "y",
       "CIFS_XATTR": "y",
-      "CIFS_POSIX": "y",
-      "CIFS_SMB_DIRECT": "y"
+      "CIFS_POSIX": "y"
     }
   },
   "usb_serial": {
