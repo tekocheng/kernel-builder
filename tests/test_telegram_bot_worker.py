@@ -631,6 +631,125 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(dispatch_call["body"]["inputs"]["lto"], "full")
         self.assertEqual(dispatch_call["body"]["inputs"]["extra_kconfig"], "ntsync, mglru")
 
+    def test_ops_and_health_match_workflows_and_work_end_to_end(self) -> None:
+        wf_names = set()
+        declared_ops_inputs = {}
+        wf_texts = {}
+        for wf_file in (ROOT / ".github" / "workflows").glob("*.yml"):
+            txt = wf_file.read_text(encoding="utf-8")
+            wf_texts[wf_file.name] = txt
+            for ln in txt.splitlines():
+                if ln.startswith("name:"):
+                    wf_names.add(ln.split(":", 1)[1].strip().strip('"').strip("'"))
+                    break
+            if wf_file.name in ("check-updates.yml", "auto-build.yml", "cleanup.yml", "weekly-digest.yml"):
+                declared_ops_inputs[wf_file.name] = set(
+                    validate_mod.section_inputs(txt, "workflow_dispatch", wf_file.name)
+                )
+
+        out = self.run_node(
+            f"""
+            import worker, {{
+              OPS_ACTIONS,
+              HEALTH_WORKFLOW_NAMES,
+              renderOpsMenu,
+              renderOpsConfirm,
+              summarizeHealth,
+            }} from {json.dumps(WORKER.as_uri())};
+
+            const opsMenu = renderOpsMenu();
+            const opsConfirm = renderOpsConfirm('cleanup-dry');
+            const callbacks = [];
+            for (const view of [opsMenu, opsConfirm]) {{
+              for (const row of view.reply_markup.inline_keyboard) {{
+                for (const btn of row) {{
+                  if (btn.callback_data) callbacks.push(btn.callback_data);
+                }}
+              }}
+            }}
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {{
+              const u = String(url);
+              calls.push({{ url: u, method: (init && init.method) || 'GET', body: init && init.body ? JSON.parse(init.body) : null }});
+              if (u.includes('/dispatches')) return new Response(null, {{ status: 204 }});
+              if (u.includes('/actions/runs?')) {{
+                return new Response(JSON.stringify({{
+                  workflow_runs: [
+                    {{ id: 101, name: 'Smart Auto-Build', run_number: 12, status: 'completed', conclusion: 'success', updated_at: '2026-12-11T06:05:00Z' }},
+                    {{ id: 102, name: 'Check SUSFS Stable Updates', run_number: 44, status: 'completed', conclusion: 'failure', updated_at: '2026-12-11T05:02:00Z' }},
+                    {{ id: 103, name: 'Deploy Telegram Bot', run_number: 5, status: 'completed', conclusion: 'success', updated_at: '2026-12-11T10:00:00Z' }},
+                  ],
+                }}), {{ status: 200 }});
+              }}
+              if (u.includes('/rate_limit')) {{
+                return new Response(JSON.stringify({{
+                  resources: {{ core: {{ remaining: 4950, limit: 5000, reset: 1796990400 }} }},
+                }}), {{ status: 200 }});
+              }}
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+            }};
+
+            // /health command
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/health' }} }}),
+            }}), env);
+
+            // Callback ops:go:digest-admin dispatches weekly-digest.yml
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                callback_query: {{
+                  id: 'cb_ops',
+                  from: {{ id: 777 }},
+                  message: {{ chat: {{ id: 777 }}, message_id: 33 }},
+                  data: 'ops:go:digest-admin',
+                }},
+              }}),
+            }}), env);
+
+            console.log(JSON.stringify({{ ops: OPS_ACTIONS, healthNames: HEALTH_WORKFLOW_NAMES, callbacks, calls }}));
+            """
+        )
+
+        for name in out["healthNames"]:
+            self.assertIn(name, wf_names, f"HEALTH_WORKFLOW_NAMES entry not found in workflows: {name}")
+
+        for op in out["ops"]:
+            wf = op["workflow"]
+            self.assertIn(wf, declared_ops_inputs)
+            unknown = sorted(set(op["inputs"].keys()) - declared_ops_inputs[wf])
+            self.assertEqual(unknown, [], f"{wf} undeclared inputs in OPS_ACTIONS: {unknown}")
+            for k, v in op["inputs"].items():
+                self.assertIsInstance(v, str)
+                choices = validate_mod.workflow_choice_options(wf_texts[wf], k)
+                if choices:
+                    self.assertIn(v, choices, f"{wf} {k}={v!r} not in {choices}")
+
+        for cb in out["callbacks"]:
+            self.assertLessEqual(len(cb.encode("utf-8")), 64, cb)
+
+        health_msg = next(c["body"]["text"] for c in out["calls"] if "/sendMessage" in c["url"] and "System Health" in c["body"]["text"])
+        self.assertIn("Smart Auto-Build", health_msg)
+        self.assertIn("<code>OK</code>", health_msg)
+        self.assertIn("<code>FAIL</code>", health_msg)
+        self.assertIn("4950/5000", health_msg)
+
+        ops_dispatch = next(c for c in out["calls"] if "/dispatches" in c["url"])
+        self.assertIn("/workflows/weekly-digest.yml/dispatches", ops_dispatch["url"])
+        self.assertEqual(ops_dispatch["body"]["inputs"]["target"], "admin")
+        self.assertEqual(ops_dispatch["body"]["inputs"]["dry_run"], "false")
+
 
 if __name__ == "__main__":
     unittest.main()

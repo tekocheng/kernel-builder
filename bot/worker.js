@@ -255,6 +255,223 @@ export function renderPresetConfirm(presetId) {
   };
 }
 
+export const OPS_ACTIONS = [
+  {
+    id: "check-updates",
+    label: "Check Updates",
+    summary: "Check SUSFS commits, upstream kernels, toolchains, and patch conflicts",
+    workflow: "check-updates.yml",
+    inputs: {
+      notify_always: "true",
+      create_pr: "true",
+      check_upstream: "true",
+      check_patches: "true",
+    },
+  },
+  {
+    id: "auto-build",
+    label: "Smart Auto-Build",
+    summary: "Run Smart Auto-Build check for AOSPA (draft release, skip if unchanged)",
+    workflow: "auto-build.yml",
+    inputs: {
+      device: "marble",
+      kernel_source: "aospa-shadedark",
+      manager: "kernelsu-next",
+      susfs: "stable",
+      nomount: "none",
+      droidspaces: "false",
+      extra_kconfig: "",
+      lto: "thin",
+      uname_hash: "true",
+      build_boot_img: "false",
+      post_boot_tweaks: "false",
+      publish_release: "false",
+      force_build: "false",
+    },
+  },
+  {
+    id: "cleanup-dry",
+    label: "Cleanup (Dry-Run)",
+    summary: "Preview old workflow runs and stale ccache entries without deleting",
+    workflow: "cleanup.yml",
+    inputs: {
+      keep_latest: "0",
+      dry_run: "true",
+      prune_ccache: "true",
+      prune_releases: "false",
+      keep_releases_per_source: "5",
+    },
+  },
+  {
+    id: "cleanup",
+    label: "Cleanup Runs",
+    summary: "Delete finished workflow runs and prune stale ccache entries",
+    workflow: "cleanup.yml",
+    inputs: {
+      keep_latest: "0",
+      dry_run: "false",
+      prune_ccache: "true",
+      prune_releases: "false",
+      keep_releases_per_source: "5",
+    },
+  },
+  {
+    id: "digest-admin",
+    label: "Digest (Admin)",
+    summary: "Send 7-day upstream digest to private admin chat only",
+    workflow: "weekly-digest.yml",
+    inputs: {
+      days: "7",
+      target: "admin",
+      dry_run: "false",
+    },
+  },
+  {
+    id: "digest-channel",
+    label: "Digest (Channel)",
+    summary: "Publish 7-day upstream digest to public Telegram channel",
+    workflow: "weekly-digest.yml",
+    inputs: {
+      days: "7",
+      target: "channel",
+      dry_run: "false",
+    },
+  },
+];
+
+export const HEALTH_WORKFLOW_NAMES = [
+  "Smart Auto-Build",
+  "Check SUSFS Stable Updates",
+  "Weekly Upstream Digest",
+  "Cleanup runs & stale caches",
+  "Deploy Telegram Bot",
+  "Validate Builder",
+];
+
+export function getOpsAction(id) {
+  const key = String(id || "").trim().toLowerCase();
+  return OPS_ACTIONS.find((op) => op.id === key) || null;
+}
+
+export function renderOpsMenu() {
+  const lines = ["Maintenance Operations", ""];
+  for (const op of OPS_ACTIONS) {
+    lines.push(`- ${op.id}: ${op.summary}`);
+  }
+  const rows = [];
+  for (let i = 0; i < OPS_ACTIONS.length; i += 2) {
+    rows.push(
+      OPS_ACTIONS.slice(i, i + 2).map((op) => ({
+        text: op.label,
+        callback_data: `ops:ask:${op.id}`,
+      }))
+    );
+  }
+  rows.push([
+    { text: "Health", callback_data: "health:refresh" },
+    { text: "Menu", callback_data: "menu:root" },
+  ]);
+  return {
+    text: lines.join("\n"),
+    reply_markup: { inline_keyboard: rows },
+  };
+}
+
+export function renderOpsConfirm(opId) {
+  const op = getOpsAction(opId);
+  if (!op) return null;
+  const activeInputs = Object.entries(op.inputs)
+    .filter(([, val]) => val !== "")
+    .map(([key, val]) => `${key}=${val}`);
+  return {
+    text: [
+      `Confirm Operation: ${op.label}`,
+      `Workflow: ${op.workflow}`,
+      `Action: ${op.summary}`,
+      `Inputs: ${activeInputs.join(", ")}`,
+    ].join("\n"),
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Confirm & Run", callback_data: `ops:go:${op.id}` },
+          { text: "Back", callback_data: "ops:list" },
+        ],
+        [{ text: "Menu", callback_data: "menu:root" }],
+      ],
+    },
+  };
+}
+
+function healthStatusTag(run) {
+  if (!run) return "NONE";
+  if (run.status === "in_progress") return "RUNNING";
+  if (run.status === "queued" || run.status === "waiting" || run.status === "pending") return "QUEUED";
+  if (run.conclusion === "success") return "OK";
+  if (run.conclusion === "failure") return "FAIL";
+  if (run.conclusion === "cancelled") return "CANCELLED";
+  return String(run.conclusion || run.status || "UNKNOWN").toUpperCase();
+}
+
+export function summarizeHealth(runs, rateLimit, repo) {
+  const list = Array.isArray(runs) ? runs : [];
+  const latestByName = new Map();
+  for (const run of list) {
+    if (!run || !run.name || latestByName.has(run.name)) continue;
+    latestByName.set(run.name, run);
+  }
+  const lines = [`<b>System Health</b> (${escapeHtml(repo)})`, ""];
+  for (const wfName of HEALTH_WORKFLOW_NAMES) {
+    const run = latestByName.get(wfName);
+    const tag = healthStatusTag(run);
+    if (run) {
+      const when = String(run.updated_at || run.created_at || "").replace("T", " ").slice(0, 16) || "-";
+      lines.push(`- <b>${escapeHtml(wfName)}</b>: <code>${escapeHtml(tag)}</code> (#${escapeHtml(run.run_number)}, ${escapeHtml(when)} UTC)`);
+    } else {
+      lines.push(`- <b>${escapeHtml(wfName)}</b>: <code>NONE</code>`);
+    }
+  }
+  const core = rateLimit && rateLimit.resources && rateLimit.resources.core ? rateLimit.resources.core : null;
+  lines.push("");
+  if (core && typeof core.remaining === "number" && typeof core.limit === "number") {
+    const resetUtc = core.reset ? new Date(core.reset * 1000).toISOString().slice(11, 16) + " UTC" : "-";
+    lines.push(`GitHub API Core: <code>${core.remaining}/${core.limit}</code> (resets ${escapeHtml(resetUtc)})`);
+  } else {
+    lines.push("GitHub API Core: unavailable");
+  }
+  return {
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Refresh", callback_data: "health:refresh" },
+          { text: "Ops", callback_data: "ops:list" },
+          { text: "Menu", callback_data: "menu:root" },
+        ],
+      ],
+    },
+  };
+}
+
+async function renderHealthMessage(env) {
+  const repo = repoFromEnv(env);
+  const [runsRes, rateRes] = await Promise.all([
+    ghFetch(env, `/repos/${repo}/actions/runs?per_page=50`),
+    ghFetch(env, "/rate_limit").catch(() => null),
+  ]);
+  if (!runsRes.ok) {
+    return {
+      text: `Failed to fetch workflow health (HTTP ${runsRes.status}).`,
+      reply_markup: {
+        inline_keyboard: [[{ text: "Retry", callback_data: "health:refresh" }]],
+      },
+    };
+  }
+  const runsData = await runsRes.json();
+  const rateData = rateRes && rateRes.ok ? await rateRes.json().catch(() => null) : null;
+  return summarizeHealth(runsData.workflow_runs || [], rateData, repo);
+}
+
 const SUSFS_CODES = { l: "latest", s: "stable", n: "none" };
 const NOMOUNT_CODES = { n: "none", s: "stable", d: "dev" };
 const LTO_CODES = { t: "thin", f: "full", n: "none" };
@@ -512,6 +729,8 @@ export function renderRootMenu() {
         ],
         [
           { text: "Quick Presets", callback_data: "presets:list" },
+          { text: "Ops", callback_data: "ops:list" },
+          { text: "Health", callback_data: "health:refresh" },
         ],
         [
           { text: "📊 Status Workflow", callback_data: "status:refresh" },
@@ -1386,6 +1605,8 @@ function helpText() {
     "Perintah:",
     "• /build atau /menu — Buka menu tombol interaktif",
     "• /presets [id] — 1-tap saved build profiles (with confirmation)",
+    "• /ops [id] — Trigger maintenance workflows (updates, auto-build, cleanup, digest)",
+    "• /health — Status of scheduled workflows and GitHub API rate limit",
     "• /latest [rom] — Lihat release terbaru per ROM + link download & sha256",
     "• /status — Cek workflow terbaru & tombol cancel",
     "• /cancel <run_id> — Batalkan workflow run tertentu",
@@ -1448,6 +1669,33 @@ async function handleMessage(msg, env) {
       }
       const view = renderPresetsMenu();
       await tgApi(env, "sendMessage", { ...replyBase, text: view.text, reply_markup: view.reply_markup });
+      return;
+    }
+
+    if (cmd === "ops") {
+      if (rest) {
+        const confirmView = renderOpsConfirm(rest);
+        if (!confirmView) {
+          const ids = OPS_ACTIONS.map((op) => op.id).join(", ");
+          await tgApi(env, "sendMessage", { ...replyBase, text: `Unknown operation '${rest}'. Available: ${ids}` });
+          return;
+        }
+        await tgApi(env, "sendMessage", { ...replyBase, text: confirmView.text, reply_markup: confirmView.reply_markup });
+        return;
+      }
+      const view = renderOpsMenu();
+      await tgApi(env, "sendMessage", { ...replyBase, text: view.text, reply_markup: view.reply_markup });
+      return;
+    }
+
+    if (cmd === "health") {
+      const view = await renderHealthMessage(env);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
       return;
     }
 
@@ -1652,6 +1900,77 @@ async function handleCallback(cb, env) {
           show_alert: true,
         });
       }
+      return;
+    }
+
+    if (data === "ops:list") {
+      const view = renderOpsMenu();
+      await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith("ops:ask:")) {
+      const opId = data.slice("ops:ask:".length);
+      const view = renderOpsConfirm(opId);
+      if (!view) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Unknown operation" });
+        return;
+      }
+      await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith("ops:go:")) {
+      const opId = data.slice("ops:go:".length);
+      const op = getOpsAction(opId);
+      if (!op) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Unknown operation" });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, {
+        workflow: op.workflow,
+        label: op.label,
+        inputs: op.inputs,
+      });
+      if (dispatched.ok) {
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: [
+            `Operation started: ${op.label}`,
+            `Workflow: ${op.workflow}`,
+            `Action: ${op.summary}`,
+          ].join("\n"),
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "Open Actions", url: dispatched.actionsUrl },
+                { text: "Health", callback_data: "health:refresh" },
+              ],
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Operation dispatched" });
+      } else {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Failed: ${dispatched.error}`.slice(0, 190),
+          show_alert: true,
+        });
+      }
+      return;
+    }
+
+    if (data === "health:refresh") {
+      const view = await renderHealthMessage(env);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Updated" });
       return;
     }
 
