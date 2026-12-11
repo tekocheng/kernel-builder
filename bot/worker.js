@@ -1172,7 +1172,7 @@ export function parseRebuildCommand(argsText) {
     };
   }
   const target = tokens.shift();
-  if (!/^[A-Za-z0-9._/-]{1,80}$/.test(target)) {
+  if (!/^[A-Za-z0-9._/-]{1,128}$/.test(target)) {
     return { error: `Tag atau run_id tidak valid: '${target}'` };
   }
   const isRunId = /^\d+$/.test(target);
@@ -1577,9 +1577,7 @@ export function summarizeLatestReleases(releases, repo, filterQuery = "") {
   };
 }
 
-async function renderLatestMessage(env, filterQuery = "") {
-  const repo = repoFromEnv(env);
-  const path = `/repos/${repo}/releases?per_page=100`;
+async function fetchGitHubPublicFallback(env, path) {
   let res = await ghFetch(env, path);
   // Fine-grained PATs with Actions-only scope get HTTP 403 on /releases even on public repos;
   // retry anonymously so public repositories work out of the box.
@@ -1593,6 +1591,12 @@ async function renderLatestMessage(env, filterQuery = "") {
     });
     if (anon.ok) res = anon;
   }
+  return res;
+}
+
+async function renderLatestMessage(env, filterQuery = "") {
+  const repo = repoFromEnv(env);
+  const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=100`);
   if (!res.ok) {
     const hint = res.status === 403 ? "\nPastikan GH_TOKEN memiliki izin Contents: Read-only." : "";
     return {
@@ -1604,6 +1608,153 @@ async function renderLatestMessage(env, filterQuery = "") {
   }
   const releases = await res.json();
   return summarizeLatestReleases(releases, repo, filterQuery);
+}
+
+const QUICK_RELEASE_FILTERS = [
+  { label: "AOSPA", key: "aospa" },
+  { label: "Melt", key: "melt" },
+  { label: "Bouquet", key: "bouquet" },
+  { label: "LineageOS", key: "lineage" },
+  { label: "EvoX", key: "evolutionx" },
+];
+
+export function summarizeRomReleases(releases, repo, filterQuery = "") {
+  const list = Array.isArray(releases) ? releases : [];
+  const filterLow = String(filterQuery || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  const mappedFilter = SOURCE_KEY_TO_ROM[filterLow] || "";
+
+  const matched = [];
+  for (const rel of list) {
+    if (!rel || rel.draft) continue;
+    if (String(rel.tag_name || "").toLowerCase() === "melt-seed") continue;
+    const rom = classifyReleaseRom(rel);
+    if (filterLow) {
+      const ok = mappedFilter ? rom === mappedFilter : rom.toLowerCase().includes(filterLow);
+      if (!ok) continue;
+    }
+    matched.push({ rel, rom });
+    if (matched.length >= 5) break;
+  }
+
+  const refreshCb = `rel:f:${filterLow.slice(0, 32)}`;
+  const heading = mappedFilter
+    ? `Releases — ${mappedFilter}`
+    : filterLow
+      ? `Releases — ${filterLow}`
+      : "Recent Releases (All ROMs)";
+
+  const keyboard = [];
+  if (matched.length === 0) {
+    const msg = filterLow
+      ? `No public releases found for filter <code>${escapeHtml(filterLow)}</code>.`
+      : "No public releases found in this repository.";
+    if (filterLow) {
+      keyboard.push([{ text: "All ROMs", callback_data: "rel:f:" }]);
+    }
+    keyboard.push([
+      { text: "Refresh", callback_data: refreshCb },
+      { text: "Menu", callback_data: "menu:root" },
+    ]);
+    return {
+      text: msg,
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: keyboard },
+    };
+  }
+
+  const lines = [`<b>${escapeHtml(heading)}</b> (${escapeHtml(repo)})`, ""];
+  const rebuildButtons = [];
+  matched.forEach(({ rel, rom }, idx) => {
+    const num = idx + 1;
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const primaryZip =
+      assets.find((a) => String(a.name || "").endsWith(".zip") && !/^restore-boot-/i.test(String(a.name || ""))) ||
+      assets.find((a) => String(a.name || "").endsWith(".zip"));
+    const dateStr = String(rel.published_at || rel.created_at || "").slice(0, 10) || "-";
+    const tag = String(rel.tag_name || "").trim();
+    const relUrl = String(rel.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`);
+    const sha = extractReleaseSha256(rel.body, primaryZip ? primaryZip.name : "");
+    lines.push(`${num}. <b>${escapeHtml(rom)}</b> — <a href="${escapeHtml(relUrl)}">${escapeHtml(tag || rel.name || rom)}</a> (${escapeHtml(dateStr)})`);
+    if (primaryZip) {
+      const shaText = sha ? ` | <code>${escapeHtml(sha.slice(0, 12))}</code>` : "";
+      lines.push(`   ${escapeHtml(primaryZip.name)} (${escapeHtml(fmtMiB(primaryZip.size))})${shaText}`);
+    }
+    if (rel.id !== undefined && rel.id !== null && /^\d+$/.test(String(rel.id))) {
+      const shortTag = tag.length > 18 ? `${tag.slice(0, 17)}...` : (tag || `#${num}`);
+      rebuildButtons.push({ text: `Rebuild #${num}: ${shortTag}`, callback_data: `rel:ask:${rel.id}` });
+    }
+  });
+
+  for (let i = 0; i < rebuildButtons.length; i += 2) {
+    keyboard.push(rebuildButtons.slice(i, i + 2));
+  }
+  if (filterLow) {
+    keyboard.push([{ text: "All ROMs", callback_data: "rel:f:" }]);
+  } else {
+    keyboard.push(
+      QUICK_RELEASE_FILTERS.slice(0, 3).map((f) => ({ text: f.label, callback_data: `rel:f:${f.key}` }))
+    );
+    keyboard.push(
+      QUICK_RELEASE_FILTERS.slice(3).map((f) => ({ text: f.label, callback_data: `rel:f:${f.key}` }))
+    );
+  }
+  keyboard.push([
+    { text: "Refresh", callback_data: refreshCb },
+    { text: "Menu", callback_data: "menu:root" },
+  ]);
+
+  return {
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  };
+}
+
+async function renderReleasesMessage(env, filterQuery = "") {
+  const repo = repoFromEnv(env);
+  const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=100`);
+  if (!res.ok) {
+    const hint = res.status === 403 ? "\nEnsure GH_TOKEN has Contents: Read-only." : "";
+    return {
+      text: `Failed to fetch releases (HTTP ${res.status}).${hint}`,
+      reply_markup: {
+        inline_keyboard: [[{ text: "Retry", callback_data: `rel:f:${String(filterQuery || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 32)}` }]],
+      },
+    };
+  }
+  const releases = await res.json();
+  return summarizeRomReleases(releases, repo, filterQuery);
+}
+
+async function renderReleaseRebuildConfirm(env, relId) {
+  const repo = repoFromEnv(env);
+  const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases/${encodeURIComponent(relId)}`);
+  if (!res.ok) {
+    return { error: `Failed to load release #${relId} (HTTP ${res.status})` };
+  }
+  const rel = await res.json();
+  const tag = String(rel.tag_name || "").trim();
+  if (!tag) return { error: `Release #${relId} has no tag_name` };
+  const rom = classifyReleaseRom(rel);
+  const dateStr = String(rel.published_at || rel.created_at || "").slice(0, 10) || "-";
+  return {
+    text: [
+      `Confirm Rebuild`,
+      `ROM: ${rom}`,
+      `Tag: ${tag}`,
+      `Published: ${dateStr}`,
+      `Workflow: reproduce.yml`,
+    ].join("\n"),
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Confirm & Rebuild", callback_data: `rel:go:${relId}` },
+          { text: "Back", callback_data: "rel:f:" },
+        ],
+        [{ text: "Menu", callback_data: "menu:root" }],
+      ],
+    },
+  };
 }
 
 export function repoFromEnv(env) {
@@ -1765,6 +1916,7 @@ function helpText() {
     "• /health — Status of scheduled workflows and GitHub API rate limit",
     "• /logs [run_id] — Inspect failed jobs, steps, and errors (latest failed run if omitted)",
     "• /latest [rom] — Lihat release terbaru per ROM + link download & sha256",
+    "• /releases [rom] — Last 5 releases (per ROM or all) with 1-tap Rebuild buttons",
     "• /status — Cek workflow terbaru & tombol cancel",
     "• /cancel <run_id> — Batalkan workflow run tertentu",
     "• /rebuild <tag|run_id> [susfs=...] [manager=...] [kconfig=...] [dry] — Build ulang rilis lama",
@@ -1875,6 +2027,17 @@ async function handleMessage(msg, env) {
 
     if (cmd === "latest") {
       const view = await renderLatestMessage(env, rest);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
+    if (cmd === "releases" || cmd === "rel") {
+      const view = await renderReleasesMessage(env, rest);
       await tgApi(env, "sendMessage", {
         ...replyBase,
         text: view.text,
@@ -2176,6 +2339,97 @@ async function handleCallback(cb, env) {
         reply_markup: view.reply_markup,
       });
       await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Diperbarui" });
+      return;
+    }
+
+    if (data.startsWith("rel:f:")) {
+      const filterQ = data.slice("rel:f:".length);
+      const view = await renderReleasesMessage(env, filterQ);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Updated" });
+      return;
+    }
+
+    if (data.startsWith("rel:ask:")) {
+      const relId = data.slice("rel:ask:".length);
+      if (!/^\d+$/.test(relId)) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid release ID" });
+        return;
+      }
+      const view = await renderReleaseRebuildConfirm(env, relId);
+      if (view.error) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: view.error.slice(0, 190),
+          show_alert: true,
+        });
+        return;
+      }
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        reply_markup: view.reply_markup,
+      });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith("rel:go:")) {
+      const relId = data.slice("rel:go:".length);
+      if (!/^\d+$/.test(relId)) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid release ID" });
+        return;
+      }
+      const repo = repoFromEnv(env);
+      const relRes = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases/${encodeURIComponent(relId)}`);
+      if (!relRes.ok) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Failed to load release #${relId} (HTTP ${relRes.status})`.slice(0, 190),
+          show_alert: true,
+        });
+        return;
+      }
+      const rel = await relRes.json();
+      const parsed = parseRebuildCommand(String(rel.tag_name || "").trim());
+      if (!parsed || parsed.error) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: (parsed && parsed.error ? parsed.error : "Invalid release tag").slice(0, 190),
+          show_alert: true,
+        });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      if (dispatched.ok) {
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: [
+            `Rebuild started: ${parsed.inputs.release_tag}`,
+            `Workflow: reproduce.yml`,
+          ].join("\n"),
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "Open Actions", url: dispatched.actionsUrl },
+                { text: "Status", callback_data: "status:refresh" },
+              ],
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Rebuild dispatched" });
+      } else {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Failed: ${dispatched.error}`.slice(0, 190),
+          show_alert: true,
+        });
+      }
       return;
     }
 

@@ -846,6 +846,110 @@ class TelegramBotWorkerTests(unittest.TestCase):
         cbs = [btn.get("callback_data") for row in status_msg["reply_markup"]["inline_keyboard"] for btn in row]
         self.assertIn("logs:5000", cbs)
 
+    def test_releases_filter_and_one_tap_rebuild_callbacks(self) -> None:
+        out = self.run_node(
+            f"""
+            import worker, {{ summarizeRomReleases }} from {json.dumps(WORKER.as_uri())};
+
+            const sampleReleases = [
+              {{ id: 1001, tag_name: 'melt-seed', name: 'Melt Seed', draft: false, published_at: '2026-12-11T00:00:00Z', assets: [] }},
+              {{ id: 1002, tag_name: 'draft-tag', name: 'Draft', draft: true, published_at: '2026-12-11T01:00:00Z', assets: [] }},
+              {{
+                id: 2001,
+                tag_name: 'marble-aospa-r55-very-long-tag-name-that-would-exceed-callback-limits-if-embedded',
+                name: 'marble AOSPA r55',
+                draft: false,
+                published_at: '2026-12-11T09:00:00Z',
+                body: '<!-- release-audit: {{"entries":[{{"source":"aospa-shadedark"}}]}} -->',
+                assets: [{{ name: 'marble-aospa-shadedark-kernelsu-next-20261211.zip', size: 22000000 }}],
+              }},
+              {{
+                id: 2002,
+                tag_name: 'marble-melt-r12',
+                name: 'Glow-Kernel-ci-20261210',
+                draft: false,
+                published_at: '2026-12-10T09:00:00Z',
+                body: '',
+                assets: [{{ name: 'Glow-Kernel-ci-20261210.zip', size: 24000000 }}],
+              }},
+            ];
+
+            const allView = summarizeRomReleases(sampleReleases, 'tekocheng/kernel-builder', '');
+            const aospaView = summarizeRomReleases(sampleReleases, 'tekocheng/kernel-builder', 'aospa');
+            const callbacks = [];
+            for (const view of [allView, aospaView]) {{
+              for (const row of view.reply_markup.inline_keyboard) {{
+                for (const btn of row) {{
+                  if (btn.callback_data) callbacks.push(btn.callback_data);
+                }}
+              }}
+            }}
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {{
+              const u = String(url);
+              calls.push({{ url: u, method: (init && init.method) || 'GET', body: init && init.body ? JSON.parse(init.body) : null }});
+              if (u.includes('/releases/2001')) {{
+                return new Response(JSON.stringify(sampleReleases[2]), {{ status: 200 }});
+              }}
+              if (u.includes('/dispatches')) return new Response(null, {{ status: 204 }});
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+            }};
+
+            // Confirm screen via rel:ask:2001
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                callback_query: {{
+                  id: 'cb_rel_ask',
+                  from: {{ id: 777 }},
+                  message: {{ chat: {{ id: 777 }}, message_id: 40 }},
+                  data: 'rel:ask:2001',
+                }},
+              }}),
+            }}), env);
+
+            // Dispatch reproduce.yml via rel:go:2001
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                callback_query: {{
+                  id: 'cb_rel_go',
+                  from: {{ id: 777 }},
+                  message: {{ chat: {{ id: 777 }}, message_id: 40 }},
+                  data: 'rel:go:2001',
+                }},
+              }}),
+            }}), env);
+
+            console.log(JSON.stringify({{ allView, aospaView, callbacks, calls }}));
+            """
+        )
+
+        self.assertNotIn("melt-seed", out["allView"]["text"])
+        self.assertNotIn("draft-tag", out["allView"]["text"])
+        self.assertIn("marble-aospa-r55", out["aospaView"]["text"])
+        self.assertNotIn("marble-melt-r12", out["aospaView"]["text"])
+        for cb in out["callbacks"]:
+            self.assertLessEqual(len(cb.encode("utf-8")), 64, cb)
+        self.assertIn("rel:ask:2001", out["callbacks"])
+
+        dispatch_call = next(c for c in out["calls"] if "/dispatches" in c["url"])
+        self.assertIn("/workflows/reproduce.yml/dispatches", dispatch_call["url"])
+        self.assertEqual(
+            dispatch_call["body"]["inputs"]["release_tag"],
+            "marble-aospa-r55-very-long-tag-name-that-would-exceed-callback-limits-if-embedded",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
