@@ -346,6 +346,67 @@ record_flashed_kernel_marker() {
   return 0
 }
 
+# Clean up stale temporary files left by interrupted flashes and cap timestamped
+# backups per slot while ALWAYS preserving the earliest original stock backup.
+_ak3_cleanup_backup_dir() {
+  local backup_dir="$1" dev_name="$2" keep_file="${3:-}"
+  local max_keep="${AK3_MAX_BACKUPS_PER_SLOT:-2}" f="" stamp="" list="" total=0 idx=0 keep_from=0 _stamp="" path=""
+  [ -d "$backup_dir" ] || return 0
+
+  for f in \
+    "${backup_dir}/restore-kernel-"*.zip.tmp \
+    "${backup_dir}/boot-"*.img.tmp \
+    "${backup_dir}/last-flash.log.tmp" \
+    "${backup_dir}/last-flash.log.sha.tmp"; do
+    if [ -e "$f" ]; then
+      rm -f "$f" 2>/dev/null || true
+    fi
+  done
+  for f in "${backup_dir}/restore-kernel-"*.zip.work; do
+    if [ -d "$f" ]; then
+      rm -rf "$f" 2>/dev/null || true
+    fi
+  done
+
+  case "$max_keep" in
+    ''|0|*[!0-9]*) max_keep=2 ;;
+  esac
+
+  list="$(
+    for f in \
+      "${backup_dir}/restore-kernel-${dev_name}${SLOT:-}-"[0-9]*.zip \
+      "${backup_dir}/boot-${dev_name}${SLOT:-}-"[0-9]*.img; do
+      [ -f "$f" ] || continue
+      stamp="$(printf '%s\n' "${f##*/}" | sed -n 's/.*-\([0-9][0-9]*-[0-9][0-9]*\)\.[^.]*$/\1/p')"
+      [ -n "$stamp" ] || stamp="$(printf '%s\n' "${f##*/}" | sed -n 's/.*-\([0-9][0-9]*\)\.[^.]*$/\1/p')"
+      [ -n "$stamp" ] || stamp="0"
+      printf '%s %s\n' "$stamp" "$f"
+    done | sort 2>/dev/null || true
+  )"
+  [ -n "$list" ] || return 0
+
+  total="$(printf '%s\n' "$list" | awk 'END { print NR }')"
+  case "$total" in
+    ''|*[!0-9]*) return 0 ;;
+  esac
+  [ "$total" -gt "$max_keep" ] || return 0
+
+  keep_from=$(( total - max_keep + 2 ))
+  idx=0
+  printf '%s\n' "$list" | while read -r _stamp path; do
+    idx=$(( idx + 1 ))
+    [ -n "$path" ] || continue
+    if [ "$idx" -eq 1 ] || [ "$idx" -ge "$keep_from" ]; then
+      continue
+    fi
+    if [ -n "$keep_file" ] && [ "$path" = "$keep_file" ]; then
+      continue
+    fi
+    rm -f "$path" 2>/dev/null || true
+  done
+  return 0
+}
+
 # Automatically back up the device's original kernel as a flashable restore .zip on FIRST install.
 # Skips automatically when the device is already running our builder's kernel or when a backup
 # for the active slot already exists.
@@ -368,6 +429,10 @@ backup_current_boot() {
   fi;
   backup_dir="${backup_base}/${dev_name}-kernel-backup"
   split_dir="${SPLITIMG:-${AKHOME:-.}/split_img}"
+
+  if [ -d "$backup_dir" ] && type _ak3_cleanup_backup_dir >/dev/null 2>&1; then
+    _ak3_cleanup_backup_dir "$backup_dir" "$dev_name" || true
+  fi
 
   for candidate in "${split_dir}/kernel" "${split_dir}/"*-kernel; do
     if [ -s "$candidate" ]; then old_kimg="$candidate"; break; fi
@@ -443,6 +508,9 @@ backup_current_boot() {
     ui_print "First install detected: creating flashable restore ZIP...";
     if mkdir -p "$backup_dir" 2>/dev/null && _ak3_build_restore_zip "$old_kimg" "$backup_zip"; then
       AK3_BACKUP_STATUS="saved (${backup_zip})"
+      if type _ak3_cleanup_backup_dir >/dev/null 2>&1; then
+        _ak3_cleanup_backup_dir "$backup_dir" "$dev_name" "$backup_zip" || true
+      fi
       ui_print "Restore ZIP saved:";
       ui_print "$backup_zip";
       ui_print "Flash this ZIP in Recovery or a kernel flasher to restore your original kernel.";
@@ -464,6 +532,9 @@ backup_current_boot() {
   ui_print "Backing up current boot image...";
   if mkdir -p "$backup_dir" 2>/dev/null && cp -f "$BOOTIMG" "${backup_img}.tmp" 2>/dev/null && mv -f "${backup_img}.tmp" "$backup_img" 2>/dev/null; then
     AK3_BACKUP_STATUS="saved (${backup_img})"
+    if type _ak3_cleanup_backup_dir >/dev/null 2>&1; then
+      _ak3_cleanup_backup_dir "$backup_dir" "$dev_name" "$backup_img" || true
+    fi
     ui_print "Backup saved:";
     ui_print "$backup_img";
     ui_print "Restore: fastboot flash boot${SLOT:-} $backup_img";
@@ -494,6 +565,7 @@ extract_kernel_ver() {
 
 show_flash_info() {
   local old_kimg="" new_kimg="" old_ver="" new_ver="" old_mm="" new_mm="" img_bytes="" img_mib="" c
+  local dev_name="" dev_prop="" android_ver="" rom_id="" backup_base="" backup_dir="" install_mode=""
   local split_dir="${SPLITIMG:-${AKHOME:-.}/split_img}"
   for c in "${split_dir}/kernel" "${split_dir}/"*-kernel; do
     if [ -s "$c" ]; then old_kimg="$c"; break; fi
@@ -511,11 +583,54 @@ show_flash_info() {
       *) img_mib="$(awk -v b="$img_bytes" 'BEGIN { printf "%.2f MiB", b / 1048576 }')" ;;
     esac
   fi
+
+  dev_name="$(sed -n "s/^device\.name1=['\"]*\([^'\"[:space:]]*\).*/\1/p" "${AKHOME:-.}/anykernel.sh" 2>/dev/null | tr -d '\r' | head -n1)"
+  if command -v getprop >/dev/null 2>&1; then
+    dev_prop="$(getprop ro.product.device 2>/dev/null | tr -d '\r\n' || true)"
+    [ -n "$dev_prop" ] || dev_prop="$(getprop ro.product.vendor.device 2>/dev/null | tr -d '\r\n' || true)"
+    android_ver="$(getprop ro.build.version.release 2>/dev/null | tr -d '\r\n' || true)"
+    rom_id="$(getprop ro.build.display.id 2>/dev/null | tr -d '\r\n' | cut -c1-64 || true)"
+  fi
+  [ -n "$dev_prop" ] || dev_prop="$dev_name"
+
+  if [ -s "$old_kimg" ] && type _ak3_is_our_kernel >/dev/null 2>&1; then
+    if type _ak3_backup_base_dir >/dev/null 2>&1; then
+      backup_base="$(_ak3_backup_base_dir 2>/dev/null || true)"
+    else
+      backup_base="${BACKUP_BASE_DIR:-/sdcard}"
+    fi
+    backup_dir="${backup_base:-/sdcard}/${dev_name:-marble}-kernel-backup"
+    if _ak3_is_our_kernel "$old_kimg" "$backup_dir"; then
+      install_mode="upgrade (builder kernel detected)"
+    else
+      install_mode="first install (stock/other kernel)"
+    fi
+  fi
+
   ui_print " ";
+  if [ -n "$dev_prop" ] && [ -n "$android_ver" ]; then
+    ui_print "Device: ${dev_prop} | Android ${android_ver}";
+  elif [ -n "$dev_prop" ]; then
+    ui_print "Device: ${dev_prop}";
+  elif [ -n "$android_ver" ]; then
+    ui_print "Android: ${android_ver}";
+  fi
+  if [ -n "$rom_id" ]; then
+    ui_print "ROM: ${rom_id}";
+  fi
   ui_print "Active slot: ${SLOT:-none}";
-  [ -n "$old_ver" ] && ui_print "Current kernel: $old_ver";
-  [ -n "$new_ver" ] && ui_print "Flashing kernel: $new_ver";
-  [ -n "$img_mib" ] && ui_print "Kernel image size: $img_mib";
+  if [ -n "$install_mode" ]; then
+    ui_print "Install mode: ${install_mode}";
+  fi
+  if [ -n "$old_ver" ]; then
+    ui_print "Current kernel: $old_ver";
+  fi
+  if [ -n "$new_ver" ]; then
+    ui_print "Flashing kernel: $new_ver";
+  fi
+  if [ -n "$img_mib" ]; then
+    ui_print "Kernel image size: $img_mib";
+  fi
   if [ -n "$old_ver" ] && [ -n "$new_ver" ]; then
     old_mm="$(printf '%s' "$old_ver" | awk -F. '{print $1"."$2}')"
     new_mm="$(printf '%s' "$new_ver" | awk -F. '{print $1"."$2}')"
@@ -526,6 +641,7 @@ show_flash_info() {
       confirm_major_change "$old_mm" "$new_mm" || abort "! Aborted: kernel $new_mm does not match installed kernel $old_mm. Nothing was flashed.";
     fi
   fi
+  return 0
 }
 
 # confirm_major_change <old major.minor> <new major.minor>

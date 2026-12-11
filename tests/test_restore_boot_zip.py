@@ -312,6 +312,102 @@ class OnDeviceRestoreZipBackupTests(unittest.TestCase):
             back_b = run_slot("_b", kern_b, kern_b, "backup_current_boot")
             self.assertIn("Current kernel is already from this builder; skipping backup.", back_b.stdout)
 
+    def test_preflash_info_and_backup_dir_auto_cleanup(self) -> None:
+        common_text = COMMON_SH.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            ak_home, tools_dir, split_dir, _ = _make_ak3_env(tmp)
+            backup_base = tmp / "sdcard"
+            backup_dir = backup_base / "marble-kernel-backup"
+            backup_dir.mkdir(parents=True)
+            adb_dir = tmp / "adb"
+            adb_dir.mkdir()
+
+            stub_bin = tmp / "bin"
+            stub_bin.mkdir()
+            getprop = stub_bin / "getprop"
+            getprop.write_text(
+                '#!/bin/sh\n'
+                'case "$1" in\n'
+                '  ro.product.device) echo "marble" ;;\n'
+                '  ro.build.version.release) echo "15" ;;\n'
+                '  ro.build.display.id) echo "aospa_marble-user 15 AP4A" ;;\n'
+                'esac\n',
+                encoding="utf-8",
+            )
+            getprop.chmod(0o755)
+
+            stock_k = b"\x00Linux version 5.10.200-stock (android@abfarm)\x00" + b"\x11" * 4096
+            our_k = b"\x00Linux version 5.10.272-calcite (tekocheng@build-host)\x00" + b"\x22" * 4096
+            (split_dir / "kernel").write_bytes(stock_k)
+            (ak_home / "Image").write_bytes(our_k)
+
+            # Seed stale temp files/dirs + 4 timestamped slot _a backups + 1 slot _b backup + legacy boot img + log
+            (backup_dir / "restore-kernel-marble_a-20261201-010000.zip").write_bytes(b"oldest-stock")
+            (backup_dir / "restore-kernel-marble_a-20261202-010000.zip").write_bytes(b"mid-1")
+            (backup_dir / "boot-marble_a-20261203-010000.img").write_bytes(b"mid-2")
+            (backup_dir / "restore-kernel-marble_a-20261204-010000.zip").write_bytes(b"newest")
+            (backup_dir / "restore-kernel-marble_b-20261202-010000.zip").write_bytes(b"other-slot")
+            (backup_dir / "boot-marble_a.img").write_bytes(b"legacy-unmarked")
+            (backup_dir / "last-flash.log").write_text("device=marble\n", encoding="utf-8")
+            (backup_dir / "restore-kernel-marble_a-stale.zip.tmp").write_bytes(b"stale")
+            (backup_dir / "boot-marble_a-stale.img.tmp").write_bytes(b"stale")
+            (backup_dir / "last-flash.log.tmp").write_bytes(b"stale")
+            work_dir = backup_dir / "restore-kernel-marble_a-stale.zip.work"
+            work_dir.mkdir()
+            (work_dir / "cd.bin").write_bytes(b"partial")
+
+            def run_sh(cmd: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [
+                        "sh",
+                        "-c",
+                        (
+                            'ui_print() { echo "$1"; }\n'
+                            'abort() { echo "ABORT: $1"; exit 3; }\n'
+                            f'PATH="{stub_bin}:$PATH"\n'
+                            f'AKHOME="{ak_home}"\n'
+                            f'BIN="{tools_dir}"\n'
+                            f'SPLITIMG="{split_dir}"\n'
+                            f'BACKUP_BASE_DIR="{backup_base}"\n'
+                            f'KB_ADB_DIR="{adb_dir}"\n'
+                            'BACKUP_MIN_FREE_KB="1"\n'
+                            'SLOT="_a"\n'
+                            f"{common_text}\n"
+                            f"{cmd}\n"
+                        ),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+
+            # 1. Pre-flash info detects first install + device/Android/ROM + runs backup cleanup
+            res1 = run_sh("show_flash_info\nbackup_current_boot")
+            self.assertIn("Device: marble | Android 15", res1.stdout)
+            self.assertIn("ROM: aospa_marble-user 15 AP4A", res1.stdout)
+            self.assertIn("Install mode: first install (stock/other kernel)", res1.stdout)
+
+            # Stale temp artifacts removed
+            self.assertFalse((backup_dir / "restore-kernel-marble_a-stale.zip.tmp").exists())
+            self.assertFalse((backup_dir / "boot-marble_a-stale.img.tmp").exists())
+            self.assertFalse((backup_dir / "last-flash.log.tmp").exists())
+            self.assertFalse(work_dir.exists())
+
+            # Oldest stock backup + newest kept; middle 2 pruned; other slot, legacy img, and flash log untouched
+            self.assertTrue((backup_dir / "restore-kernel-marble_a-20261201-010000.zip").is_file())
+            self.assertFalse((backup_dir / "restore-kernel-marble_a-20261202-010000.zip").exists())
+            self.assertFalse((backup_dir / "boot-marble_a-20261203-010000.img").exists())
+            self.assertTrue((backup_dir / "restore-kernel-marble_a-20261204-010000.zip").is_file())
+            self.assertTrue((backup_dir / "restore-kernel-marble_b-20261202-010000.zip").is_file())
+            self.assertTrue((backup_dir / "boot-marble_a.img").is_file())
+            self.assertTrue((backup_dir / "last-flash.log").is_file())
+
+            # 2. Pre-flash info detects upgrade when builder kernel is already installed
+            (split_dir / "kernel").write_bytes(our_k)
+            res2 = run_sh("show_flash_info")
+            self.assertIn("Install mode: upgrade (builder kernel detected)", res2.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
