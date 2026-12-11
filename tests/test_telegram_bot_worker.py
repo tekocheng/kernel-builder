@@ -499,6 +499,28 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(out["fetchAuths"], [True, False])
         self.assertIn("marble-aospa-shadedark-kernelsu-20261211.zip", out["tgReply"])
 
+    def test_deploy_bot_workflow_and_wrangler_config(self) -> None:
+        wf_path = ROOT / ".github" / "workflows" / "deploy-bot.yml"
+        wrangler_path = ROOT / "bot" / "wrangler.toml"
+        self.assertTrue(wf_path.is_file(), "deploy-bot.yml must exist")
+        self.assertTrue(wrangler_path.is_file(), "bot/wrangler.toml must exist")
+
+        wf_text = wf_path.read_text(encoding="utf-8")
+        wrangler_text = wrangler_path.read_text(encoding="utf-8")
+
+        self.assertIn("node --check bot/worker.js", wf_text)
+        self.assertIn("tests/test_telegram_bot_worker.py", wf_text)
+        self.assertIn("CLOUDFLARE_API_TOKEN", wf_text)
+        self.assertIn("CLOUDFLARE_ACCOUNT_ID", wf_text)
+        self.assertIn("--keep-vars", wf_text)
+        # Admin DM only: never pass public channel TELEGRAM_CHAT_ID to bot deploy notifications.
+        self.assertNotIn("TELEGRAM_CHAT_ID", wf_text)
+        self.assertIn("TELEGRAM_ADMIN_CHAT_ID", wf_text)
+
+        self.assertIn('main = "worker.js"', wrangler_text)
+        # Avoid [vars] in wrangler.toml so dashboard Secret/Text bindings never collide on deploy.
+        self.assertNotIn("[vars]", wrangler_text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -69,15 +69,32 @@ curl -sS "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo"
 
 ### Step 6 — Test in Telegram
 Open a chat with your bot and try:
-- `/build` — opens the interactive inline button menu (**AOSPA**, **AOSP**, **Melt**, **Bouquet**, **Status**, **Latest**). Tap to toggle Managers, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig presets (`bbr`, `ntsync`, `mglru`, `ntfs3`), Uname Hash, and Draft Release, then tap **🚀 Start Build**.
+- `/build` — opens the interactive inline button menu (**AOSPA**, **AOSP**, **Melt**, **Bouquet**, **Status**, **Latest**). Tap to toggle Managers, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig presets (`bbr`, `ntsync`, `mglru`, `ntfs3`), Uname Hash, Post-Boot Tweaks (`Tweaks: OFF/ON`), and Draft Release, then tap **🚀 Start Build**.
 - `/latest [rom]` — shows the latest public release per ROM (or filtered by ROM) with direct ZIP download links and SHA-256.
 - `/status` — shows the 6 most recent workflow runs with one-tap **🛑 Cancel** buttons for active runs.
 - `/rebuild <tag|run_id> [susfs=stable] [manager=ksu] [kconfig=...] [dry]` — triggers `reproduce.yml` to rebuild an older release/run.
 - `/dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...]` — triggers `dry-run.yml` fast patch & config check.
 - `/id` — prints your numeric Telegram User ID (ready to paste into `TELEGRAM_ADMIN_CHAT_ID` for personal completion/failure DMs).
-- `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru` — instant AOSPA dispatch.
+- `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` — instant AOSPA dispatch.
 - `/aosp evolutionx ksu-next susfs=stable scope=image-only` — instant AOSP dispatch.
 - `/melt susfs=stable kconfig=ntsync` or `/bouquet` — instant Pzqqt dispatch.
+
+---
+
+## Auto-Deploy via GitHub Actions (No Copy-Paste Required)
+Instead of editing `worker.js` manually in a mobile browser, `.github/workflows/deploy-bot.yml` automatically validates and deploys `bot/worker.js` whenever it changes on `main` (or when triggered manually under **Actions → Deploy Telegram Bot**). Existing Cloudflare Secrets and Variables are preserved via `--keep-vars`.
+
+1. **Create a Cloudflare API Token**:
+   - Open https://dash.cloudflare.com/profile/api-tokens → **Create Token**.
+   - Pick the **Edit Cloudflare Workers** template (`Account → Workers Scripts: Edit`).
+   - Under **Account Resources**, select your Cloudflare account → **Continue to summary → Create Token**, then copy the token.
+2. **Copy your Cloudflare Account ID**:
+   - Open **Workers & Pages** in Cloudflare Dashboard — the 32-character hex ID in the page URL (`dash.cloudflare.com/<ACCOUNT_ID>/workers-and-pages`) or right sidebar is your `CLOUDFLARE_ACCOUNT_ID`.
+3. **Add GitHub Repository Secrets** (**Settings → Secrets and variables → Actions → Secrets**):
+   - `CLOUDFLARE_API_TOKEN` = the token from step 1.
+   - `CLOUDFLARE_ACCOUNT_ID` = the 32-character Account ID from step 2 *(can also be stored as a Variable)*.
+   - *(Optional Variable)* `CLOUDFLARE_WORKER_NAME` = your Cloudflare Worker name if different from `name` in `bot/wrangler.toml`.
+4. **Run once** via **Actions → Deploy Telegram Bot → Run workflow** (or push a change to `bot/worker.js`).
 
 ---
 
@@ -90,7 +107,7 @@ npx wrangler secret put TELEGRAM_BOT_TOKEN
 npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
 npx wrangler secret put ALLOWED_USER_IDS
 npx wrangler secret put GH_TOKEN
-npx wrangler deploy
+npx wrangler deploy --keep-vars
 ```
 
 ## Troubleshooting
