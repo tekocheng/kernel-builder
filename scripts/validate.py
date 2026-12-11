@@ -525,6 +525,10 @@ def validate() -> list[str]:
         "scripts/redact_plan.py",
         "scripts/render_ak3.py",
         "scripts/verify_ak3_zip.py",
+        "scripts/aospa_lkm.sh",
+        "scripts/lkm_repack_nomount.py",
+        "scripts/lkm_release.py",
+        "scripts/notify_lkm_telegram.sh",
     ):
         require((ROOT / script).is_file(), f"Missing required script: {script}")
     require((ROOT / "patches" / "optional" / "ntsync.patch").is_file(), "Missing optional ntsync patch: patches/optional/ntsync.patch")
@@ -570,6 +574,38 @@ def validate() -> list[str]:
             choices = workflow_choice_options(wf_texts[wf], k)
             if choices:
                 require(v in choices, f"config/presets.json preset '{pid}' input '{k}'={v!r} not in {choices}")
+
+    lkm_cfg = read_json(ROOT / "config" / "aospa-lkm.json")
+    lkm_branches = lkm_cfg.get("branches")
+    lkm_variants = lkm_cfg.get("variants")
+    require(isinstance(lkm_branches, list) and bool(lkm_branches), "config/aospa-lkm.json must define non-empty 'branches'")
+    require(lkm_cfg.get("default_branch") in lkm_branches, "config/aospa-lkm.json default_branch must be in branches")
+    require(isinstance(lkm_variants, dict) and bool(lkm_variants), "config/aospa-lkm.json must define non-empty 'variants'")
+    require(lkm_cfg.get("default_variant") in lkm_variants, "config/aospa-lkm.json default_variant must be in variants")
+    for vname, vobj in lkm_variants.items():
+        require(isinstance(vobj, dict), f"config/aospa-lkm.json variant '{vname}' must be an object")
+        require(isinstance(vobj.get("repo"), str) and "/" in vobj["repo"], f"config/aospa-lkm.json variant '{vname}' needs owner/repo")
+        require(isinstance(vobj.get("branch"), str) and bool(vobj["branch"].strip()), f"config/aospa-lkm.json variant '{vname}' needs branch")
+    for lkm_asset in ("lkm/manifest.xml", "lkm/build.sh", "lkm/setlocalversion"):
+        require((ROOT / lkm_asset).is_file(), f"Missing required AOSPA LKM asset: {lkm_asset}")
+    lkm_wf_path = ROOT / ".github" / "workflows" / "build-aospa-lkm.yml"
+    require(lkm_wf_path.is_file(), "Missing .github/workflows/build-aospa-lkm.yml")
+    lkm_wf = lkm_wf_path.read_text(encoding="utf-8")
+    require("workflow_call:" not in re.sub(r"(?m)^\s*#.*$", "", lkm_wf), "build-aospa-lkm.yml must not declare workflow_call")
+    lkm_inputs = section_inputs(lkm_wf, "workflow_dispatch", "build-aospa-lkm.yml")
+    require(len(lkm_inputs) <= 25, f"build-aospa-lkm.yml has {len(lkm_inputs)} workflow_dispatch inputs; GitHub allows at most 25")
+    require(
+        workflow_choice_options(lkm_wf, "source_branch") == lkm_branches,
+        "build-aospa-lkm.yml source_branch choices must match config/aospa-lkm.json branches",
+    )
+    expected_lkm_variants = [*lkm_variants.keys(), "NoMount-only", "All"]
+    require(
+        workflow_choice_options(lkm_wf, "ksu_variant") == expected_lkm_variants,
+        f"build-aospa-lkm.yml ksu_variant choices must match {expected_lkm_variants}",
+    )
+    lkm_jobs_section = lkm_wf.split("\njobs:\n", 1)[1]
+    for inp in lkm_inputs:
+        require(f"inputs.{inp}" in lkm_jobs_section, f"build-aospa-lkm.yml input '{inp}' is not wired in jobs")
 
     return [
         f"Validated {len(sources)} kernel sources, {len(managers)} managers, {len(toolchains)} toolchains, and {len(devices)} device(s).",

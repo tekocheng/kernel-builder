@@ -1,0 +1,294 @@
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+from scripts import lkm_release, lkm_repack_nomount
+
+ROOT = Path(__file__).resolve().parents[1]
+AOSPA_LKM_SH = ROOT / "scripts" / "aospa_lkm.sh"
+NOTIFY_LKM_SH = ROOT / "scripts" / "notify_lkm_telegram.sh"
+CONFIG_FILE = ROOT / "config" / "aospa-lkm.json"
+MANIFEST_XML = ROOT / "lkm" / "manifest.xml"
+
+
+class AospaLkmTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def _run_lkm(self, stage: str, env_extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        env["ROOT"] = str(ROOT)
+        env["CONFIG_FILE"] = str(CONFIG_FILE)
+        env.update(env_extra)
+        return subprocess.run(
+            ["bash", str(AOSPA_LKM_SH), stage],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+
+    def test_prepare_matrix_and_resolve_variant(self) -> None:
+        gh_out = self.dir / "gh_out.txt"
+        res = self._run_lkm(
+            "prepare-matrix",
+            {"KSU_VARIANT": "KernelSU-Next", "INCLUDE_NOMOUNT": "true", "GITHUB_OUTPUT": str(gh_out)},
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('variants=["KernelSU-Next"]', gh_out.read_text(encoding="utf-8"))
+
+        gh_out.write_text("", encoding="utf-8")
+        res_all = self._run_lkm(
+            "prepare-matrix",
+            {"KSU_VARIANT": "All", "INCLUDE_NOMOUNT": "true", "GITHUB_OUTPUT": str(gh_out)},
+        )
+        self.assertEqual(res_all.returncode, 0, res_all.stderr)
+        cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        self.assertIn(f'variants={json.dumps(list(cfg["variants"].keys()), separators=(",", ":"))}', gh_out.read_text(encoding="utf-8"))
+
+        # NoMount-only without include_nomount must fail
+        bad_nm = self._run_lkm(
+            "prepare-matrix",
+            {"KSU_VARIANT": "NoMount-only", "INCLUDE_NOMOUNT": "false"},
+        )
+        self.assertNotEqual(bad_nm.returncode, 0)
+
+        # All with ksu_ref must fail
+        bad_all = self._run_lkm(
+            "prepare-matrix",
+            {"KSU_VARIANT": "All", "KSU_REF": "v1.0.0"},
+        )
+        self.assertNotEqual(bad_all.returncode, 0)
+
+        # resolve-variant for NoMount-only and SukiSU-Nova
+        gh_out.write_text("", encoding="utf-8")
+        res_v = self._run_lkm("resolve-variant", {"KSU_VARIANT": "NoMount-only", "GITHUB_OUTPUT": str(gh_out)})
+        self.assertEqual(res_v.returncode, 0, res_v.stderr)
+        txt = gh_out.read_text(encoding="utf-8")
+        self.assertIn("include_ksu=false", txt)
+        self.assertIn("artifact_name=lkm-nomount-only", txt)
+
+        gh_out.write_text("", encoding="utf-8")
+        res_v2 = self._run_lkm("resolve-variant", {"KSU_VARIANT": "SukiSU-Nova", "GITHUB_OUTPUT": str(gh_out)})
+        self.assertEqual(res_v2.returncode, 0, res_v2.stderr)
+        txt2 = gh_out.read_text(encoding="utf-8")
+        self.assertIn("include_ksu=true", txt2)
+        self.assertIn("repo=SukiSU-Nova/SukiSU-Nova", txt2)
+
+    def test_prepare_manifest_rewrites_branch_and_rejects_unknown(self) -> None:
+        out_xml = self.dir / "manifest-beryl.xml"
+        res = self._run_lkm(
+            "prepare-manifest",
+            {"SOURCE_BRANCH": "beryl", "IN_MANIFEST": str(MANIFEST_XML), "OUT_MANIFEST": str(out_xml)},
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        root = ET.parse(out_xml).getroot()
+        revs = [p.attrib.get("revision") for p in root.findall("project")]
+        self.assertEqual(revs.count("beryl"), 4)
+        self.assertNotIn("calcite", revs)
+
+        bad = self._run_lkm(
+            "prepare-manifest",
+            {"SOURCE_BRANCH": "nonexistent", "IN_MANIFEST": str(MANIFEST_XML), "OUT_MANIFEST": str(out_xml)},
+        )
+        self.assertNotEqual(bad.returncode, 0)
+
+    def test_checkout_kernel_ref_parses_aospa_triple(self) -> None:
+        def make_repo(name: str) -> tuple[Path, str, str]:
+            rdir = self.dir / name
+            rdir.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=rdir, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.test"], cwd=rdir, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=rdir, check=True)
+            (rdir / "a.txt").write_text("v1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=rdir, check=True)
+            subprocess.run(["git", "commit", "-qm", "c1"], cwd=rdir, check=True)
+            sha1 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=rdir, text=True).strip()
+            (rdir / "a.txt").write_text("v2\n", encoding="utf-8")
+            subprocess.run(["git", "commit", "-qam", "c2"], cwd=rdir, check=True)
+            sha2 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=rdir, text=True).strip()
+            return rdir, sha1, sha2
+
+        kdir, k1, _ = make_repo("sm8450")
+        mdir, m1, _ = make_repo("sm8450-modules")
+        ddir, d1, _ = make_repo("sm8450-devicetrees")
+
+        triple = f"5.10.272-calcite-{k1[:10]}-m{m1[:8]}-d{d1[:8]}"
+        res = self._run_lkm(
+            "checkout-kernel-ref",
+            {
+                "KERNEL_REF": triple,
+                "KERNEL_TREE": str(kdir),
+                "MODULES_TREE": str(mdir),
+                "DT_TREE": str(ddir),
+                "GH_API_RESOLVE": "false",
+            },
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=kdir, text=True).strip(), k1)
+        self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=mdir, text=True).strip(), m1)
+        self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ddir, text=True).strip(), d1)
+
+    def test_repack_nomount_verifies_abi_elf_and_strips_generic_lkms(self) -> None:
+        upstream = self.dir / "upstream-nomount.zip"
+        with zipfile.ZipFile(upstream, "w") as zf:
+            zf.writestr("module.prop", "id=nomount\nversion=v2.0\nupdateJson=https://example.test/update.json\n")
+            zf.writestr("customize.sh", "#!/system/bin/sh\nNM_REQUIRED_VER=3\n")
+            zf.writestr("lkm/nomount-android12-5.10.ko", b"\x7fELFgeneric1")
+            zf.writestr("lkm/nomount-android14-6.1.ko", b"\x7fELFgeneric2")
+
+        ko = self.dir / "nomount.ko"
+        ko.write_bytes(b"\x7fELFmarble-nomount-binary")
+
+        nm_src = self.dir / "nm_src"
+        nm_src.mkdir()
+        (nm_src / "nomount.h").write_text('#define NOMOUNT_BASE_VERSION 3\n', encoding="utf-8")
+
+        out_zip = self.dir / "NoMount-marble-calcite-v2.0.zip"
+        meta = lkm_repack_nomount.repack_nomount(
+            nomount_ko=ko,
+            out_zip=out_zip,
+            source_branch="calcite",
+            vermagic="5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3 SMP preempt mod_unload modversions aarch64",
+            upstream_zip=upstream,
+            nomount_tag="v2.0",
+            nomount_src_dir=nm_src,
+            config_file=CONFIG_FILE,
+        )
+        self.assertEqual(meta["NOMOUNT_KO_PATH"], "lkm/nomount-android12-5.10.ko")
+        self.assertEqual(meta["NOMOUNT_ABI_VERSION"], "3")
+        with zipfile.ZipFile(out_zip, "r") as zf:
+            self.assertIsNone(zf.testzip())
+            names = set(zf.namelist())
+            self.assertIn("lkm/nomount-android12-5.10.ko", names)
+            self.assertNotIn("lkm/nomount-android14-6.1.ko", names)
+            self.assertEqual(zf.read("lkm/nomount-android12-5.10.ko"), b"\x7fELFmarble-nomount-binary")
+            prop = zf.read("module.prop").decode("utf-8")
+            self.assertNotIn("updateJson=", prop)
+            self.assertIn("version=v2.0 [marble-calcite]", prop)
+
+        # Older driver ABI must hard-fail
+        (nm_src / "nomount.h").write_text('#define NOMOUNT_BASE_VERSION 2\n', encoding="utf-8")
+        with self.assertRaises(SystemExit) as ctx:
+            lkm_repack_nomount.repack_nomount(
+                nomount_ko=ko,
+                out_zip=self.dir / "fail.zip",
+                source_branch="calcite",
+                upstream_zip=upstream,
+                nomount_src_dir=nm_src,
+                config_file=CONFIG_FILE,
+            )
+        self.assertIn("older than module NM_REQUIRED_VER", str(ctx.exception))
+
+    def test_lkm_release_deduplicates_nomount_and_writes_checksums(self) -> None:
+        art = self.dir / "artifacts"
+        for var, ver in (("KernelSU-Official", "32400"), ("KernelSU-Next", "33100")):
+            d = art / f"lkm-{var}"
+            d.mkdir(parents=True)
+            (d / "kernelsu.ko").write_bytes(b"\x7fELF" + var.encode())
+            (d / "nomount.ko").write_bytes(b"\x7fELFnm")
+            (d / "NoMount-marble-calcite-v2.0.zip").write_bytes(b"PK\x03\x04nmzip")
+            (d / "build-info.txt").write_text(
+                f"KernelSU variant: {var}\n"
+                f"KernelSU version: {ver}\n"
+                f"Vermagic: 5.10.272-calcite-abc1234567 SMP\n"
+                f"Kernel: abcdef1234567890\n"
+                f"NoMount tag: v2.0\n"
+                f"Module LKM: lkm/nomount-android12-5.10.ko\n",
+                encoding="utf-8",
+            )
+
+        rel_dir = self.dir / "release-assets"
+        notes = self.dir / "release-notes.md"
+        assets = lkm_release.prepare_lkm_release(
+            artifacts_dir=art,
+            release_dir=rel_dir,
+            notes_file=notes,
+            source_branch="calcite",
+            run_number="42",
+        )
+        self.assertIn("NoMount-marble-calcite-v2.0.zip", assets)
+        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-r42.zip", assets)
+        self.assertIn("kernelsu-lkm-KernelSU-Next-calcite-r42.zip", assets)
+        self.assertTrue((rel_dir / "SHA256SUMS.txt").is_file())
+        notes_txt = notes.read_text(encoding="utf-8")
+        self.assertIn('<!-- release-audit: {"source":"aospa-lkm"', notes_txt)
+        self.assertIn("`32400`", notes_txt)
+        self.assertIn("`33100`", notes_txt)
+
+    def test_notify_lkm_telegram_is_zero_emoji_and_keeps_github_links_out_of_public_channel(self) -> None:
+        # Static zero-emoji guard on notify_lkm_telegram.sh
+        script_txt = NOTIFY_LKM_SH.read_text(encoding="utf-8")
+        emoji_re = re.compile(r"[\U0001F000-\U0001FAFF\u2139\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]")
+        self.assertIsNone(emoji_re.search(script_txt), "notify_lkm_telegram.sh must contain zero emojis")
+
+        stub_bin = self.dir / "bin"
+        stub_bin.mkdir()
+        curl_log = self.dir / "curl.log"
+        curl_stub = stub_bin / "curl"
+        curl_stub.write_text(
+            f'#!/bin/sh\nprintf "%s\\n---\\n" "$*" >> "{curl_log}"\necho "{{\\"ok\\":true}}"\n',
+            encoding="utf-8",
+        )
+        curl_stub.chmod(0o755)
+
+        ksu_zip = self.dir / "kernelsu-lkm-KernelSU-Official-calcite-r7.zip"
+        nm_zip = self.dir / "NoMount-marble-calcite-v2.0.zip"
+        ksu_zip.write_bytes(b"zip1")
+        nm_zip.write_bytes(b"zip2")
+
+        env = dict(os.environ)
+        env.update(
+            {
+                "PATH": f"{stub_bin}:{env.get('PATH', '')}",
+                "TELEGRAM_BOT_TOKEN": "123:TOK",
+                "TELEGRAM_CHAT_ID": "-100999",
+                "TELEGRAM_ADMIN_CHAT_ID": "777",
+                "JOB_STATUS": "success",
+                "SOURCE_BRANCH": "calcite",
+                "KSU_VARIANT": "KernelSU-Official",
+                "INCLUDE_KSU": "true",
+                "INCLUDE_NOMOUNT": "true",
+                "KSU_VERSION": "32400",
+                "LKM_VERMAGIC": "5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3 SMP",
+                "NOMOUNT_TAG": "v2.0",
+                "NOMOUNT_KO_PATH": "lkm/nomount-android12-5.10.ko",
+                "KSU_BUNDLE_ZIP": str(ksu_zip),
+                "NOMOUNT_ZIP_PATH": str(nm_zip),
+                "RUN_NUMBER": "7",
+                "RUN_URL": "https://github.com/tekocheng/kernel-builder/actions/runs/999",
+            }
+        )
+        res = subprocess.run(["bash", str(NOTIFY_LKM_SH)], capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        calls = [c for c in curl_log.read_text(encoding="utf-8").split("---\n") if c.strip()]
+        pub_calls = [c for c in calls if "chat_id=-100999" in c]
+        adm_calls = [c for c in calls if "chat_id=777" in c]
+        self.assertEqual(len(pub_calls), 2)
+        self.assertEqual(len(adm_calls), 1)
+        for pc in pub_calls:
+            self.assertNotIn("github.com", pc, "Public channel caption must not include GitHub links")
+            self.assertIsNone(emoji_re.search(pc))
+        self.assertIn("32400", pub_calls[0])
+        self.assertIn("github.com/tekocheng/kernel-builder/actions/runs/999", adm_calls[0])
+
+        # Failure goes strictly to admin chat, never public channel
+        curl_log.write_text("", encoding="utf-8")
+        env["JOB_STATUS"] = "failure"
+        env["ERROR_EXCERPT"] = "modpost: undefined symbol"
+        res_fail = subprocess.run(["bash", str(NOTIFY_LKM_SH)], capture_output=True, text=True, env=env)
+        self.assertEqual(res_fail.returncode, 0, res_fail.stderr)
+        fail_calls = [c for c in curl_log.read_text(encoding="utf-8").split("---\n") if c.strip()]
+        self.assertTrue(all("chat_id=777" in c for c in fail_calls))
+        self.assertFalse(any("chat_id=-100999" in c for c in fail_calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

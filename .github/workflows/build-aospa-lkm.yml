@@ -1,0 +1,395 @@
+name: Build AOSPA LKM
+
+# Standalone workflow dedicated exclusively to AOSPA Marble loadable kernel modules:
+# compiles vermagic-matched kernelsu.ko and/or nomount.ko (plus repacked flashable
+# NoMount metamodule ZIP) for stock AOSPA kernels.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: "AOSPA Marble kernel and device source branch"
+        required: true
+        type: choice
+        default: calcite
+        options:
+          - calcite
+          - beryl
+          - vauxite
+      ksu_variant:
+        description: "KernelSU LKM variant (NoMount-only, or All to build every KernelSU variant)"
+        required: true
+        type: choice
+        default: KernelSU-Official
+        options:
+          - KernelSU-Official
+          - KernelSU-Next
+          - SukiSU-Nova
+          - BakaSU
+          - KOWX712
+          - NoMount-only
+          - All
+      include_nomount:
+        description: "Build nomount.ko and repack flashable NoMount metamodule ZIP"
+        required: false
+        type: boolean
+        default: true
+      kernel_ref:
+        description: "Optional AOSPA kernel SHA or full uname -r triple override (e.g. 5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3)"
+        required: false
+        type: string
+        default: ""
+      ksu_ref:
+        description: "Optional KernelSU commit, tag, or branch override (blank = default; not allowed with All/NoMount-only)"
+        required: false
+        type: string
+        default: ""
+      nomount_ref:
+        description: "Optional NoMount commit, tag, or branch override (blank = latest upstream)"
+        required: false
+        type: string
+        default: ""
+      ccache:
+        description: "Keep ccache between runs to speed up rebuilds"
+        required: false
+        type: boolean
+        default: true
+      debug_mode:
+        description: "Upload build-output.log and out/.config even when the build succeeds"
+        required: false
+        type: boolean
+        default: false
+      draft_release:
+        description: "Create the GitHub Release as a draft"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-aospa-lkm-${{ inputs.source_branch }}-${{ inputs.ksu_variant }}
+  cancel-in-progress: false
+
+env:
+  CLANG_DIR: clang-r596125
+  NOMOUNT_REPO: maxsteeel/nomount
+
+jobs:
+  prepare:
+    name: Plan AOSPA LKM
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      variants: ${{ steps.matrix.outputs.variants }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate builder configuration
+        run: python3 scripts/validate.py
+
+      - name: Resolve LKM matrix
+        id: matrix
+        env:
+          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          KSU_REF: ${{ inputs.ksu_ref }}
+          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
+        run: bash scripts/aospa_lkm.sh prepare-matrix
+
+      - name: Notify Telegram (build started)
+        uses: ./.github/actions/notify-build-start
+        with:
+          device: marble
+          source: aospa-lkm
+          manager: ${{ inputs.ksu_variant }}
+          workflow_name: Build AOSPA LKM
+          build_scope: lkm
+          lto: full
+          toolchain: android-r596125
+          susfs: none
+          nomount: ${{ inputs.include_nomount && 'lkm' || 'none' }}
+          source_ref: ${{ inputs.kernel_ref || inputs.source_branch }}
+          telegram_notify_start: ${{ vars.TELEGRAM_NOTIFY_START }}
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
+          telegram_admin_chat_id: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          telegram_topic_id: ${{ vars.TELEGRAM_TOPIC_ID }}
+          telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
+
+  build:
+    name: Build LKM (${{ matrix.ksu_variant }})
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        ksu_variant: ${{ fromJSON(needs.prepare.outputs.variants) }}
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v7
+
+      - name: Free disk space and configure swap
+        uses: ./.github/actions/runner-setup
+        with:
+          lto: full
+          build_scope: image-only
+
+      - name: Install build dependencies
+        env:
+          USE_CCACHE: ${{ inputs.ccache }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          pkgs=(bc device-tree-compiler zip unzip)
+          if [[ "$USE_CCACHE" == "true" ]]; then
+            pkgs+=(ccache)
+          fi
+          sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+          sudo curl --fail --location --retry 5 --retry-all-errors \
+            https://storage.googleapis.com/git-repo-downloads/repo \
+            --output /usr/local/bin/repo
+          sudo chmod 0755 /usr/local/bin/repo
+
+      - name: Resolve KernelSU LKM variant
+        id: ksu
+        env:
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
+        run: bash scripts/aospa_lkm.sh resolve-variant
+
+      - name: Sync AOSPA kernel manifest
+        env:
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          KERNEL_REF: ${{ inputs.kernel_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          MANIFEST_FILE="${RUNNER_TEMP:-/tmp}/manifest-${SOURCE_BRANCH}.xml"
+          OUT_MANIFEST="$MANIFEST_FILE" bash scripts/aospa_lkm.sh prepare-manifest
+          repo init --standalone-manifest -u "file://${MANIFEST_FILE}" --depth=1
+          repo sync --fail-fast -j8
+          test -d kernel_platform/xiaomi/sm8450
+          if [[ -n "$KERNEL_REF" ]]; then
+            bash scripts/aospa_lkm.sh checkout-kernel-ref
+          fi
+          cp -f lkm/build.sh kernel_platform/xiaomi/sm8450/build.sh
+          cp -f lkm/setlocalversion kernel_platform/xiaomi/sm8450/scripts/setlocalversion
+          chmod 755 kernel_platform/xiaomi/sm8450/build.sh kernel_platform/xiaomi/sm8450/scripts/setlocalversion
+          sed -i "s/^KERNEL_NAME=.*/KERNEL_NAME=\"${SOURCE_BRANCH}\"/" kernel_platform/xiaomi/sm8450/build.sh
+          mkdir -p device/xiaomi/marble-kernel/dtbs
+          printf 'SRC_ROOT=%s\n' "$GITHUB_WORKSPACE" > kernel_platform/xiaomi/sm8450/.build.rc
+
+      - name: Cache Clang toolchain
+        uses: actions/cache@v6
+        with:
+          path: kernel_platform/clang
+          key: aospa-lkm-${{ runner.os }}-clang-${{ env.CLANG_DIR }}
+
+      - name: Cache ccache
+        if: ${{ inputs.ccache }}
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: aospa-lkm-${{ runner.os }}-ccache-${{ inputs.source_branch }}-${{ env.CLANG_DIR }}-${{ matrix.ksu_variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            aospa-lkm-${{ runner.os }}-ccache-${{ inputs.source_branch }}-${{ env.CLANG_DIR }}-${{ matrix.ksu_variant }}-
+            aospa-lkm-${{ runner.os }}-ccache-${{ inputs.source_branch }}-${{ env.CLANG_DIR }}-
+
+      - name: Configure ccache
+        if: ${{ inputs.ccache }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cache/ccache"
+          {
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_MAXSIZE=4G"
+            echo "CCACHE_COMPRESS=1"
+            echo "CCACHE_NOHASHDIR=1"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          } >> "$GITHUB_ENV"
+          ccache --zero-stats
+
+      - name: Setup Clang
+        run: |
+          set -euo pipefail
+          mkdir -p kernel_platform/clang
+          cd kernel_platform/clang
+          if [[ ! -x "${CLANG_DIR}/bin/clang" ]]; then
+            git clone -n --depth=1 --filter=tree:0 -b main-kernel --single-branch \
+              https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 .
+            git sparse-checkout init --cone
+            git sparse-checkout set "${CLANG_DIR}"
+            git checkout
+          fi
+          test -x "${CLANG_DIR}/bin/clang"
+          "${CLANG_DIR}/bin/clang" --version | head -n1
+
+      - name: Setup selected KernelSU variant
+        if: ${{ steps.ksu.outputs.include_ksu == 'true' }}
+        env:
+          KSU_REPO: ${{ steps.ksu.outputs.repo }}
+          KSU_BRANCH: ${{ steps.ksu.outputs.branch }}
+          KSU_REF_OVERRIDE: ${{ inputs.ksu_ref }}
+        run: bash scripts/aospa_lkm.sh setup-ksu
+
+      - name: Setup NoMount
+        if: ${{ inputs.include_nomount }}
+        env:
+          NOMOUNT_REPO: ${{ env.NOMOUNT_REPO }}
+          NOMOUNT_REF_OVERRIDE: ${{ inputs.nomount_ref }}
+        run: bash scripts/aospa_lkm.sh setup-nomount
+
+      - name: Compile AOSPA LKM modules
+        env:
+          INCLUDE_KSU: ${{ steps.ksu.outputs.include_ksu }}
+          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
+          USE_CCACHE: ${{ inputs.ccache }}
+          DEBUG_MODE: ${{ inputs.debug_mode }}
+        run: bash scripts/aospa_lkm.sh build
+
+      - name: Repack flashable NoMount metamodule ZIP
+        if: ${{ inputs.include_nomount }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+        run: |
+          python3 scripts/lkm_repack_nomount.py \
+            --nomount-ko kernel_platform/xiaomi/sm8450/out/nomount.ko \
+            --source-branch "${SOURCE_BRANCH}" \
+            --vermagic "${LKM_VERMAGIC:-}" \
+            --nomount-repo "${NOMOUNT_REPO}" \
+            --nomount-tag "${NOMOUNT_TAG:-}" \
+            --nomount-ref "${NOMOUNT_REF:-}" \
+            --nomount-src-dir kernel_platform/xiaomi/sm8450/NoMount/kernel/src \
+            --config-file config/aospa-lkm.json
+
+      - name: Stage LKM outputs
+        env:
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
+          KSU_REPO: ${{ steps.ksu.outputs.repo }}
+          INCLUDE_KSU: ${{ steps.ksu.outputs.include_ksu }}
+          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
+          USE_CCACHE: ${{ inputs.ccache }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: bash scripts/aospa_lkm.sh stage
+
+      - name: Upload LKM artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.ksu.outputs.artifact_name }}
+          path: lkm-dist/
+          if-no-files-found: error
+          compression-level: 9
+          retention-days: 14
+
+      - name: Extract failure diagnostics
+        if: ${{ failure() }}
+        continue-on-error: true
+        env:
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
+        run: |
+          python3 scripts/extract_build_error.py \
+            --log build-output.log \
+            --telegram-out lkm-error.txt \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --title "AOSPA LKM (${KSU_VARIANT})" || true
+          if [[ -s lkm-error.txt ]]; then
+            err_line="$(head -n 3 lkm-error.txt | tr '\r\n' '  ')"
+            echo "ERROR_EXCERPT=${err_line}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload debug logs
+        if: ${{ failure() || inputs.debug_mode }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-lkm-${{ matrix.ksu_variant }}
+          path: |
+            build-output.log
+            kernel_platform/xiaomi/sm8450/out/.config
+            build-info.txt
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Notify Telegram
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          TELEGRAM_ADMIN_NOTIFY_SUCCESS: ${{ vars.TELEGRAM_ADMIN_NOTIFY_SUCCESS }}
+          TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID }}
+          JOB_STATUS: ${{ job.status }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          KSU_VARIANT: ${{ matrix.ksu_variant }}
+          INCLUDE_KSU: ${{ steps.ksu.outputs.include_ksu }}
+          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          KSU_VERSION: ${{ env.KSU_VERSION }}
+          LKM_VERMAGIC: ${{ env.LKM_VERMAGIC }}
+          NOMOUNT_TAG: ${{ env.NOMOUNT_TAG }}
+          NOMOUNT_KO_PATH: ${{ env.NOMOUNT_KO_PATH }}
+          KSU_BUNDLE_ZIP: ${{ env.KSU_BUNDLE_ZIP }}
+          NOMOUNT_ZIP_PATH: ${{ env.NOMOUNT_MODULE_ZIP }}
+          ERROR_EXCERPT: ${{ env.ERROR_EXCERPT }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          SEND_NOMOUNT_ZIP: ${{ inputs.ksu_variant != 'All' || matrix.ksu_variant == 'KernelSU-Official' }}
+        run: bash scripts/notify_lkm_telegram.sh
+
+  release:
+    name: Publish AOSPA LKM Release
+    needs: [prepare, build]
+    if: ${{ needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v7
+
+      - name: Download LKM artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: lkm-*
+
+      - name: Assemble release assets and notes
+        env:
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 scripts/lkm_release.py \
+            --artifacts-dir artifacts \
+            --release-dir release-assets \
+            --notes-file release-notes.md
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          RUN_NUMBER: ${{ github.run_number }}
+          DRAFT_RELEASE: ${{ inputs.draft_release }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(release-assets/*)
+          shopt -u nullglob
+          [[ "${#assets[@]}" -gt 0 ]] || { echo "No release assets found" >&2; exit 1; }
+          tag="lkm-${SOURCE_BRANCH}-r${RUN_NUMBER}"
+          title="AOSPA Marble LKM (${SOURCE_BRANCH} | ${KSU_VARIANT} | r${RUN_NUMBER})"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+            gh release edit "$tag" --title "$title" --notes-file release-notes.md
+          else
+            extra=()
+            [[ "$DRAFT_RELEASE" == "true" ]] && extra+=(--draft)
+            gh release create "$tag" "${assets[@]}" --title "$title" --notes-file release-notes.md "${extra[@]}"
+          fi
