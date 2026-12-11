@@ -225,6 +225,77 @@ class AutoRetryTests(unittest.TestCase):
         md = arr.render_step_summary(rep)
         self.assertIn("\\| pipe", md)
 
+    def test_dispatches_lto_thin_fallback_from_plan_env_when_reproduce_json_missing(self) -> None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "plan.env",
+                "\n".join(
+                    [
+                        "DEVICE='marble'",
+                        "SOURCE_KEY='aospa-shadedark'",
+                        "MANAGER='kernelsu-next'",
+                        "MANAGER_LIST='kernelsu-next'",
+                        "SUSFS_REQUESTED='true'",
+                        "SUSFS_REF='45a057536ddba12fd59fb583a8f5375f83be703e'",
+                        "ENABLE_NOMOUNT='true'",
+                        "NOMOUNT_REF='v2.3.1'",
+                        "ENABLE_DROIDSPACES='true'",
+                        "EXTRA_KCONFIG='ntsync, mglru'",
+                        "TOOLCHAIN='android-r596125'",
+                        "LTO='full'",
+                        "BUILD_SCOPE='image-only'",
+                        "UNAME_HASH='true'",
+                    ]
+                )
+                + "\n",
+            )
+        responses = {
+            "/actions/runs/9005/jobs": {
+                "jobs": [
+                    {
+                        "id": 705,
+                        "name": "Build AOSPA (kernelsu-next)",
+                        "conclusion": "failure",
+                        "steps": [{"name": "Build Kernel", "status": "in_progress", "conclusion": None}],
+                    }
+                ]
+            },
+            "/check-runs/705/annotations": [],
+            "/actions/runs/9005/artifacts": {
+                "artifacts": [{"expired": False, "archive_download_url": "https://example.invalid/plan-only.zip"}]
+            },
+            "example.invalid/plan-only.zip": buf.getvalue(),
+            "/actions/runs/9005": {
+                "id": 9005,
+                "run_number": 71,
+                "name": "Build Kernel AOSPA",
+                "path": ".github/workflows/build-aospa.yml",
+                "conclusion": "failure",
+                "run_attempt": 1,
+                "head_branch": "main",
+            },
+        }
+        posted: list[tuple[str, dict | None]] = []
+        rep = arr.evaluate_and_retry(
+            "o/r",
+            "9005",
+            fallback_lto_thin=True,
+            getter=self._make_getter(responses),
+            poster=lambda u, payload=None, **kw: (posted.append((u, payload)) or (204, "")),
+        )
+        self.assertEqual(rep["action"], "dispatched-thin")
+        self.assertEqual(len(posted), 1)
+        assert posted[0][1] is not None
+        inp = posted[0][1]["inputs"]
+        self.assertEqual(inp["lto"], "thin")
+        self.assertEqual(inp["build_kernelsu_next"], "true")
+        self.assertEqual(inp["build_kernelsu"], "false")
+        self.assertEqual(inp["susfs"], "stable")
+        self.assertEqual(inp["nomount"], "stable")
+        self.assertEqual(inp["droidspaces"], "true")
+        self.assertEqual(inp["extra_kconfig"], "ntsync, mglru")
+
 
 if __name__ == "__main__":
     unittest.main()

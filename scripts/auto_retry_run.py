@@ -10,12 +10,15 @@ attempt >= max_attempts.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
+import shlex
 import sys
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any, Callable
 
@@ -118,6 +121,123 @@ def _workflow_basename(run: dict[str, Any]) -> str:
     return Path(raw).name if raw else ""
 
 
+def _parse_plan_env(raw_text: str) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for line in raw_text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, raw_val = line.partition("=")
+        key = key.strip()
+        if not key:
+            continue
+        try:
+            parts = shlex.split(raw_val, posix=True)
+            parsed[key] = parts[0] if len(parts) == 1 else " ".join(parts)
+        except ValueError:
+            parsed[key] = raw_val.strip().strip("'\"")
+    return parsed
+
+
+def _plan_env_to_repro_item(plan: dict[str, str], wf_file: str) -> dict[str, Any] | None:
+    """Reconstruct workflow dispatch inputs from release/plan.env when reproduce.json was not produced yet."""
+    if not plan or str(plan.get("LTO") or "").strip().lower() != "full":
+        return None
+    inputs: dict[str, str] = {"device": plan.get("DEVICE") or "marble", "lto": "full"}
+    src_key = str(plan.get("SOURCE_KEY") or "").strip()
+    if wf_file == "build-custom.yml":
+        fetch = str(plan.get("FETCH") or "manifest").strip()
+        inputs["custom_type"] = fetch
+        if fetch == "manifest":
+            repo = str(plan.get("MANIFEST_REPO") or "").strip()
+            ref = str(plan.get("MANIFEST_REF") or "").strip()
+            inputs["custom_source"] = f"{repo}#{ref}" if repo and ref and "#" not in repo else repo
+            if plan.get("KERNEL_PATH"):
+                inputs["custom_path"] = str(plan["KERNEL_PATH"])
+        else:
+            repo = str(plan.get("KERNEL_REPO") or "").strip()
+            ref = str(plan.get("KERNEL_REF") or "").strip()
+            inputs["custom_source"] = f"{repo}#{ref}" if repo and ref and "#" not in repo else repo
+    elif wf_file == "build-aosp.yml" and src_key:
+        inputs["kernel_source"] = src_key
+
+    if plan.get("SOURCE_REF_OVERRIDE"):
+        inputs["source_ref"] = str(plan["SOURCE_REF_OVERRIDE"])
+
+    mgr_tokens = [
+        m.strip().lower()
+        for m in re.split(r"[,\s]+", str(plan.get("MANAGER_LIST") or plan.get("MANAGER") or ""))
+        if m.strip() and m.strip().lower() != "none"
+    ]
+    for mk, cb in dispatch_reproduce.MGR_CHECKBOX_MAP.items():
+        inputs[cb] = "true" if mk in mgr_tokens else "false"
+
+    susfs_req = str(plan.get("SUSFS_REQUESTED") or "").strip().lower() == "true"
+    if susfs_req:
+        inputs["susfs"] = "stable" if str(plan.get("SUSFS_REF") or "").strip() else "latest"
+    else:
+        inputs["susfs"] = "none"
+
+    if str(plan.get("ENABLE_NOMOUNT") or "").strip().lower() == "true":
+        nm_ref = str(plan.get("NOMOUNT_REF") or "").strip()
+        inputs["nomount"] = "dev" if nm_ref in {"", "dev", "main"} else "stable"
+    else:
+        inputs["nomount"] = "none"
+
+    inputs["droidspaces"] = "true" if str(plan.get("ENABLE_DROIDSPACES") or "").strip().lower() == "true" else "false"
+    if plan.get("EXTRA_KCONFIG"):
+        inputs["extra_kconfig"] = str(plan["EXTRA_KCONFIG"])
+    if plan.get("TOOLCHAIN"):
+        inputs["toolchain"] = str(plan["TOOLCHAIN"])
+    if plan.get("BUILD_SCOPE"):
+        inputs["build_scope"] = str(plan["BUILD_SCOPE"])
+    if plan.get("KERNEL_NAME"):
+        inputs["kernel_name"] = str(plan["KERNEL_NAME"])
+    if str(plan.get("UNAME_HASH") or "").strip().lower() == "false":
+        inputs["uname_hash"] = "false"
+    if wf_file != "build-aospa.yml" and plan.get("UNAME_RUN_ID") and str(plan["UNAME_RUN_ID"]).lower() != "auto":
+        inputs["uname_run_id"] = str(plan["UNAME_RUN_ID"])
+    if str(plan.get("BUILD_BOOT_IMG") or "").strip().lower() == "true":
+        inputs["build_boot_img"] = "true"
+    return {"workflow": wf_file, "inputs": inputs}
+
+
+def _load_plan_env_fallback_items(
+    repository: str,
+    run_id: str,
+    wf_file: str,
+    *,
+    token: str = "",
+    getter: Callable[..., bytes | str] | None = None,
+) -> list[dict[str, Any]]:
+    url = f"https://api.github.com/repos/{repository}/actions/runs/{run_id}/artifacts?per_page=30"
+    payload = gh_http.http_get_json(url, token=token, user_agent=USER_AGENT, getter=getter)
+    artifacts = payload.get("artifacts") if isinstance(payload, dict) else None
+    if not isinstance(artifacts, list):
+        return []
+    fetch_bytes = getter or (lambda u, **kw: gh_http.http_get_bytes(u, user_agent=USER_AGENT, **kw))
+    headers = gh_http.github_headers(token, user_agent=USER_AGENT)
+    items: list[dict[str, Any]] = []
+    for art in sorted(artifacts, key=lambda a: str(a.get("name") or "") if isinstance(a, dict) else ""):
+        if not isinstance(art, dict) or art.get("expired"):
+            continue
+        dl_url = str(art.get("archive_download_url") or "")
+        if not dl_url:
+            continue
+        blob = fetch_bytes(dl_url, headers=headers)
+        if isinstance(blob, str):
+            blob = blob.encode("utf-8")
+        with zipfile.ZipFile(io.BytesIO(blob)) as zf:
+            for member in zf.infolist():
+                if Path(member.filename).name != "plan.env" or member.file_size > 256 * 1024:
+                    continue
+                plan = _parse_plan_env(zf.read(member).decode("utf-8", errors="replace"))
+                item = _plan_env_to_repro_item(plan, wf_file)
+                if item is not None:
+                    items.append(item)
+    return items
+
+
 def evaluate_and_retry(
     repository: str,
     run_id: str,
@@ -217,6 +337,13 @@ def evaluate_and_retry(
             repro_items = dispatch_reproduce.load_from_run_id(repository, clean_id, **load_kw)
         except (Exception, SystemExit):  # noqa: BLE001
             repro_items = []
+        if not repro_items:
+            try:
+                repro_items = _load_plan_env_fallback_items(
+                    repository, clean_id, wf_file, token=token, getter=getter
+                )
+            except (Exception, SystemExit):  # noqa: BLE001
+                repro_items = []
         full_lto_items: list[tuple[str, dict[str, str]]] = []
         for it in repro_items:
             raw_in = dict(it.get("inputs") or {})
