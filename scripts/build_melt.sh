@@ -116,12 +116,14 @@ if $with_ksu; then
   echo 'obj-y += kernelsu/kernel/' >> "${KDIR}/drivers/Makefile"
 
   if $with_susfs; then
-    cp -f "${SUSFS_REPO}"/kernel_patches/fs/* "${KDIR}/fs/"
-    cp -f "${SUSFS_REPO}"/kernel_patches/include/linux/* "${KDIR}/include/linux/"
+    cp -a "${SUSFS_REPO}/kernel_patches/fs/." "${KDIR}/fs/"
+    cp -a "${SUSFS_REPO}/kernel_patches/include/linux/." "${KDIR}/include/linux/"
     git apply "${SUSFS_REPO}/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch"
-    sed -e 's|a/kernel/|a/drivers/kernelsu/kernel/|g' \
-        -e 's|b/kernel/|b/drivers/kernelsu/kernel/|g' \
-        "${SUSFS_REPO}/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch" | git apply
+    if ! grep -q '^config KSU_SUSFS$' "${KDIR}/drivers/kernelsu/kernel/Kconfig"; then
+      sed -e 's|a/kernel/|a/drivers/kernelsu/kernel/|g' \
+          -e 's|b/kernel/|b/drivers/kernelsu/kernel/|g' \
+          "${SUSFS_REPO}/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch" | git apply
+    fi
   fi
 fi
 
@@ -195,5 +197,7 @@ if [ -f "$IMAGE" ]; then
   elif $with_ksu; then out_name="Image_ksu"
   fi
   cp -f "$IMAGE" "${OUTPUT_DIR}/${out_name}"
-  [ -f "${KDIR}/out/vmlinux.symvers" ] && cp -f "${KDIR}/out/vmlinux.symvers" "${OUTPUT_DIR}/${out_name}_vmlinux.symvers"
+  if [ -f "${KDIR}/out/vmlinux.symvers" ]; then
+    cp -f "${KDIR}/out/vmlinux.symvers" "${OUTPUT_DIR}/${out_name}_vmlinux.symvers"
+  fi
 fi

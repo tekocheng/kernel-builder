@@ -136,10 +136,12 @@ apply_susfs() {
     fi
     apply_patch "${KERNEL_DIR}" "${kernel_patch}" \
       || die "SUSFS kernel patch failed for ${SUSFS_BRANCH}. Check ${kernel_patch}"
+    cp -a "${susfs_dir}/kernel_patches/fs/." "${KERNEL_DIR}/fs/"
+    cp -a "${susfs_dir}/kernel_patches/include/linux/." "${KERNEL_DIR}/include/linux/"
   fi
-  cp -a "${susfs_dir}/kernel_patches/fs/." "${KERNEL_DIR}/fs/"
-  cp -a "${susfs_dir}/kernel_patches/include/linux/." "${KERNEL_DIR}/include/linux/"
-  if [[ -f "${susfs_dir}/kernel_patches/include/linux/susfs.h" ]]; then
+  if [[ -f "${KERNEL_DIR}/include/linux/susfs.h" ]]; then
+    grep -m1 'SUSFS_VERSION' "${KERNEL_DIR}/include/linux/susfs.h" | tee "${RELEASE}/susfs-version.txt" || true
+  elif [[ -f "${susfs_dir}/kernel_patches/include/linux/susfs.h" ]]; then
     grep -m1 'SUSFS_VERSION' "${susfs_dir}/kernel_patches/include/linux/susfs.h" | tee "${RELEASE}/susfs-version.txt" || true
   fi
 }

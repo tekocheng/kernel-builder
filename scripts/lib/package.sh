@@ -66,7 +66,8 @@ package_boot_img() {
 bundle_ntsync_extra() {
   local ak_dir="$1"
   local cfg_file="${2:-${KERNEL_DIR}/out/.config}"
-  if [[ -f "${cfg_file}" && -f "${ROOT}/ak3/extras/ntsync.sh" ]] && grep -Eq '^CONFIG_NTSYNC=(y|m)$' "${cfg_file}"; then
+  # Only bundle extras/ntsync.sh when CONFIG_NTSYNC=y (built-in); AK3 does not install/load ntsync.ko.
+  if [[ -f "${cfg_file}" && -f "${ROOT}/ak3/extras/ntsync.sh" ]] && grep -Eq '^CONFIG_NTSYNC=y$' "${cfg_file}"; then
     mkdir -p "${ak_dir}/extras"
     cp -f "${ROOT}/ak3/extras/ntsync.sh" "${ak_dir}/extras/ntsync.sh"
     chmod 755 "${ak_dir}/extras/ntsync.sh"
@@ -83,7 +84,7 @@ package_zip() {
   [[ "${ENABLE_NOMOUNT}" == "true" ]] && nm_tag="nm-on"
   [[ "${ENABLE_SUSFS}" == "true" ]] && susfs_tag="susfs"
   local version
-  version="$(tr -d '\n' < "${RELEASE}/susfs-version.txt" 2>/dev/null || true)"
+  version="$(sed -n 's/.*"\([^"]*\)".*/\1/p' "${RELEASE}/susfs-version.txt" 2>/dev/null | head -n 1 || true)"
   local string="${DEVICE} ${SOURCE_DISPLAY}"
   [[ -n "${KERNEL_NAME}" ]] && string="${string} (${KERNEL_NAME#-})"
   string="${string} ${MANAGER_DISPLAY} ${susfs_tag} ${nm_tag}"

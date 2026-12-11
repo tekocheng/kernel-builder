@@ -30,14 +30,14 @@ PATCH_VBMETA_FLAG=auto;
 split_boot;
 
 # SHA1_STOCK is written by the builder. bs_patches/managers.txt lists the menu entries.
-[ -f $AKHOME/bs_patches/sha1.env ] || abort "! Missing bs_patches/sha1.env";
-. $AKHOME/bs_patches/sha1.env;
+[ -f "$AKHOME/bs_patches/sha1.env" ] || abort "! Missing bs_patches/sha1.env";
+. "$AKHOME/bs_patches/sha1.env";
 
 KEYCODE_UP=42;
 KEYCODE_DOWN=41;
 KEY_TIMEOUT=20;
 
-sha1() { $BIN/magiskboot sha1 "$1"; }
+sha1() { "$BIN/magiskboot" sha1 "$1"; }
 
 # ask_yes_no "<line>" ["<line>" ...]
 # Vol+ returns 0 (yes). Vol- returns 1 (no). No key within KEY_TIMEOUT seconds
@@ -46,6 +46,10 @@ sha1() { $BIN/magiskboot sha1 "$1"; }
 ask_yes_no() {
   local rc1 rc2;
 
+  if [ ! -x "$BIN/keycheck" ]; then
+    ui_print "- No volume key support; using No.";
+    return 1;
+  fi;
   ui_print " ";
   while [ $# != 0 ]; do
     ui_print "# $1";
@@ -55,12 +59,16 @@ ask_yes_no() {
   ui_print "# Vol+ = Yes, Vol- = No (no key in ${KEY_TIMEOUT}s = No).";
   while true; do
     # The first call reads the key press, the second one the key release.
-    timeout $KEY_TIMEOUT $BIN/keycheck </dev/null; rc1=$?;
+    timeout "$KEY_TIMEOUT" "$BIN/keycheck" </dev/null; rc1=$?;
     case $rc1 in
       $KEYCODE_UP|$KEYCODE_DOWN) ;;
       *) ui_print "- No key pressed. Using No."; return 1;;
     esac;
-    timeout $KEY_TIMEOUT $BIN/keycheck </dev/null; rc2=$?;
+    timeout "$KEY_TIMEOUT" "$BIN/keycheck" </dev/null; rc2=$?;
+    case $rc2 in
+      $KEYCODE_UP|$KEYCODE_DOWN) ;;
+      *) ui_print "- No key release detected. Using No."; return 1;;
+    esac;
     [ "$rc1" = "$rc2" ] || continue;
     if [ "$rc2" = "$KEYCODE_UP" ]; then
       ui_print "- You chose Yes.";
@@ -73,14 +81,14 @@ ask_yes_no() {
 
 # apply_patch <image> <from sha1> <to sha1> <patch>
 apply_patch() {
-  local img=$1 from=$2 to=$3 patch=$4 now;
+  local img="$1" from="$2" to="$3" patch="$4" now;
 
-  now=$(sha1 $img);
+  now="$(sha1 "$img")";
   [ "$now" = "$to" ] && return 0;
-  [ "$now" = "$from" ] || abort "! $(basename $img) does not match the expected stock image.";
-  $BIN/hpatchz -f $img $patch $img.new >/dev/null 2>&1 || abort "! hpatchz failed on $(basename $patch).";
-  mv -f $img.new $img;
-  [ "$(sha1 $img)" = "$to" ] || abort "! Patched image checksum mismatch.";
+  [ "$now" = "$from" ] || abort "! $(basename "$img") does not match the expected stock image.";
+  "$BIN/hpatchz" -f "$img" "$patch" "$img.new" >/dev/null 2>&1 || abort "! hpatchz failed on $(basename "$patch").";
+  mv -f "$img.new" "$img";
+  [ "$(sha1 "$img")" = "$to" ] || abort "! Patched image checksum mismatch.";
 }
 
 # pick_manager: ask about each manager in bs_patches/managers.txt, in order.
@@ -90,7 +98,7 @@ apply_patch() {
 pick_manager() {
   local key display sha_m sha_s;
 
-  [ -f $AKHOME/bs_patches/managers.txt ] || return 1;
+  [ -f "$AKHOME/bs_patches/managers.txt" ] || return 1;
 
   # Show the exact manager variants that were packaged into this ZIP. The list
   # is generated from successfully built variants, not from the global config.
@@ -103,45 +111,45 @@ pick_manager() {
     else
       ui_print " - $display";
     fi;
-  done < $AKHOME/bs_patches/managers.txt;
+  done < "$AKHOME/bs_patches/managers.txt";
   ui_print " - Stock (no root manager) is used if all are skipped.";
   ui_print "Vol- skips to the next manager; Vol+ selects the current manager.";
 
   while IFS=';' read -r key display sha_m sha_s; do
     [ -n "$key" ] || continue;
-    [ -f $AKHOME/bs_patches/$key.p ] || continue;
+    [ -f "$AKHOME/bs_patches/$key.p" ] || continue;
     if ask_yes_no \
         "Install the kernel with $display built in?" \
         "Vol- moves on. No to every choice installs the plain kernel."; then
-      use_patch=$AKHOME/bs_patches/$key.p;
-      target_sha1=$sha_m;
-      if [ "$sha_s" != "-" ] && [ -f $AKHOME/bs_patches/$key-susfs.p ] && ask_yes_no \
+      use_patch="$AKHOME/bs_patches/$key.p";
+      target_sha1="$sha_m";
+      if [ "$sha_s" != "-" ] && [ -f "$AKHOME/bs_patches/$key-susfs.p" ] && ask_yes_no \
           "Add SUSFS on top of $display?" \
           "Vol- keeps $display without SUSFS."; then
-        use_patch=$AKHOME/bs_patches/$key-susfs.p;
-        target_sha1=$sha_s;
+        use_patch="$AKHOME/bs_patches/$key-susfs.p";
+        target_sha1="$sha_s";
       fi;
       return 0;
     fi;
-  done < $AKHOME/bs_patches/managers.txt;
+  done < "$AKHOME/bs_patches/managers.txt";
   return 1;
 }
 
 # @include common.sh
 
-[ -s $AKHOME/Image ] || abort "! Missing Image.";
-[ "$(sha1 $AKHOME/Image)" = "$SHA1_STOCK" ] || abort "! Kernel image is corrupted!";
+[ -s "$AKHOME/Image" ] || abort "! Missing Image.";
+[ "$(sha1 "$AKHOME/Image")" = "$SHA1_STOCK" ] || abort "! Kernel image is corrupted!";
 
 use_patch=;
 target_sha1=;
 pick_manager || true;
 
-if [ "$use_patch" ]; then
+if [ -n "$use_patch" ]; then
   ui_print " ";
   ui_print "- Patching kernel image...";
-  apply_patch $AKHOME/Image $SHA1_STOCK $target_sha1 $use_patch;
+  apply_patch "$AKHOME/Image" "$SHA1_STOCK" "$target_sha1" "$use_patch";
 fi;
-rm -rf $AKHOME/bs_patches;
+rm -rf "$AKHOME/bs_patches";
 
 backup_current_boot;
 show_flash_info;

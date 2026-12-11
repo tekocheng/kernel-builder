@@ -76,12 +76,17 @@ backup_current_boot() {
 extract_kernel_ver() {
   local target="$1" raw=""
   [ -s "$target" ] || return 0
-  raw="$(strings "$target" 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
-  if [ -z "$raw" ]; then
-    raw="$(gzip -dc "$target" 2>/dev/null | strings 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
+  if command -v strings >/dev/null 2>&1; then
+    raw="$(strings "$target" 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
+    if [ -z "$raw" ]; then
+      raw="$(gzip -dc "$target" 2>/dev/null | strings 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
+    fi
   fi
   if [ -z "$raw" ]; then
-    raw="$(grep -a 'Linux version [0-9]' "$target" 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
+    raw="$(tr '\0' '\n' < "$target" 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
+  fi
+  if [ -z "$raw" ]; then
+    raw="$(gzip -dc "$target" 2>/dev/null | tr '\0' '\n' 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
   fi
   [ -n "$raw" ] && printf '%s\n' "$raw"
 }
@@ -154,6 +159,13 @@ confirm_major_change() {
         return 1;;
     esac;
     timeout "$timeout_s" "$keybin" </dev/null; rc2=$?;
+    case $rc2 in
+      42|41) ;;
+      *)
+        ui_print "- No key release detected. Aborting.";
+        ui_print "- To force without volume keys: touch $override and flash again.";
+        return 1;;
+    esac;
     [ "$rc1" = "$rc2" ] || continue;
     if [ "$rc2" = "42" ]; then
       ui_print "- Confirmed. Continuing with $new_mm.";
@@ -207,9 +219,19 @@ handle_ntsync_boot_script() {
         return 0;;
     esac;
     timeout "$timeout_s" "$keybin" </dev/null; rc2=$?;
+    case $rc2 in
+      42|41) ;;
+      *)
+        ui_print "- No key release detected. Skipping NTSYNC boot script.";
+        return 0;;
+    esac;
     [ "$rc1" = "$rc2" ] || continue;
     if [ "$rc2" = "42" ]; then
       ui_print "- You chose Yes.";
+      if [ "$service_dir" = "/data/adb/service.d" ] && [ ! -d "/data/adb" ]; then
+        ui_print "- Warning: /data/adb not found (is /data decrypted and KernelSU/Magisk installed?). Skipping.";
+        return 0;
+      fi;
       if mkdir -p "$service_dir" 2>/dev/null && cp -f "$src" "$target" 2>/dev/null && chmod 0755 "$target" 2>/dev/null; then
         ui_print "- Installed $target";
         if [ -e "$dev_node" ]; then

@@ -7,6 +7,13 @@ set -euo pipefail
 stage="${1:-}"
 [[ -n "${stage}" ]] || { echo "::error::usage: pzqqt_ci.sh <stage>" >&2; exit 1; }
 
+trim_ws() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "${s}"
+}
+
 clone_ksu_repo() {
   local repo="$1" ref="$2" dest="$3"
   rm -rf "${dest}"
@@ -71,8 +78,10 @@ configure_bouquet_defconfig() {
 
 stage_resolve() {
   local variant="${INPUT_VARIANT}"
-  local melt_release_zip_url melt_ak3_mode="" default_kernel_ref ak3_repo default_ak3_ref variant_label melt_choice
-  melt_release_zip_url="$(printf '%s' "${INPUT_MELT_RELEASE_ZIP_URL:-}" | xargs)"
+  local melt_release_zip_url melt_ak3_mode="" default_kernel_ref ak3_repo default_ak3_ref variant_label melt_choice var_melt_url var_melt_lc
+  melt_release_zip_url="$(trim_ws "${INPUT_MELT_RELEASE_ZIP_URL:-}")"
+  var_melt_url="$(trim_ws "${VAR_MELT_RELEASE_ZIP_URL:-}")"
+  var_melt_lc="${var_melt_url,,}"
 
   case "${variant}" in
     bouquet)
@@ -93,8 +102,12 @@ stage_resolve() {
       if [[ "${melt_choice}" == "none" || "${melt_choice}" == "off" || "${melt_choice}" == "osm0sis" ]]; then
         melt_release_zip_url=""
       elif [[ -z "${melt_release_zip_url}" || "${melt_choice}" == "auto" ]]; then
-        if [[ -n "${VAR_MELT_RELEASE_ZIP_URL:-}" ]]; then
-          melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py --resolve-url "${VAR_MELT_RELEASE_ZIP_URL}")"
+        if [[ -n "${var_melt_url}" && "${var_melt_lc}" != "auto" ]]; then
+          if [[ "${var_melt_lc}" == "none" || "${var_melt_lc}" == "off" || "${var_melt_lc}" == "osm0sis" ]]; then
+            melt_release_zip_url=""
+          else
+            melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py --resolve-url "${var_melt_url}")"
+          fi
         else
           melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py \
             --resolve-url auto \
@@ -123,11 +136,11 @@ stage_resolve() {
   esac
 
   local kernel_ref ak3_ref kernel_name extra_kconfig ksu_repo custom_localversion=""
-  kernel_ref="$(printf '%s' "${INPUT_KERNEL_REF:-}" | xargs)"
-  ak3_ref="$(printf '%s' "${INPUT_AK3_REF:-}" | xargs)"
-  kernel_name="$(printf '%s' "${INPUT_KERNEL_NAME:-}" | xargs)"
+  kernel_ref="$(trim_ws "${INPUT_KERNEL_REF:-}")"
+  ak3_ref="$(trim_ws "${INPUT_AK3_REF:-}")"
+  kernel_name="$(trim_ws "${INPUT_KERNEL_NAME:-}")"
   extra_kconfig="$(python3 scripts/apply_extra_kconfig.py --validate-only --spec "${INPUT_EXTRA_KCONFIG:-}")"
-  ksu_repo="$(printf '%s' "${INPUT_KSU_REPO:-}" | xargs)"
+  ksu_repo="$(trim_ws "${INPUT_KSU_REPO:-}")"
 
   kernel_ref="${kernel_ref:-${default_kernel_ref}}"
   ak3_ref="${ak3_ref:-${default_ak3_ref}}"
@@ -221,7 +234,8 @@ if susfs_enabled:
     susfs_ref = susfs_ref_override or ch_susfs_ref
     pinned_ksu = ch.get("ksu_refs", {}).get(susfs_branch) or ch.get("ksu_ref", "")
     if pinned_ksu and ksu_repo.lower() == "tiann/kernelsu" and (
-        ksu_ref == "main" or (ch_susfs_ref and susfs_ref == ch_susfs_ref)
+        (not susfs_ref_override and ksu_ref == "main")
+        or (bool(susfs_ref_override) and bool(ch_susfs_ref) and susfs_ref == ch_susfs_ref)
     ):
         susfs_ksu_ref = pinned_ksu
 
@@ -385,6 +399,9 @@ stage_build_ksu() {
   if [[ "${ksu_ver}" =~ ^[0-9]+$ ]]; then
     printf '%s\n' "${ksu_ver}" > release/manager-version.txt
   fi
+  if [[ -f pzqqt-kernel/out/.config ]]; then
+    cp -f pzqqt-kernel/out/.config "${RUNNER_TEMP:-/tmp}/pzqqt-ksu.config"
+  fi
 }
 
 stage_build_susfs() {
@@ -460,6 +477,12 @@ stage_build_susfs() {
 }
 
 stage_record_stats() {
+  # If SUSFS failed under susfs_continue_on_error=true, restore the last good KSU .config
+  # so kernel-audit.json never falsely reports CONFIG_KSU_SUSFS=y.
+  if [[ ! -s "${DIST_DIR}/Image_susfs" && -f "${RUNNER_TEMP:-/tmp}/pzqqt-ksu.config" ]]; then
+    mkdir -p pzqqt-kernel/out
+    cp -f "${RUNNER_TEMP:-/tmp}/pzqqt-ksu.config" pzqqt-kernel/out/.config
+  fi
   local -a stats_args=(--output release/build-stats.json --start-epoch "${BUILD_START_EPOCH:-0}")
   if [[ "${INPUT_CCACHE}" == "true" ]]; then
     local ccache_file="${RUNNER_TEMP:-/tmp}/ccache-stats.txt"
@@ -584,7 +607,7 @@ stage_package() {
 
     cp -f ak3/tools-extra/hpatchz ak3/tools-extra/keycheck pzqqt-ak3/tools/
     chmod 755 pzqqt-ak3/tools/hpatchz pzqqt-ak3/tools/keycheck
-    if [[ -f pzqqt-kernel/out/.config && -f ak3/extras/ntsync.sh ]] && grep -Eq '^CONFIG_NTSYNC=(y|m)$' pzqqt-kernel/out/.config; then
+    if [[ -f pzqqt-kernel/out/.config && -f ak3/extras/ntsync.sh ]] && grep -Eq '^CONFIG_NTSYNC=y$' pzqqt-kernel/out/.config; then
       mkdir -p pzqqt-ak3/extras
       cp -f ak3/extras/ntsync.sh pzqqt-ak3/extras/ntsync.sh
       chmod 755 pzqqt-ak3/extras/ntsync.sh

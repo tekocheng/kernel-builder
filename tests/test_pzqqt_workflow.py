@@ -410,6 +410,86 @@ class PzqqtWorkflowTests(unittest.TestCase):
             ).stdout.strip()
             self.assertEqual(fallback_out, "30003")
 
+    def test_pzqqt_and_melt_audit_regressions(self) -> None:
+        patch_cfg = json.loads((ROOT / "config" / "patch.json").read_text(encoding="utf-8"))
+        stable = patch_cfg["susfs"]["channels"]["stable"]
+        stable_susfs_ref = stable["refs"]["gki-android12-5.10"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gh_out = Path(tmp) / "out.txt"
+            gh_env = Path(tmp) / "env.txt"
+            base_env = {
+                **os.environ,
+                "GITHUB_OUTPUT": str(gh_out),
+                "GITHUB_ENV": str(gh_env),
+                "GITHUB_REPOSITORY": "tekocheng/kernel-builder",
+                "INPUT_VARIANT": "bouquet",
+                "INPUT_TOOLCHAIN": "llvm-slim-23.1.7",
+                "INPUT_KSU_REPO": "tiann/KernelSU",
+                "INPUT_SUSFS": "stable",
+            }
+            # 1. Explicit custom ksu_ref with blank susfs_ref must NOT be overridden by stable ksu pin.
+            gh_out.write_text("", encoding="utf-8")
+            gh_env.write_text("", encoding="utf-8")
+            res1 = subprocess.run(
+                ["bash", str(PZQQT_CI), "resolve"],
+                cwd=ROOT,
+                env={**base_env, "INPUT_KSU_REF": "v1.0.5", "INPUT_SUSFS_REF": ""},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res1.returncode, 0, res1.stderr)
+            self.assertIn("susfs_ksu_ref=\n", gh_out.read_text(encoding="utf-8"))
+
+            # 2. Explicit custom susfs_ref with default ksu_ref=main must NOT force old stable ksu pin.
+            gh_out.write_text("", encoding="utf-8")
+            gh_env.write_text("", encoding="utf-8")
+            res2 = subprocess.run(
+                ["bash", str(PZQQT_CI), "resolve"],
+                cwd=ROOT,
+                env={**base_env, "INPUT_KSU_REF": "main", "INPUT_SUSFS_REF": "deadbeef" * 5},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertIn("susfs_ksu_ref=\n", gh_out.read_text(encoding="utf-8"))
+            self.assertNotIn(f"susfs_ref={stable_susfs_ref}", gh_out.read_text(encoding="utf-8"))
+
+        # 3. prepare_marble_melt Pass 2 skips osm0sis-menu fallback releases and allows './'
+        import sys as _sys
+        _sys.path.insert(0, str(ROOT / "scripts"))
+        import prepare_marble_melt as prep
+
+        self.assertTrue(prep._is_safe_relpath("./"))
+        self.assertTrue(prep._is_safe_relpath("."))
+        url = prep._pick_melt_asset_url(
+            [
+                {
+                    "draft": False,
+                    "tag_name": "marble-melt-r9",
+                    "body": "| **AnyKernel3** | `osm0sis/AnyKernel3@master` (boot-image menu) |",
+                    "assets": [
+                        {
+                            "name": "Melt-marble-ci-20261211-abc.zip",
+                            "browser_download_url": "https://github.com/tekocheng/kernel-builder/releases/download/marble-melt-r9/Melt-marble-ci-20261211-abc.zip",
+                        }
+                    ],
+                },
+                {
+                    "draft": False,
+                    "tag_name": "marble-melt-r8",
+                    "body": "| **AnyKernel3** | `Pzqqt/AnyKernel3@Marble-Melt` (full modules + DTB) |",
+                    "assets": [
+                        {
+                            "name": "Melt-marble-ci-20261210-def.zip",
+                            "browser_download_url": "https://github.com/tekocheng/kernel-builder/releases/download/marble-melt-r8/Melt-marble-ci-20261210-def.zip",
+                        }
+                    ],
+                },
+            ]
+        )
+        self.assertTrue(url.endswith("Melt-marble-ci-20261210-def.zip"))
+
 
 if __name__ == "__main__":
     unittest.main()

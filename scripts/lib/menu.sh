@@ -195,7 +195,7 @@ package_patch_zip() {
   build_hdiffz
 
   local version
-  version="$(tr -d '\n' < "${RELEASE}/susfs-version.txt" 2>/dev/null || true)"
+  version="$(sed -n 's/.*"\([^"]*\)".*/\1/p' "${RELEASE}/susfs-version.txt" 2>/dev/null | head -n 1 || true)"
   local string="${DEVICE} ${SOURCE_DISPLAY}"
   [[ -n "${KERNEL_NAME}" ]] && string="${string} (${KERNEL_NAME#-})"
   string="${string} menu: ${MANAGER_DISPLAY}"

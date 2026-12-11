@@ -148,6 +148,11 @@ def _pick_melt_asset_url(releases: list[dict], *, seed_tag: str = DEFAULT_MELT_S
                     return validate_release_zip_url(dl_url)
 
     for release in non_drafts:
+        body = str(release.get("body") or "")
+        # Skip fallback osm0sis-menu Melt releases in Pass 2 so a repo without melt-seed
+        # does not self-poison future auto-discovery runs.
+        if "(boot-image menu)" in body or "osm0sis/AnyKernel3" in body:
+            continue
         for asset in release.get("assets") or []:
             if not isinstance(asset, dict):
                 continue
@@ -257,6 +262,8 @@ def _is_safe_relpath(raw_path: str) -> bool:
         return False
     if re.match(r"^[A-Za-z]:", normalized):
         return False
+    if normalized in {".", "./"}:
+        return True
     parts = [part for part in normalized.split("/") if part not in {"", "."}]
     if not parts or any(part == ".." for part in parts):
         return False
@@ -338,7 +345,13 @@ def _inspect_7z_archive(seven_zip: str, archive: Path) -> None:
             raise PrepareError(f"Symlink entry not allowed inside {archive.name}: {entry_path!r}")
         mode_val = entry.get("Mode", "").strip()
         attrs_val = entry.get("Attributes", "").strip()
-        if mode_val.startswith("l") or " l" in f" {attrs_val}":
+        # Reject POSIX symlink mode ('l...') and Windows reparse-point attribute ('L').
+        win_attrs = attrs_val.split()[0] if attrs_val else ""
+        if (
+            mode_val.startswith("l")
+            or " l" in f" {attrs_val}"
+            or (win_attrs.isupper() and "L" in win_attrs)
+        ):
             raise PrepareError(f"Symlink mode not allowed inside {archive.name}: {entry_path!r}")
 
     for raw_line in proc.stdout.splitlines():

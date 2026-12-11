@@ -16,8 +16,8 @@ DEVICE="${DEVICE:-marble}"
 KERNEL_NAME="${KERNEL_NAME:-}"
 UNAME_HASH="${UNAME_HASH:-true}"
 UNAME_RUN_ID="${UNAME_RUN_ID:-auto}"
-USE_UNAME_HASH="${USE_UNAME_HASH:-true}"
-USE_UNAME_RUN_ID="${USE_UNAME_RUN_ID:-auto}"
+USE_UNAME_HASH="${USE_UNAME_HASH:-${UNAME_HASH}}"
+USE_UNAME_RUN_ID="${USE_UNAME_RUN_ID:-${UNAME_RUN_ID}}"
 USE_UNAME_STYLE="${USE_UNAME_STYLE:-default}"
 case "${USE_UNAME_STYLE}" in
   default|aospa) ;;
@@ -165,7 +165,7 @@ esac
 
 if [[ "${LTO}" == "full" && "${RESOLVE_ONLY:-}" != "1" ]]; then
   case "${BUILD_STAGE}" in
-    all|build-kernel|menu-stock|menu-manager)
+    all|build-kernel|menu-stock|menu-manager|menu-package)
       mem_kb="$(awk '/^(MemTotal|SwapTotal):/ {sum += $2} END {print sum + 0}' /proc/meminfo 2>/dev/null || echo 0)"
       if (( mem_kb < 30 * 1024 * 1024 )); then
         log "::warning::LTO=full needs about 30 GB of RAM plus swap (this machine has $((mem_kb / 1024 / 1024)) GB). Using thin instead."
