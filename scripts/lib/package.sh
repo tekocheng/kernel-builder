@@ -63,6 +63,17 @@ package_boot_img() {
   log "Packaged GKI v4 boot image: ${out_name}"
 }
 
+bundle_ntsync_extra() {
+  local ak_dir="$1"
+  local cfg_file="${2:-${KERNEL_DIR}/out/.config}"
+  if [[ -f "${cfg_file}" && -f "${ROOT}/ak3/extras/ntsync.sh" ]] && grep -Eq '^CONFIG_NTSYNC=(y|m)$' "${cfg_file}"; then
+    mkdir -p "${ak_dir}/extras"
+    cp -f "${ROOT}/ak3/extras/ntsync.sh" "${ak_dir}/extras/ntsync.sh"
+    chmod 755 "${ak_dir}/extras/ntsync.sh"
+    log "Bundled optional NTSYNC boot script (extras/ntsync.sh)"
+  fi
+}
+
 package_zip() {
   local ak="${ROOT}/ak3-work"
   rm -rf "${ak}"
@@ -99,6 +110,7 @@ package_zip() {
     cp -f "${ROOT}/ak3/tools-extra/keycheck" "${ak}/tools/keycheck"
     chmod 755 "${ak}/tools/keycheck"
   fi
+  bundle_ntsync_extra "${ak}" "${KERNEL_DIR}/out/.config"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
   local name="${DEVICE}-${SOURCE_KEY}-${MANAGER}-${BUILD_DATE}.zip"
   (

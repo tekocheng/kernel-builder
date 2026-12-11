@@ -163,3 +163,64 @@ confirm_major_change() {
     return 1;
   done;
 }
+
+# handle_ntsync_boot_script
+# When this ZIP carries extras/ntsync.sh (kernel built with CONFIG_NTSYNC=y|m), ask via Vol+/Vol-
+# whether to install /data/adb/service.d/ntsync.sh (chmod 0666 /dev/ntsync on boot for Winlator/Wine).
+# When this ZIP does NOT carry extras/ntsync.sh (kernel built without NTSYNC), silently remove any
+# leftover /data/adb/service.d/ntsync.sh so switching to a non-NTSYNC kernel leaves /data/adb clean.
+handle_ntsync_boot_script() {
+  local service_dir target src dev_node timeout_s keybin rc1 rc2;
+  service_dir="${NTSYNC_SERVICE_DIR:-/data/adb/service.d}";
+  target="${service_dir}/ntsync.sh";
+  src="${AKHOME:-.}/extras/ntsync.sh";
+  dev_node="${NTSYNC_DEV_NODE:-/dev/ntsync}";
+
+  if [ ! -f "$src" ]; then
+    if [ -f "$target" ]; then
+      rm -f "$target" 2>/dev/null || true;
+    fi;
+    return 0;
+  fi;
+
+  timeout_s="${NTSYNC_KEY_TIMEOUT:-15}";
+  keybin="${BIN:-${AKHOME:-.}/tools}/keycheck";
+  if [ ! -x "$keybin" ]; then
+    ui_print " ";
+    ui_print "- No volume key support; skipping optional NTSYNC boot script.";
+    return 0;
+  fi;
+
+  ui_print " ";
+  ui_print "# Install NTSYNC auto-permission boot script?";
+  ui_print "# Notes:";
+  ui_print "# Installs $target (chmod 0666 /dev/ntsync on boot)";
+  ui_print "# so Winlator / Wine apps can access /dev/ntsync without root.";
+  ui_print "#";
+  ui_print "# Vol+ = Yes, Vol- = No (no key in ${timeout_s}s = No).";
+  while true; do
+    timeout "$timeout_s" "$keybin" </dev/null; rc1=$?;
+    case $rc1 in
+      42|41) ;;
+      *)
+        ui_print "- No key pressed. Skipping NTSYNC boot script.";
+        return 0;;
+    esac;
+    timeout "$timeout_s" "$keybin" </dev/null; rc2=$?;
+    [ "$rc1" = "$rc2" ] || continue;
+    if [ "$rc2" = "42" ]; then
+      ui_print "- You chose Yes.";
+      if mkdir -p "$service_dir" 2>/dev/null && cp -f "$src" "$target" 2>/dev/null && chmod 0755 "$target" 2>/dev/null; then
+        ui_print "- Installed $target";
+        if [ -e "$dev_node" ]; then
+          chmod 0666 "$dev_node" 2>/dev/null || true;
+        fi;
+      else
+        ui_print "- Warning: could not write $target (is /data decrypted?). Continuing.";
+      fi;
+      return 0;
+    fi;
+    ui_print "- You chose No. Skipping NTSYNC boot script.";
+    return 0;
+  done;
+}

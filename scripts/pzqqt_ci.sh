@@ -584,6 +584,11 @@ stage_package() {
 
     cp -f ak3/tools-extra/hpatchz ak3/tools-extra/keycheck pzqqt-ak3/tools/
     chmod 755 pzqqt-ak3/tools/hpatchz pzqqt-ak3/tools/keycheck
+    if [[ -f pzqqt-kernel/out/.config && -f ak3/extras/ntsync.sh ]] && grep -Eq '^CONFIG_NTSYNC=(y|m)$' pzqqt-kernel/out/.config; then
+      mkdir -p pzqqt-ak3/extras
+      cp -f ak3/extras/ntsync.sh pzqqt-ak3/extras/ntsync.sh
+      chmod 755 pzqqt-ak3/extras/ntsync.sh
+    fi
     rm -rf pzqqt-ak3/.git pzqqt-ak3/README.md "pzqqt-ak3/"*.placeholder
     (
       cd pzqqt-ak3

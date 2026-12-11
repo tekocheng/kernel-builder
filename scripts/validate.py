@@ -473,6 +473,7 @@ def validate() -> list[str]:
     require("# @include common.sh" in patch_template, "ak3/anykernel-patch.sh must include common.sh")
     for tool in ("hpatchz", "keycheck"):
         require((ROOT / "ak3" / "tools-extra" / tool).is_file(), f"Missing ak3/tools-extra/{tool}")
+    require((ROOT / "ak3" / "extras" / "ntsync.sh").is_file(), "Missing ak3/extras/ntsync.sh")
 
     for script in (
         "scripts/plan.py",

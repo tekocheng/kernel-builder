@@ -251,6 +251,107 @@ class AnyKernelTemplateTests(unittest.TestCase):
             self.assertIn("Restore: fastboot flash boot_a ", ok_run.stdout)
             self.assertEqual(list((backup_base / "marble-kernel-backup").glob("*.tmp")), [])
 
+    def test_handle_ntsync_boot_script_install_skip_and_silent_cleanup(self) -> None:
+        common_text = (ROOT / "ak3" / "common.sh").read_text(encoding="utf-8")
+        ntsync_src = ROOT / "ak3" / "extras" / "ntsync.sh"
+        self.assertTrue(ntsync_src.is_file())
+        self.assertIn("handle_ntsync_boot_script;", TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("handle_ntsync_boot_script;", (ROOT / "ak3" / "anykernel-patch.sh").read_text(encoding="utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            ak_home = t / "ak"
+            tools_dir = ak_home / "tools"
+            extras_dir = ak_home / "extras"
+            tools_dir.mkdir(parents=True)
+            extras_dir.mkdir(parents=True)
+            (extras_dir / "ntsync.sh").write_text(ntsync_src.read_text(encoding="utf-8"), encoding="utf-8")
+
+            service_dir = t / "adb" / "service.d"
+            fake_dev = t / "dev_ntsync"
+            fake_dev.write_text("", encoding="utf-8")
+            fake_dev.chmod(0o600)
+
+            keycheck = tools_dir / "keycheck"
+            keycheck.write_text("#!/bin/sh\nexit \"${STUB_KEY:-42}\"\n", encoding="utf-8")
+            keycheck.chmod(0o755)
+
+            # 1. Vol+ (42) installs service.d/ntsync.sh (0755) and chmods dev node to 0666
+            yes_run = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'NTSYNC_SERVICE_DIR="{service_dir}"\n'
+                        f'NTSYNC_DEV_NODE="{fake_dev}"\n'
+                        'NTSYNC_KEY_TIMEOUT="5"\n'
+                        'export STUB_KEY="42"\n'
+                        f"{common_text}\n"
+                        "handle_ntsync_boot_script\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            installed = service_dir / "ntsync.sh"
+            self.assertTrue(installed.is_file())
+            self.assertEqual(installed.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(fake_dev.stat().st_mode & 0o777, 0o666)
+            self.assertIn("Installed", yes_run.stdout)
+
+            # 2. Vol- (41) skips installing without touching service.d
+            installed.unlink()
+            no_run = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'NTSYNC_SERVICE_DIR="{service_dir}"\n'
+                        f'NTSYNC_DEV_NODE="{fake_dev}"\n'
+                        'NTSYNC_KEY_TIMEOUT="5"\n'
+                        'export STUB_KEY="41"\n'
+                        f"{common_text}\n"
+                        "handle_ntsync_boot_script\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertFalse(installed.exists())
+            self.assertIn("Skipping NTSYNC boot script", no_run.stdout)
+
+            # 3. Non-NTSYNC ZIP (no extras/ntsync.sh) silently removes leftover service.d/ntsync.sh
+            installed.write_text("#!/system/bin/sh\nchmod 0666 /dev/ntsync\n", encoding="utf-8")
+            (extras_dir / "ntsync.sh").unlink()
+            silent_run = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'NTSYNC_SERVICE_DIR="{service_dir}"\n'
+                        f'NTSYNC_DEV_NODE="{fake_dev}"\n'
+                        f"{common_text}\n"
+                        "handle_ntsync_boot_script\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertFalse(installed.exists(), "Non-NTSYNC kernel flash must silently remove leftover ntsync.sh")
+            self.assertEqual(silent_run.stdout.strip(), "", "Cleanup must be completely silent")
+
 
 if __name__ == "__main__":
     unittest.main()

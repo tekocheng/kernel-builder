@@ -251,6 +251,7 @@ package_patch_zip() {
 
   cp -f "${ROOT}/ak3/tools-extra/hpatchz" "${ROOT}/ak3/tools-extra/keycheck" "${ak}/tools/"
   chmod 755 "${ak}/tools/hpatchz" "${ak}/tools/keycheck"
+  bundle_ntsync_extra "${ak}" "${KERNEL_DIR}/out/.config"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
   local name="${DEVICE}-${SOURCE_KEY}-multi-${BUILD_DATE}.zip"
   (
