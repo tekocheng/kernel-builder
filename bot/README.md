@@ -17,7 +17,7 @@ To ensure strangers cannot trigger builds on your repository, the bot only respo
 1. Open: https://github.com/settings/personal-access-tokens/new
 2. **Token name**: `kernel-builder-tg-bot`
 3. **Expiration**: choose your preferred lifetime (e.g. 90 days or 1 year).
-4. **Repository access**: select **Only select repositories** → pick `tekocheng/kernel-builder` (or your fork).
+4. **Repository access**: select **Only select repositories** → pick `tekocheng/kernel-builder`.
 5. **Permissions → Repository permissions**:
    - **Actions** → set to **Read and write** *(no other permissions are needed!)*.
 6. Click **Generate token** and copy the token starting with `github_pat_...`.
@@ -43,7 +43,7 @@ To ensure strangers cannot trigger builds on your repository, the bot only respo
 | `TELEGRAM_WEBHOOK_SECRET` | **Secret** | Any random secret string you choose, e.g. `kb_secret_98421xYz` (letters, digits, `_`, `-`) |
 | `ALLOWED_USER_IDS` | **Secret** | Your Telegram User ID from Step 1 (comma-separated for multiple admins) |
 | `GH_TOKEN` | **Secret** | The `github_pat_...` token from Step 2 |
-| `GH_REPO` | **Text** | `tekocheng/kernel-builder` *(change if using your own fork)* |
+| `GH_REPO` | **Text** | `tekocheng/kernel-builder` |
 
 3. Click **Deploy / Save**.
 

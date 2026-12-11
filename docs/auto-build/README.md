@@ -11,7 +11,7 @@
 
 ## Quick Setup (Step by Step)
 
-Scheduled runs are **disabled by default** so forks never burn Actions minutes unexpectedly.
+Scheduled runs are **disabled by default** so Actions minutes are never burned unexpectedly.
 
 ### Step 1 — Open GitHub Repository Variables
 1. Open your repository on GitHub.

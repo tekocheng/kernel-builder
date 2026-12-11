@@ -8,9 +8,9 @@
 [![Linux: 5.10 & 6.6](https://img.shields.io/badge/Linux-5.10%20%26%206.6%20GKI-informational)](#included-kernel-sources)
 [![License: WTFPL](https://img.shields.io/badge/License-WTFPL-blue.svg)](LICENSE)
 
-All-in-one, **zero-edit forkable** GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475) — easily extensible to other Android devices via `config/devices/*.env`.
+All-in-one GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475) — easily extensible to other Android devices via `config/devices/*.env`.
 
-### Why Use or Fork This Builder?
+### Highlights
 - **9 Ready-to-Build ROM Trees**: Paranoid Android (`AOSPA`), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Lunaris, `Bouquet` (AOSP), and `Melt` (HyperOS) — plus **Build Kernel Custom** for any Git repo or repo manifest.
 - **4 Root Managers + Multi-Manager Volume-Key Menu**: `KernelSU` (official), `KernelSU-Next`, `SukiSU-Nova`, and `BakaSU` — build single ZIPs or pack Stock + multiple managers + SUSFS into one compact **HDiffPatch** interactive menu ZIP.
 - **Built-In Patch Ecosystem**: **SUSFS** (`stable` with auto-pinned official KernelSU, or `latest`), **NoMount**, **Droidspaces** (kABI-safe container patches), **28 Kconfig presets & 1-word bundles** (`daily`, `gaming`, `winlator`, `container`, `otg_pro`, `bbr`, `ntsync`, `mglru`, `ntfs3`, `gamepads`, `uinput_uhid`, `usb_eth`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), config-driven `patches/optional/` (`config/optional-patches.json`), and local `patches/` with automated daily pre-flight conflict checks.
@@ -19,19 +19,18 @@ All-in-one, **zero-edit forkable** GitHub Actions kernel builder for **Poco F5 /
 
 ---
 
-## Fork & Make It Yours in 2 Minutes
+## Quick Setup
 
-You can fork this repository and build your own branded kernels **without editing a single source file**:
+Configure optional features in **Settings → Secrets and variables → Actions** without editing code:
 
-1. Click **Fork** at the top-right of GitHub, then open your fork's **Actions** tab and enable workflows.
-2. *(Optional — Custom Build Identity)* Go to **Settings → Secrets and variables → Actions → Variables** and add:
+1. *(Optional — Custom Build Identity)* Under **Variables**, add:
    - `KBUILD_BUILD_USER` — your username in `/proc/version` (e.g. `myname`, overrides `marble.env` and source defaults).
    - `KBUILD_BUILD_HOST` — your build host name (e.g. `build-host`).
-3. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (supports comma-separated targets and `chat_id:topic_id` for forum supergroups).
-4. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_PUBLISH`).
-5. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Interactive Build Composer**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** at `https://<your-user>.github.io/<your-repo>/` (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
-6. *(Optional — Full HyperOS Melt Flasher)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a Release tagged `melt-seed` in your fork (auto-discovered by `build-pzqqt.yml`).
-7. Open **Actions**, choose a workflow below, and click **Run workflow**.
+2. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (supports comma-separated targets and `chat_id:topic_id` for forum supergroups).
+3. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_PUBLISH`).
+4. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Interactive Build Composer**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
+5. *(Optional — Full HyperOS Melt Flasher)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a Release tagged `melt-seed` (auto-discovered by `build-pzqqt.yml`).
+6. Open **Actions**, choose a workflow below, and click **Run workflow**.
 
 ---
 

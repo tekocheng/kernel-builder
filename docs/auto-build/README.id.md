@@ -11,7 +11,7 @@
 
 ## Setup Cepat (Langkah demi Langkah)
 
-Jadwal otomatis **mati secara default** agar fork tidak menghabiskan kuota Actions tanpa sengaja.
+Jadwal otomatis **mati secara default** agar kuota Actions tidak terpakai tanpa sengaja.
 
 ### Langkah 1 — Buka Repository Variables di GitHub
 1. Buka repositori kamu di GitHub.

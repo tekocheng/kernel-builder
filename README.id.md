@@ -8,9 +8,9 @@
 [![Linux: 5.10 & 6.6](https://img.shields.io/badge/Linux-5.10%20%26%206.6%20GKI-informational)](#sumber-kernel-yang-tersedia)
 [![License: WTFPL](https://img.shields.io/badge/License-WTFPL-blue.svg)](LICENSE)
 
-Builder kernel GitHub Actions serba ada dan **siap-fork tanpa edit kode** untuk **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475) — mudah dikembangkan ke perangkat Android lain lewat `config/devices/*.env`.
+Builder kernel GitHub Actions serba ada untuk **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475) — mudah dikembangkan ke perangkat Android lain lewat `config/devices/*.env`.
 
-### Kenapa Memakai atau Fork Builder Ini?
+### Fitur Utama
 - **9 Tree ROM Siap Build**: Paranoid Android (`AOSPA`), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Lunaris, `Bouquet` (AOSP), dan `Melt` (HyperOS) — ditambah **Build Kernel Custom** untuk repo Git atau repo manifest apa pun.
 - **4 Root Manager + Menu Multi-Manager Tombol Volume**: `KernelSU` (resmi), `KernelSU-Next`, `SukiSU-Nova`, dan `BakaSU` — bisa build ZIP tunggal atau gabungkan Stock + banyak manager + SUSFS dalam satu ZIP menu interaktif **HDiffPatch** yang ringkas.
 - **Ekosistem Patch Bawaan**: **SUSFS** (`stable` dengan pin otomatis KernelSU resmi, atau `latest`), **NoMount**, **Droidspaces** (patch container aman-kABI), **28 preset Kconfig & bundle 1-kata** (`daily`, `gaming`, `winlator`, `container`, `otg_pro`, `bbr`, `ntsync`, `mglru`, `ntfs3`, `gamepads`, `uinput_uhid`, `usb_eth`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), `patches/optional/` berbasis config (`config/optional-patches.json`), serta `patches/` lokal dengan cek konflik harian otomatis.
@@ -19,19 +19,18 @@ Builder kernel GitHub Actions serba ada dan **siap-fork tanpa edit kode** untuk 
 
 ---
 
-## Fork & Jadikan Milikmu dalam 2 Menit
+## Konfigurasi Cepat
 
-Kamu bisa fork repositori ini dan build kernel dengan branding sendiri **tanpa mengedit satu pun file kode**:
+Atur fitur opsional melalui **Settings → Secrets and variables → Actions** tanpa perlu mengedit kode:
 
-1. Klik **Fork** di kanan atas GitHub, lalu buka tab **Actions** pada fork kamu dan aktifkan workflows.
-2. *(Opsional — Identitas Build Kustom)* Buka **Settings → Secrets and variables → Actions → Variables** dan tambahkan:
+1. *(Opsional — Identitas Build Kustom)* Di menu **Variables**, tambahkan:
    - `KBUILD_BUILD_USER` — nama user di `/proc/version` (mis. `namamu`, menimpa default `marble.env` & source).
    - `KBUILD_BUILD_HOST` — nama host build kamu (mis. `build-host`).
-3. *(Opsional — Pengiriman Telegram)* Di menu **Secrets**, tambahkan `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` (mendukung daftar dipisah koma dan format `chat_id:topic_id` untuk topik supergroup forum).
-4. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_PUBLISH`).
-5. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **QR code**, dan **Trees & Presets** di `https://<user-kamu>.github.io/<repo-kamu>/` (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[🌐 Hub]` di Telegram).
-6. *(Opsional — Flasher Melt HyperOS Lengkap)* Upload file seed `Melt*.zip` / `Glow*.zip` ke sebuah Release bertag `melt-seed` di fork kamu (dideteksi otomatis oleh `build-pzqqt.yml`).
-7. Buka tab **Actions**, pilih workflow di bawah ini, lalu klik **Run workflow**.
+2. *(Opsional — Pengiriman Telegram)* Di menu **Secrets**, tambahkan `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` (mendukung daftar dipisah koma dan format `chat_id:topic_id` untuk topik supergroup forum).
+3. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_PUBLISH`).
+4. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **QR code**, dan **Trees & Presets** (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[🌐 Hub]` di Telegram).
+5. *(Opsional — Flasher Melt HyperOS Lengkap)* Upload file seed `Melt*.zip` / `Glow*.zip` ke sebuah Release bertag `melt-seed` (dideteksi otomatis oleh `build-pzqqt.yml`).
+6. Buka tab **Actions**, pilih workflow di bawah ini, lalu klik **Run workflow**.
 
 ---
 

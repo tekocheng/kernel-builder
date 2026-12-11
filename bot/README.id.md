@@ -17,7 +17,7 @@ Supaya orang lain tidak bisa memicu build di repo kamu, bot hanya merespons User
 1. Buka: https://github.com/settings/personal-access-tokens/new
 2. Isi **Token name**: `kernel-builder-tg-bot`
 3. **Expiration**: pilih sesuai keinginan (misal 90 hari atau 1 tahun).
-4. **Repository access**: pilih **Only select repositories** → pilih `tekocheng/kernel-builder` (atau fork kamu).
+4. **Repository access**: pilih **Only select repositories** → pilih `tekocheng/kernel-builder`.
 5. **Permissions → Repository permissions**:
    - **Actions** → pilih **Read and write** *(cukup ini saja, tidak perlu izin lain!)*.
 6. Klik **Generate token** lalu salin token yang diawali `github_pat_...`.
@@ -44,7 +44,7 @@ Supaya orang lain tidak bisa memicu build di repo kamu, bot hanya merespons User
 | `TELEGRAM_WEBHOOK_SECRET` | **Secret** | Password acak buatanmu sendiri, misal `kb_secret_98421xYz` (huruf/angka/`_`/`-` saja) |
 | `ALLOWED_USER_IDS` | **Secret** | Telegram User ID dari Langkah 1 (bisa lebih dari satu, pisahkan koma) |
 | `GH_TOKEN` | **Secret** | Token `github_pat_...` dari Langkah 2 |
-| `GH_REPO` | **Text** | `tekocheng/kernel-builder` *(ganti jika pakai fork lain)* |
+| `GH_REPO` | **Text** | `tekocheng/kernel-builder` |
 
 3. Klik **Deploy / Save** agar secret aktif.
 
