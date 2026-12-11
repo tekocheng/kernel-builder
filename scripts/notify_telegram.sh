@@ -20,6 +20,7 @@ is_false_flag() {
 TELEGRAM_BOT_TOKEN="$(trim_ws "${TELEGRAM_BOT_TOKEN:-}")"
 TELEGRAM_CHAT_ID="$(trim_ws "${TELEGRAM_CHAT_ID:-}")"
 TELEGRAM_ADMIN_CHAT_ID="$(trim_ws "${TELEGRAM_ADMIN_CHAT_ID:-}")"
+ORIGINAL_CHAT_ID="${TELEGRAM_CHAT_ID}"
 
 # Route non-success alerts (started, failure, cancelled) to TELEGRAM_ADMIN_CHAT_ID when set,
 # keeping the public channel (TELEGRAM_CHAT_ID) strictly for finished successful ZIP releases.
@@ -91,6 +92,41 @@ hashtags_enabled="true"
 is_false_flag "${TELEGRAM_HASHTAGS:-true}" && hashtags_enabled="false"
 auto_pin_enabled="true"
 is_false_flag "${TELEGRAM_AUTO_PIN:-true}" && auto_pin_enabled="false"
+admin_notify_success_enabled="true"
+is_false_flag "${TELEGRAM_ADMIN_NOTIFY_SUCCESS:-true}" && admin_notify_success_enabled="false"
+
+maybe_dm_admin_on_success() {
+  [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" ]] || return 0
+  [[ -n "${TELEGRAM_ADMIN_CHAT_ID}" && "${admin_notify_success_enabled}" == "true" ]] || return 0
+  local -a orig_ids=() admin_ids=()
+  mapfile -t orig_ids < <(printf '%s\n' "${ORIGINAL_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
+  mapfile -t admin_ids < <(printf '%s\n' "${TELEGRAM_ADMIN_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
+  local raw_adm adm_target adm_topic raw_orig orig_base dup
+  for raw_adm in "${admin_ids[@]}"; do
+    adm_target="${raw_adm}"
+    adm_topic=""
+    if [[ "${raw_adm}" =~ ^([^:]+):([0-9]+)$ ]]; then
+      adm_target="${BASH_REMATCH[1]}"
+      adm_topic="${BASH_REMATCH[2]}"
+    fi
+    dup="false"
+    for raw_orig in "${orig_ids[@]}"; do
+      orig_base="${raw_orig}"
+      if [[ "${raw_orig}" =~ ^([^:]+):([0-9]+)$ ]]; then
+        orig_base="${BASH_REMATCH[1]}"
+      fi
+      if [[ "${orig_base,,}" == "${adm_target,,}" ]]; then
+        dup="true"
+        break
+      fi
+    done
+    [[ "${dup}" == "true" ]] && continue
+    echo "Telegram admin DM (success)"
+    NOTIFY_ONE_CHAT=1 NOTIFY_ADMIN_DM=1 TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_AUTO_PIN=false SEND_ZIP=false \
+      TELEGRAM_CHAT_ID="${adm_target}" TELEGRAM_TOPIC_ID="${adm_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" \
+      bash "${BASH_SOURCE[0]}" || true
+  done
+}
 
 mapped_topic="$(resolve_topic_from_map)"
 default_topic="${mapped_topic:-${TELEGRAM_TOPIC_ID:-${TELEGRAM_THREAD_ID:-}}}"
@@ -113,6 +149,7 @@ if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" =~ [,[:space:]] ]]; the
     fi
     NOTIFY_ONE_CHAT=1 TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
   done
+  maybe_dm_admin_on_success
   exit 0
 fi
 
@@ -139,7 +176,7 @@ zip_path=""
 zip_name=""
 if [[ "${JOB_STATUS:-unknown}" != "started" ]]; then
   uname_line="$(head -n1 "${release}/kernel-release.txt" 2>/dev/null || true)"
-  zip_path="$(find "${release}" -maxdepth 1 -name '*.zip' -print 2>/dev/null | head -n1)"
+  zip_path="$(find "${release}" -maxdepth 1 -name '*.zip' ! -name 'restore-boot-*' -print 2>/dev/null | head -n1)"
   zip_name="${zip_path##*/}"
 fi
 # The Bot API accepts uploads up to 50 MB. Stay a little below it.
@@ -440,11 +477,11 @@ fi
 
 reply_markup_json=""
 if [[ "${inline_buttons_enabled}" == "true" ]]; then
-  reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" 2>/dev/null <<'PY' || true
+  reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" "${NOTIFY_ADMIN_DM:-0}" 2>/dev/null <<'PY' || true
 import json
 import sys
 
-status, repo_url, run_url, ota_url, hub_url = [s.strip() for s in sys.argv[1:6]]
+status, repo_url, run_url, ota_url, hub_url, admin_dm = [s.strip() for s in sys.argv[1:7]]
 
 def is_https(u: str) -> bool:
     return u.startswith("https://") and len(u) > 10 and " " not in u
@@ -453,6 +490,8 @@ row: list[dict[str, str]] = []
 if status == "success":
     if is_https(repo_url):
         row.append({"text": "📦 Releases", "url": repo_url.rstrip("/") + "/releases"})
+    if admin_dm == "1" and is_https(run_url):
+        row.append({"text": "📋 Run Logs", "url": run_url})
     if is_https(ota_url):
         row.append({"text": "🔄 OTA", "url": ota_url})
     if is_https(hub_url):
@@ -657,6 +696,7 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_enabled}" == "true" &
     if send_document; then
       echo "Telegram notification sent with ${zip_name}"
       maybe_pin_last_message
+      maybe_dm_admin_on_success
       exit 0
     fi
     echo "::warning::Telegram zip upload failed; sending the text message instead"
@@ -667,6 +707,11 @@ if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_enabled}" == "true" &
   fi
 fi
 
+if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" && -n "${zip_name}" && -s "${zip_path}" ]]; then
+  dm_mib="$(awk -v b="$(stat -c%s "${zip_path}")" 'BEGIN { printf "%.1f MiB", b / 1048576 }')"
+  text+=$'\n'"ZIP: <code>$(html_escape "${zip_name}")</code> (${dm_mib})"
+fi
+
 [[ -n "${footer_lines}" ]] && text+=$'\n'"${footer_lines}"
 
 if send_message; then
@@ -675,4 +720,5 @@ if send_message; then
 else
   echo "::warning::Telegram notification failed"
 fi
+maybe_dm_admin_on_success
 exit 0

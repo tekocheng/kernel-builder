@@ -40,7 +40,11 @@ inputs:
     required: false
     default: ""
   telegram_admin_chat_id:
-    description: Optional admin/private Telegram chat ID for failure/cancel alerts (keeps public channel for ZIP releases)
+    description: Optional admin/private Telegram chat ID for start/failure/cancel alerts and success DM summaries (keeps public channel for ZIP releases)
+    required: false
+    default: ""
+  telegram_admin_notify_success:
+    description: Also send a concise completion DM to telegram_admin_chat_id when a build succeeds (default true)
     required: false
     default: ""
   telegram_auto_pin:
@@ -113,6 +117,7 @@ runs:
         TELEGRAM_BOT_TOKEN: ${{ inputs.telegram_bot_token }}
         TELEGRAM_CHAT_ID: ${{ inputs.telegram_chat_id }}
         TELEGRAM_ADMIN_CHAT_ID: ${{ inputs.telegram_admin_chat_id }}
+        TELEGRAM_ADMIN_NOTIFY_SUCCESS: ${{ inputs.telegram_admin_notify_success }}
         TELEGRAM_AUTO_PIN: ${{ inputs.telegram_auto_pin }}
         TELEGRAM_HASHTAGS: ${{ inputs.telegram_hashtags }}
         TELEGRAM_TOPIC_ID: ${{ inputs.telegram_topic_id }}

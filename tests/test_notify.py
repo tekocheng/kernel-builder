@@ -714,7 +714,7 @@ class NotifyTelegramTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             self.make_release(tmp)
-            # Success -> public channel (TELEGRAM_CHAT_ID) with public topic map
+            # Success -> public channel (TELEGRAM_CHAT_ID) with topic map + concise completion DM to admin
             res_ok = self.run_script(
                 tmp,
                 JOB_STATUS="success",
@@ -728,7 +728,27 @@ class NotifyTelegramTests(unittest.TestCase):
             args_ok = (tmp / "args.txt").read_text()
             self.assertIn("chat_id=-100PUBLIC", args_ok)
             self.assertIn("message_thread_id=12", args_ok)
-            self.assertNotIn("999ADMIN", args_ok)
+            self.assertIn("chat_id=999ADMIN", args_ok)
+            self.assertIn("ZIP: <code>marble-aospa-shadedark-r62.zip</code>", args_ok)
+
+            # Opt-out: TELEGRAM_ADMIN_NOTIFY_SUCCESS=false skips success DM to admin
+            sub_optout = tmp / "success_no_admin_dm"
+            sub_optout.mkdir()
+            self.make_release(sub_optout)
+            res_optout = self.run_script(
+                sub_optout,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="-100PUBLIC",
+                TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+                TELEGRAM_ADMIN_NOTIFY_SUCCESS="false",
+                TELEGRAM_TOPIC_MAP="aospa-shadedark=12",
+            )
+            self.assertEqual(res_optout.returncode, 0)
+            args_optout = (sub_optout / "args.txt").read_text()
+            self.assertIn("chat_id=-100PUBLIC", args_optout)
+            self.assertNotIn("999ADMIN", args_optout)
 
             # Started & failure -> admin chat only, without leaking public topic ID
             for status in ("started", "failure"):
