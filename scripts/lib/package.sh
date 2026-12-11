@@ -78,6 +78,7 @@ bundle_ntsync_extra() {
 bundle_tweaks_extra() {
   local ak_dir="$1"
   local cfg_file="${2:-${KERNEL_DIR}/out/.config}"
+  [[ "${ENABLE_POST_BOOT_TWEAKS:-false}" == "true" ]] || return 0
   [[ -f "${cfg_file}" ]] || return 0
   local has_mglru=0 has_bbr=0 has_zstd=0 has_lz4=0
   grep -Eq '^CONFIG_LRU_GEN=y$' "${cfg_file}" && has_mglru=1

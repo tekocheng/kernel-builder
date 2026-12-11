@@ -427,7 +427,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
             const rbTypo = parseRebuildCommand('tag1 manager=ksutypo');
             const rbSpaced = parseRebuildCommand('tag1 manager=ksu, ksu-next susfs=off override_extra_kconfig=ntsync, mglru');
             const drDs = parseDryRunCommand('los droidspaces=true');
-            const aospEvox = parseQuickCommand('aosp', 'evox tc=AUTO');
+            const aospEvox = parseQuickCommand('aosp', 'evox tc=AUTO tweaks');
 
             // 2. Long (>900 char) multi-ZIP release body SHA-256 extraction
             const pad = '| **Row** | ' + 'x'.repeat(120) + ' |\\n';
@@ -493,6 +493,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(out["drDs"]["inputs"]["droidspaces"], "true")
         self.assertEqual(out["aospEvox"]["inputs"]["kernel_source"], "evolutionx")
         self.assertEqual(out["aospEvox"]["inputs"]["toolchain"], "auto")
+        self.assertEqual(out["aospEvox"]["inputs"]["post_boot_tweaks"], "true")
         self.assertIn("222222222222", out["longSum"]["text"])
         self.assertNotIn("111111111111", out["longSum"]["text"])
         self.assertEqual(out["fetchAuths"], [True, False])

@@ -110,22 +110,23 @@ export function isAllowedUser(userId, env) {
 
 function defaultState(kind) {
   if (kind === "p") {
-    return { kind: "p", m: 1, s: "l", nm: "n", d: 0, l: "t", sc: "i", h: 1, dr: 0, k: 0 };
+    return { kind: "p", m: 1, s: "l", nm: "n", d: 0, l: "t", sc: "i", h: 1, dr: 0, tw: 0, k: 0 };
   }
   if (kind === "a") {
-    return { kind: "a", src: 0, m: 1, s: "l", nm: "n", d: 0, l: "t", sc: "m", h: 1, dr: 0, k: 0 };
+    return { kind: "a", src: 0, m: 1, s: "l", nm: "n", d: 0, l: "t", sc: "m", h: 1, dr: 0, tw: 0, k: 0 };
   }
-  return { kind: "z", v: "m", s: "l", h: 1, dr: 0, k: 0 };
+  return { kind: "z", v: "m", s: "l", h: 1, dr: 0, tw: 0, k: 0 };
 }
 
 export function encodeState(st, action = "") {
+  const twSuffix = st.tw ? "1" : "";
   let base;
   if (st.kind === "p") {
-    base = `p:${st.m}:${st.s}${st.nm}${st.d}${st.l}${st.sc}${st.h}${st.dr}:${st.k}`;
+    base = `p:${st.m}:${st.s}${st.nm}${st.d}${st.l}${st.sc}${st.h}${st.dr}${twSuffix}:${st.k}`;
   } else if (st.kind === "a") {
-    base = `a:${st.src}:${st.m}:${st.s}${st.nm}${st.d}${st.l}${st.sc}${st.h}${st.dr}:${st.k}`;
+    base = `a:${st.src}:${st.m}:${st.s}${st.nm}${st.d}${st.l}${st.sc}${st.h}${st.dr}${twSuffix}:${st.k}`;
   } else {
-    base = `z:${st.v}${st.s}${st.h}${st.dr}:${st.k}`;
+    base = `z:${st.v}${st.s}${st.h}${st.dr}${twSuffix}:${st.k}`;
   }
   return action ? `${base}:${action}` : base;
 }
@@ -137,12 +138,12 @@ export function decodeState(data) {
     const m = Number.parseInt(parts[1], 10);
     const f = parts[2];
     const k = Number.parseInt(parts[3], 10);
-    if (!Number.isInteger(m) || m < 1 || m > 15 || f.length !== 7) return null;
+    if (!Number.isInteger(m) || m < 1 || m > 15 || (f.length !== 7 && f.length !== 8)) return null;
     if (!Number.isInteger(k) || k < 0 || k > 15) return null;
-    const [s, nm, d, l, sc, h, dr] = f;
+    const [s, nm, d, l, sc, h, dr, tw = "0"] = f;
     if (!SUSFS_CODES[s] || !NOMOUNT_CODES[nm] || !LTO_CODES[l] || !SCOPE_CODES[sc]) return null;
     return {
-      state: { kind: "p", m, s, nm, d: d === "1" ? 1 : 0, l, sc, h: h === "0" ? 0 : 1, dr: dr === "1" ? 1 : 0, k },
+      state: { kind: "p", m, s, nm, d: d === "1" ? 1 : 0, l, sc, h: h === "0" ? 0 : 1, dr: dr === "1" ? 1 : 0, tw: tw === "1" ? 1 : 0, k },
       action: parts[4] || "",
     };
   }
@@ -152,23 +153,23 @@ export function decodeState(data) {
     const f = parts[3];
     const k = Number.parseInt(parts[4], 10);
     if (!Number.isInteger(src) || src < 0 || src >= AOSP_SOURCES.length) return null;
-    if (!Number.isInteger(m) || m < 1 || m > 15 || f.length !== 7) return null;
+    if (!Number.isInteger(m) || m < 1 || m > 15 || (f.length !== 7 && f.length !== 8)) return null;
     if (!Number.isInteger(k) || k < 0 || k > 15) return null;
-    const [s, nm, d, l, sc, h, dr] = f;
+    const [s, nm, d, l, sc, h, dr, tw = "0"] = f;
     if (!SUSFS_CODES[s] || !NOMOUNT_CODES[nm] || !LTO_CODES[l] || !SCOPE_CODES[sc]) return null;
     return {
-      state: { kind: "a", src, m, s, nm, d: d === "1" ? 1 : 0, l, sc, h: h === "0" ? 0 : 1, dr: dr === "1" ? 1 : 0, k },
+      state: { kind: "a", src, m, s, nm, d: d === "1" ? 1 : 0, l, sc, h: h === "0" ? 0 : 1, dr: dr === "1" ? 1 : 0, tw: tw === "1" ? 1 : 0, k },
       action: parts[5] || "",
     };
   }
   if (kind === "z" && parts.length >= 3) {
     const f = parts[1];
     const k = Number.parseInt(parts[2], 10);
-    if (f.length !== 4 || !Number.isInteger(k) || k < 0 || k > 15) return null;
-    const [v, s, h, dr] = f;
+    if ((f.length !== 4 && f.length !== 5) || !Number.isInteger(k) || k < 0 || k > 15) return null;
+    const [v, s, h, dr, tw = "0"] = f;
     if (!PZQQT_VARIANTS[v] || !SUSFS_CODES[s]) return null;
     return {
-      state: { kind: "z", v, s, h: h === "0" ? 0 : 1, dr: dr === "1" ? 1 : 0, k },
+      state: { kind: "z", v, s, h: h === "0" ? 0 : 1, dr: dr === "1" ? 1 : 0, tw: tw === "1" ? 1 : 0, k },
       action: parts[3] || "",
     };
   }
@@ -204,6 +205,8 @@ export function applyStateAction(st, action) {
     next.h = next.h ? 0 : 1;
   } else if (action === "dr") {
     next.dr = next.dr ? 0 : 1;
+  } else if (action === "tw") {
+    next.tw = next.tw ? 0 : 1;
   }
   return next;
 }
@@ -236,6 +239,7 @@ export function buildWorkflowPayload(st, overrides = {}) {
       lto: LTO_CODES[st.l],
       uname_hash: st.h ? "true" : "false",
       build_scope: SCOPE_CODES[st.sc],
+      post_boot_tweaks: st.tw ? "true" : "false",
       draft_release: st.dr ? "true" : "false",
     };
     if (overrides.source_ref) inputs.source_ref = overrides.source_ref;
@@ -264,6 +268,7 @@ export function buildWorkflowPayload(st, overrides = {}) {
       lto: LTO_CODES[st.l],
       uname_hash: st.h ? "true" : "false",
       build_scope: SCOPE_CODES[st.sc],
+      post_boot_tweaks: st.tw ? "true" : "false",
       draft_release: st.dr ? "true" : "false",
     };
     if (overrides.source_ref) inputs.source_ref = overrides.source_ref;
@@ -282,6 +287,7 @@ export function buildWorkflowPayload(st, overrides = {}) {
     susfs: SUSFS_CODES[st.s],
     uname_hash: st.h ? "true" : "false",
     extra_kconfig: extraKconfig,
+    post_boot_tweaks: st.tw ? "true" : "false",
     draft_release: st.dr ? "true" : "false",
   };
   if (overrides.kernel_ref) inputs.kernel_ref = overrides.kernel_ref;
@@ -345,6 +351,7 @@ export function renderMenu(st) {
           ],
           [
             { text: `Uname Hash: ${st.h ? "ON" : "OFF"}`, callback_data: encodeState(st, "h") },
+            { text: `Tweaks: ${st.tw ? "ON" : "OFF"}`, callback_data: encodeState(st, "tw") },
             { text: `Draft: ${st.dr ? "ON" : "OFF"}`, callback_data: encodeState(st, "dr") },
           ],
           kcRow,
@@ -372,7 +379,7 @@ export function renderMenu(st) {
     `Managers: ${managersFromMask(st.m).join(", ")}`,
     `Scope: ${SCOPE_CODES[st.sc]} · LTO: ${LTO_CODES[st.l]}`,
     `SUSFS: ${SUSFS_CODES[st.s]} · NoMount: ${NOMOUNT_CODES[st.nm]} · Droidspaces: ${st.d ? "ON" : "OFF"}`,
-    `Hash: ${st.h ? "ON" : "OFF"} · Draft: ${st.dr ? "ON" : "OFF"} · Kconfig: ${kcText}`,
+    `Hash: ${st.h ? "ON" : "OFF"} · Tweaks: ${st.tw ? "ON" : "OFF"} · Draft: ${st.dr ? "ON" : "OFF"} · Kconfig: ${kcText}`,
   ].join("\n");
 
   const rows = [];
@@ -392,6 +399,7 @@ export function renderMenu(st) {
     ],
     [
       { text: `Hash: ${st.h ? "ON" : "OFF"}`, callback_data: encodeState(st, "h") },
+      { text: `Tweaks: ${st.tw ? "ON" : "OFF"}`, callback_data: encodeState(st, "tw") },
       { text: `Draft: ${st.dr ? "ON" : "OFF"}`, callback_data: encodeState(st, "dr") },
     ],
     kcRow,
@@ -493,6 +501,14 @@ export function parseQuickCommand(cmd, argsText) {
       st.h = 0;
       continue;
     }
+    if (low === "tweaks" || low === "post_boot_tweaks") {
+      st.tw = 1;
+      continue;
+    }
+    if (low === "notweaks") {
+      st.tw = 0;
+      continue;
+    }
     const eq = raw.indexOf("=");
     if (eq === -1) {
       return { error: `Argumen tidak dikenal: '${raw}'` };
@@ -527,6 +543,8 @@ export function parseQuickCommand(cmd, argsText) {
       st.h = valLow === "false" || valLow === "0" || valLow === "off" ? 0 : 1;
     } else if (key === "draft" || key === "draft_release") {
       st.dr = valLow === "true" || valLow === "1" || valLow === "on" ? 1 : 0;
+    } else if (key === "tweaks" || key === "post_boot_tweaks") {
+      st.tw = valLow === "true" || valLow === "1" || valLow === "on" || valLow === "yes" ? 1 : 0;
     } else if (key === "kconfig" || key === "extra_kconfig") {
       const cleaned = val
         .split(",")

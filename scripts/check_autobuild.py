@@ -204,6 +204,7 @@ def resolve_upstream_state(
     uname_hash: bool = True,
     lto: str = "thin",
     build_boot_img: bool = False,
+    post_boot_tweaks: bool = False,
     resolver=ls_remote_sha,
     manifest_resolver=resolve_manifest_kernel_target,
 ) -> dict[str, str]:
@@ -280,6 +281,8 @@ def resolve_upstream_state(
         components["lto"] = norm_lto
     if build_boot_img:
         components["build_boot_img"] = "true"
+    if post_boot_tweaks:
+        components["post_boot_tweaks"] = "true"
     components["fingerprint"] = compute_fingerprint(components)
     return components
 
@@ -317,6 +320,7 @@ def evaluate_autobuild_matrix(
     uname_hash: bool = True,
     lto: str = "thin",
     build_boot_img: bool = False,
+    post_boot_tweaks: bool = False,
     publish_release: bool = False,
     repository: str = "",
     token: str = "",
@@ -353,6 +357,7 @@ def evaluate_autobuild_matrix(
             or not uname_hash
             or norm_lto != "thin"
             or build_boot_img
+            or post_boot_tweaks
         ):
             resolve_kw.update(
                 {
@@ -362,6 +367,7 @@ def evaluate_autobuild_matrix(
                     "uname_hash": uname_hash,
                     "lto": norm_lto,
                     "build_boot_img": build_boot_img,
+                    "post_boot_tweaks": post_boot_tweaks,
                 }
             )
         state = resolve_fn(**resolve_kw)
@@ -417,6 +423,7 @@ def evaluate_autobuild_matrix(
                     "uname_hash": "true" if uname_hash else "false",
                     "lto": norm_lto,
                     "build_boot_img": "true" if build_boot_img else "false",
+                    "post_boot_tweaks": "true" if post_boot_tweaks else "false",
                     "publish_release": "true" if publish_release else "false",
                     "toolchain": tc_name,
                     "toolchain_id": tc_id,
@@ -441,6 +448,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-uname-hash", action="store_true")
     parser.add_argument("--lto", default="thin")
     parser.add_argument("--build-boot-img", action="store_true")
+    parser.add_argument("--post-boot-tweaks", action="store_true")
     parser.add_argument("--publish-release", action="store_true")
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--force", action="store_true")
@@ -462,6 +470,7 @@ def main(argv: list[str] | None = None) -> int:
         uname_hash=not args.no_uname_hash,
         lto=args.lto,
         build_boot_img=args.build_boot_img,
+        post_boot_tweaks=args.post_boot_tweaks,
         publish_release=args.publish_release,
         repository=args.repository,
         token=token,

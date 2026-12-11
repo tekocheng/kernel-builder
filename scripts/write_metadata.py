@@ -310,6 +310,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path | None)
             else env.get("MELT_RELEASE_ZIP_URL", "")
         ),
         "build_boot_img": "true" if boot_img_path is not None or env.get("BUILD_BOOT_IMG") == "true" else "",
+        "post_boot_tweaks": "true" if env.get("ENABLE_POST_BOOT_TWEAKS") == "true" else "",
     }
     reproduce_payload, reproduce_md = format_reproduce_markdown("build-pzqqt.yml", repro_inputs)
     (release / "reproduce.json").write_text(
@@ -582,6 +583,8 @@ def build_reproduce_spec(
         repro_inputs["extra_kconfig"] = build["extra_kconfig"]
     if env.get("BUILD_BOOT_IMG") == "true":
         repro_inputs["build_boot_img"] = "true"
+    if env.get("ENABLE_POST_BOOT_TWEAKS") == "true":
+        repro_inputs["post_boot_tweaks"] = "true"
 
     repro_notes: list[str] = []
     if source["fetch_method"] == "manifest" and source["manifest_commit"]:

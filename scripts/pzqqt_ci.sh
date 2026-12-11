@@ -623,7 +623,7 @@ stage_package() {
       cp -f ak3/extras/ntsync.sh pzqqt-ak3/extras/ntsync.sh
       chmod 755 pzqqt-ak3/extras/ntsync.sh
     fi
-    if [[ -f pzqqt-kernel/out/.config ]]; then
+    if [[ "${ENABLE_POST_BOOT_TWEAKS:-false}" == "true" && -f pzqqt-kernel/out/.config ]]; then
       local has_mglru=0 has_bbr=0 has_zstd=0 has_lz4=0
       grep -Eq '^CONFIG_LRU_GEN=y$' pzqqt-kernel/out/.config && has_mglru=1
       grep -Eq '^CONFIG_TCP_CONG_BBR=y$' pzqqt-kernel/out/.config && has_bbr=1

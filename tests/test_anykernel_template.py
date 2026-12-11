@@ -489,6 +489,36 @@ class AnyKernelTemplateTests(unittest.TestCase):
             self.assertFalse(installed.exists())
             self.assertEqual(clean_run.stdout.strip(), "")
 
+    def test_post_boot_tweaks_is_opt_in_at_build_time(self) -> None:
+        pkg_sh = (ROOT / "scripts" / "lib" / "package.sh").read_text(encoding="utf-8")
+        self.assertIn('[[ "${ENABLE_POST_BOOT_TWEAKS:-false}" == "true" ]] || return 0', pkg_sh)
+        for wf_name in ("build-aospa.yml", "build-aosp.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
+            wf_text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+            self.assertIn("post_boot_tweaks:", wf_text, f"{wf_name} missing post_boot_tweaks input")
+            self.assertIn("ENABLE_POST_BOOT_TWEAKS:", wf_text, f"{wf_name} missing ENABLE_POST_BOOT_TWEAKS env")
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            ak_dir = tmp / "ak"
+            ak_dir.mkdir()
+            cfg = tmp / ".config"
+            cfg.write_text("CONFIG_LRU_GEN=y\nCONFIG_TCP_CONG_BBR=y\nCONFIG_ZRAM=y\nCONFIG_CRYPTO_ZSTD=y\n", encoding="utf-8")
+
+            # Default (false): does NOT bundle extras/tweaks.env
+            subprocess.run(
+                ["bash", "-c", f'log() {{ :; }}\nsource "{ROOT}/scripts/lib/package.sh"\nbundle_tweaks_extra "{ak_dir}" "{cfg}"'],
+                check=True,
+            )
+            self.assertFalse((ak_dir / "extras" / "tweaks.env").exists())
+
+            # Opt-in (true): bundles extras/tweaks.env
+            subprocess.run(
+                ["bash", "-c", f'log() {{ :; }}\nENABLE_POST_BOOT_TWEAKS=true\nsource "{ROOT}/scripts/lib/package.sh"\nbundle_tweaks_extra "{ak_dir}" "{cfg}"'],
+                check=True,
+            )
+            self.assertTrue((ak_dir / "extras" / "tweaks.env").is_file())
+            self.assertIn("HAS_MGLRU=1", (ak_dir / "extras" / "tweaks.env").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

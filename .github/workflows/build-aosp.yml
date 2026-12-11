@@ -118,6 +118,10 @@ on:
         description: "Also package an opt-in GKI v4 fastboot boot.img (header-only, no ramdisk; AK3 ZIP is still recommended for daily flashing)"
         type: boolean
         default: false
+      post_boot_tweaks:
+        description: "Bundle optional AnyKernel3 Vol+/Vol- post-boot tweaks prompt (MGLRU, TCP BBR, ZRAM)"
+        type: boolean
+        default: false
       draft_release:
         description: "Upload finished ZIPs as a draft GitHub release"
         type: boolean
@@ -227,6 +231,7 @@ jobs:
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
       BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
+      ENABLE_POST_BOOT_TWEAKS: ${{ inputs.post_boot_tweaks }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -322,6 +327,7 @@ jobs:
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
       BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
+      ENABLE_POST_BOOT_TWEAKS: ${{ inputs.post_boot_tweaks }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7

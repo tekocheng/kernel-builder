@@ -92,6 +92,10 @@ on:
         description: "Also package an opt-in GKI v4 fastboot boot.img"
         type: boolean
         default: false
+      post_boot_tweaks:
+        description: "Bundle optional AnyKernel3 Vol+/Vol- post-boot tweaks prompt (MGLRU, TCP BBR, ZRAM)"
+        type: boolean
+        default: false
       publish_release:
         description: "Publish release immediately (false creates a draft release)"
         type: boolean
@@ -140,6 +144,7 @@ jobs:
           IN_LTO: ${{ inputs.lto }}
           IN_UNAME_HASH: ${{ inputs.uname_hash }}
           IN_BOOT_IMG: ${{ inputs.build_boot_img }}
+          IN_POST_BOOT_TWEAKS: ${{ inputs.post_boot_tweaks }}
           IN_PUBLISH: ${{ inputs.publish_release }}
           FORCE_BUILD: ${{ inputs.force_build || false }}
           VAR_SOURCES: ${{ vars.AUTOBUILD_SOURCES }}
@@ -152,6 +157,7 @@ jobs:
           VAR_LTO: ${{ vars.AUTOBUILD_LTO }}
           VAR_UNAME_HASH: ${{ vars.AUTOBUILD_UNAME_HASH }}
           VAR_BOOT_IMG: ${{ vars.AUTOBUILD_BOOT_IMG }}
+          VAR_POST_BOOT_TWEAKS: ${{ vars.AUTOBUILD_POST_BOOT_TWEAKS }}
           VAR_PUBLISH: ${{ vars.AUTOBUILD_PUBLISH }}
         run: |
           set -euo pipefail
@@ -166,6 +172,7 @@ jobs:
             lto="${IN_LTO:-thin}"
             uname_hash="${IN_UNAME_HASH:-true}"
             boot_img="${IN_BOOT_IMG:-false}"
+            post_boot_tweaks="${IN_POST_BOOT_TWEAKS:-false}"
             publish="${IN_PUBLISH:-false}"
           else
             device="marble"
@@ -178,6 +185,7 @@ jobs:
             lto="${VAR_LTO:-thin}"
             uname_hash="${VAR_UNAME_HASH:-true}"
             boot_img="${VAR_BOOT_IMG:-false}"
+            post_boot_tweaks="${VAR_POST_BOOT_TWEAKS:-false}"
             publish="${VAR_PUBLISH:-false}"
           fi
           extra_args=()
@@ -185,6 +193,7 @@ jobs:
           [[ -n "${extra_kconfig}" ]] && extra_args+=(--extra-kconfig "${extra_kconfig}")
           [[ "${uname_hash}" == "false" ]] && extra_args+=(--no-uname-hash)
           [[ "${boot_img}" == "true" ]] && extra_args+=(--build-boot-img)
+          [[ "${post_boot_tweaks}" == "true" ]] && extra_args+=(--post-boot-tweaks)
           [[ "${publish}" == "true" ]] && extra_args+=(--publish-release)
           [[ "${FORCE_BUILD}" == "true" ]] && extra_args+=(--force)
           python3 scripts/check_autobuild.py \
@@ -230,6 +239,7 @@ jobs:
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
       BUILD_BOOT_IMG: ${{ matrix.build_boot_img }}
+      ENABLE_POST_BOOT_TWEAKS: ${{ matrix.post_boot_tweaks }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
