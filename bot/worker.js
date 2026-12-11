@@ -338,7 +338,7 @@ export function renderMenu(st) {
     const text = [
       `🔥 Build Kernel Bouquet / Melt`,
       `Variant: ${variant} · LTO: thin`,
-      `SUSFS: ${SUSFS_CODES[st.s]} · Hash: ${st.h ? "ON" : "OFF"} · Draft: ${st.dr ? "ON" : "OFF"}`,
+      `SUSFS: ${SUSFS_CODES[st.s]} · Hash: ${st.h ? "ON" : "OFF"} · Tweaks: ${st.tw ? "ON" : "OFF"} · Draft: ${st.dr ? "ON" : "OFF"}`,
       `Extra Kconfig: ${kcText}`,
     ].join("\n");
     return {
@@ -437,12 +437,13 @@ export function parseQuickCommand(cmd, argsText) {
   let managerSet = false;
   let kconfigTokens = [];
 
+  const aospAlias = { evox: "evolutionx", "evolution-x": "evolutionx", los: "lineage", "pixel-os": "pixelos" };
+
   if (cmd === "aospa") {
     st = defaultState("p");
   } else if (cmd === "aosp") {
     st = defaultState("a");
     if (tokens.length > 0 && !tokens[0].includes("=")) {
-      const aospAlias = { evox: "evolutionx", "evolution-x": "evolutionx", los: "lineage", "pixel-os": "pixelos" };
       const rawSrc = tokens[0].toLowerCase();
       const idx = AOSP_SOURCES.indexOf(aospAlias[rawSrc] || rawSrc);
       if (idx !== -1) {
@@ -518,7 +519,7 @@ export function parseQuickCommand(cmd, argsText) {
     const valLow = val.toLowerCase();
 
     if (key === "source" && st.kind === "a") {
-      const idx = AOSP_SOURCES.indexOf(valLow);
+      const idx = AOSP_SOURCES.indexOf(aospAlias[valLow] || valLow);
       if (idx === -1) return { error: `Source AOSP tidak valid: '${val}'. Pilihan: ${AOSP_SOURCES.join(", ")}` };
       st.src = idx;
     } else if (key === "susfs") {
@@ -530,7 +531,7 @@ export function parseQuickCommand(cmd, argsText) {
       st.nm = revNomount[valLow];
     } else if (key === "droidspaces") {
       if (st.kind === "z") return { error: "Melt/Bouquet tidak mendukung opsi 'droidspaces'." };
-      st.d = valLow === "true" || valLow === "1" || valLow === "on" ? 1 : 0;
+      st.d = valLow === "true" || valLow === "1" || valLow === "on" || valLow === "yes" ? 1 : 0;
     } else if (key === "lto") {
       if (st.kind === "z") return { error: "Melt/Bouquet terkunci pada ThinLTO (tidak bisa ubah lto)." };
       if (!revLto[valLow]) return { error: `lto harus thin, full, atau none` };
@@ -540,9 +541,9 @@ export function parseQuickCommand(cmd, argsText) {
       if (!revScope[valLow]) return { error: `scope harus image-only, full, atau image-menu` };
       st.sc = revScope[valLow];
     } else if (key === "hash" || key === "uname_hash") {
-      st.h = valLow === "false" || valLow === "0" || valLow === "off" ? 0 : 1;
+      st.h = valLow === "false" || valLow === "0" || valLow === "off" || valLow === "no" ? 0 : 1;
     } else if (key === "draft" || key === "draft_release") {
-      st.dr = valLow === "true" || valLow === "1" || valLow === "on" ? 1 : 0;
+      st.dr = valLow === "true" || valLow === "1" || valLow === "on" || valLow === "yes" ? 1 : 0;
     } else if (key === "tweaks" || key === "post_boot_tweaks") {
       st.tw = valLow === "true" || valLow === "1" || valLow === "on" || valLow === "yes" ? 1 : 0;
     } else if (key === "kconfig" || key === "extra_kconfig") {
@@ -720,7 +721,13 @@ export function parseDryRunCommand(argsText) {
     bakasu: "bakasu",
     baka: "bakasu",
   };
-  const srcAlias = { aospa: "aospa-shadedark", evox: "evolutionx", los: "lineage" };
+  const srcAlias = {
+    aospa: "aospa-shadedark",
+    evox: "evolutionx",
+    "evolution-x": "evolutionx",
+    los: "lineage",
+    "pixel-os": "pixelos",
+  };
 
   if (tokens.length > 0 && !tokens[0].includes("=")) {
     const first = tokens[0].toLowerCase();
@@ -1190,11 +1197,11 @@ function helpText() {
     "• /id — Tampilkan Telegram User ID kamu (untuk TELEGRAM_ADMIN_CHAT_ID)",
     "",
     "Perintah cepat:",
-    "• /aospa [ksu|ksu-next|sukisu|bakasu] [susfs=stable] [nomount=stable] [droidspaces] [lto=full] [scope=image-only] [kconfig=ntsync,mglru] [nohash] [draft]",
+    "• /aospa [ksu|ksu-next|sukisu|bakasu] [susfs=stable] [nomount=stable] [droidspaces] [lto=full] [scope=image-only] [kconfig=ntsync,mglru] [tweaks] [nohash] [draft]",
     "• /aosp <rom> [opsi sama seperti /aospa]",
     `  ROM: ${AOSP_SOURCES.join(", ")}`,
-    "• /melt [susfs=stable] [kconfig=ntsync] [nohash] [draft]",
-    "• /bouquet [susfs=stable] [kconfig=ntsync] [nohash] [draft]",
+    "• /melt [susfs=stable] [kconfig=ntsync] [tweaks] [nohash] [draft]",
+    "• /bouquet [susfs=stable] [kconfig=ntsync] [tweaks] [nohash] [draft]",
   ].join("\n");
 }
 

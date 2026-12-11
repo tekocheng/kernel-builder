@@ -521,6 +521,36 @@ class TelegramBotWorkerTests(unittest.TestCase):
         # Avoid [vars] in wrangler.toml so dashboard Secret/Text bindings never collide on deploy.
         self.assertNotIn("[vars]", wrangler_text)
 
+    def test_quick_command_source_aliases_booleans_and_pzqqt_tweaks_header(self) -> None:
+        out = self.run_node(
+            f"""
+            import {{
+              parseQuickCommand,
+              parseDryRunCommand,
+              renderMenu,
+              applyStateAction,
+              decodeState,
+            }} from {json.dumps(WORKER.as_uri())};
+
+            const aospKeyAlias = parseQuickCommand('aosp', 'source=evox droidspaces=yes draft=yes hash=no');
+            const aospLosAlias = parseQuickCommand('aosp', 'source=los tweaks=yes');
+            const dryEvox = parseDryRunCommand('source=evolution-x ksu');
+            const dryPix = parseDryRunCommand('pixel-os ksu');
+            const zMenu = renderMenu(applyStateAction(decodeState('z:ml10:0').state, 'tw'));
+
+            console.log(JSON.stringify({{ aospKeyAlias, aospLosAlias, dryEvox, dryPix, zMenuText: zMenu.text }}));
+            """
+        )
+        self.assertEqual(out["aospKeyAlias"]["inputs"]["kernel_source"], "evolutionx")
+        self.assertEqual(out["aospKeyAlias"]["inputs"]["droidspaces"], "true")
+        self.assertEqual(out["aospKeyAlias"]["inputs"]["draft_release"], "true")
+        self.assertEqual(out["aospKeyAlias"]["inputs"]["uname_hash"], "false")
+        self.assertEqual(out["aospLosAlias"]["inputs"]["kernel_source"], "lineage")
+        self.assertEqual(out["aospLosAlias"]["inputs"]["post_boot_tweaks"], "true")
+        self.assertEqual(out["dryEvox"]["inputs"]["kernel_source"], "evolutionx")
+        self.assertEqual(out["dryPix"]["inputs"]["kernel_source"], "pixelos")
+        self.assertIn("Tweaks: ON", out["zMenuText"])
+
 
 if __name__ == "__main__":
     unittest.main()
