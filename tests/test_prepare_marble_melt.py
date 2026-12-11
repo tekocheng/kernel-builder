@@ -206,7 +206,7 @@ class PrepareMarbleMeltTests(unittest.TestCase):
             patched = (ak3 / "make_package.py").read_text(encoding="utf-8")
             self.assertIn(f"VMLINUX_SYMVERS_FILE = {str(symvers.resolve())!r}", patched)
             self.assertNotIn("/home/pzqqt/working/", patched)
-            self.assertIn('PACKAGE_NAME_MULTI = "Glow-marble-%s.zip"', patched)
+            self.assertIn('PACKAGE_NAME_MULTI = "Glow-Kernel-%s.zip"', patched)
             self.assertNotIn("-multi.zip", patched)
 
     def test_prepare_marble_melt_deletes_placeholder_image_susfs_when_susfs_absent(self) -> None:

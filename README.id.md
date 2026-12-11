@@ -73,7 +73,7 @@ Setiap workflow membagi kompilasi ke dalam step Actions yang terpisah agar error
 ### Pzqqt `Bouquet / Melt` (`build-pzqqt.yml`)
 1. Menentukan default varian, channel `susfs` (`latest`, `stable`, atau `none`) dari `config/patch.json`, `toolchain` pilihan (default `llvm-slim-23.1.7`), dan HDiffPatch dari `config/runner.json`.
 2. Mengompilasi Stock + modul, KernelSU polos (`ksu_ref`), dan opsional KernelSU + SUSFS (auto-pin `tiann/KernelSU` resmi saat `susfs=stable` dan `ksu_ref=main`, menerapkan ulang `patches/` secara bersih antar-varian, dan memverifikasi `CONFIG_KSU` / `CONFIG_KSU_SUSFS` pasca-`olddefconfig`).
-3. Mengemas `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) atau `Glow-marble-*.zip` — default `melt_release_zip_url=auto` mencari Release di repo kamu (memprioritaskan tag `melt-seed` dan file `Melt*.zip` / `Glow*.zip`, atau `vars.MELT_RELEASE_ZIP_URL`) sebelum fallback ke `Pzqqt/android_kernel_xiaomi_marble` atau mode menu boot-image `osm0sis/AnyKernel3`.
+3. Mengemas `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) atau `Glow-Kernel-*.zip` — default `melt_release_zip_url=auto` mencari Release di repo kamu (memprioritaskan tag `melt-seed` dan file `Melt*.zip` / `Glow*.zip`, atau `vars.MELT_RELEASE_ZIP_URL`) sebelum fallback ke `Pzqqt/android_kernel_xiaomi_marble` atau mode menu boot-image `osm0sis/AnyKernel3`.
 
 ---
 
