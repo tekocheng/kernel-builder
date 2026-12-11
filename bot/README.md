@@ -76,7 +76,8 @@ Open a chat with your bot and try:
 - `/health` — status summary of scheduled/maintenance workflows and remaining GitHub API core quota.
 - `/logs [run_id]` — inspects failed jobs, failed steps, and error annotations directly in chat (defaults to the latest failed completed run when `run_id` is omitted).
 - `/latest [rom]` — shows the latest public release per ROM (or filtered by ROM) with direct ZIP download links and SHA-256.
-- `/releases [rom]` — shows the 5 most recent public releases (all ROMs or filtered by ROM) with 1-tap **Rebuild** buttons backed by `reproduce.yml`.
+- `/releases [rom]` — shows the 5 most recent public releases (all ROMs or filtered by ROM) with 1-tap **Rebuild** buttons backed by `reproduce.yml` and a **Diff Latest 2** button.
+- `/diff [rom | tag1 tag2]` — compares the 2 latest public releases (all ROMs or per ROM) or two explicit release tags (kernel commits, Image size delta, `.config` changes, and regression alerts).
 - `/status` — shows the 6 most recent workflow runs with one-tap **Cancel** buttons for active runs and **Logs** buttons for failed runs.
 - `/rebuild <tag|run_id> [susfs=stable] [manager=ksu] [kconfig=...] [dry]` — triggers `reproduce.yml` to rebuild an older release/run.
 - `/dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...]` — triggers `dry-run.yml` fast patch & config check.

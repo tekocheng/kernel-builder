@@ -1049,6 +1049,169 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(dispatch_call["body"]["inputs"]["ksu_variant"], "SukiSU-Nova")
         self.assertEqual(dispatch_call["body"]["inputs"]["include_nomount"], "true")
 
+    def test_diff_command_parsing_audit_comparison_and_callbacks(self) -> None:
+        out = self.run_node(
+            f"""
+            import worker, {{
+              parseDiffCommand,
+              selectReleasesForDiff,
+              formatReleaseDiff,
+              summarizeRomReleases,
+            }} from '{WORKER.as_uri()}';
+
+            const pEmpty = parseDiffCommand('');
+            const pRom = parseDiffCommand('aospa');
+            const pTags = parseDiffCommand('marble-aospa-r10 marble-aospa-r11');
+            const pBad = parseDiffCommand('a b c');
+
+            const auditOld = {{
+              v: 1,
+              device: 'marble',
+              source: 'aospa-shadedark',
+              kernel_repo: 'aospa-shadedark/android_kernel_xiaomi_sm8450',
+              kernel_commit: '1111222233334444',
+              entries: [{{
+                key: 'aospa-shadedark/kernelsu',
+                image_size_bytes: 40 * 1024 * 1024,
+                modules_count: 10,
+                lto: 'full',
+                cfi: 'y',
+                ksu: 'y',
+                susfs: 'y',
+                tracked: {{ KSU: 'y', KSU_SUSFS: 'y', NTSYNC: 'y', LRU_GEN: 'y' }},
+              }}],
+            }};
+            const auditNew = {{
+              v: 1,
+              device: 'marble',
+              source: 'aospa-shadedark',
+              kernel_repo: 'aospa-shadedark/android_kernel_xiaomi_sm8450',
+              kernel_commit: 'aaaabbbbccccdddd',
+              entries: [{{
+                key: 'aospa-shadedark/kernelsu',
+                image_size_bytes: 43 * 1024 * 1024,
+                modules_count: 10,
+                lto: 'thin',
+                cfi: 'y',
+                ksu: 'y',
+                susfs: 'y',
+                tracked: {{ KSU: 'y', KSU_SUSFS: 'y', LRU_GEN: 'y', EXFAT_FS: 'y' }},
+              }}],
+            }};
+
+            const rels = [
+              {{
+                id: 502,
+                tag_name: 'marble-aospa-r11',
+                draft: false,
+                published_at: '2026-12-12T00:00:00Z',
+                html_url: 'https://github.com/tekocheng/kernel-builder/releases/tag/marble-aospa-r11',
+                body: `Notes\\n<!-- release-audit:${{JSON.stringify(auditNew)}} -->`,
+                assets: [{{ name: 'marble-aospa-r11.zip', size: 42000000 }}],
+              }},
+              {{
+                id: 501,
+                tag_name: 'marble-aospa-r10',
+                draft: false,
+                published_at: '2026-12-10T00:00:00Z',
+                html_url: 'https://github.com/tekocheng/kernel-builder/releases/tag/marble-aospa-r10',
+                body: `Notes\\n<!-- release-audit:${{JSON.stringify(auditOld)}} -->`,
+                assets: [{{ name: 'marble-aospa-r10.zip', size: 40000000 }}],
+              }},
+            ];
+
+            const picked = selectReleasesForDiff(rels, 'aospa');
+            const diffView = formatReleaseDiff(picked.older, picked.newer, 'tekocheng/kernel-builder', 'aospa');
+            const relsView = summarizeRomReleases(rels, 'tekocheng/kernel-builder', 'aospa');
+            const callbacks = [];
+            for (const v of [diffView, relsView]) {{
+              for (const row of v.reply_markup.inline_keyboard) {{
+                for (const btn of row) {{
+                  if (btn.callback_data) callbacks.push(btn.callback_data);
+                }}
+              }}
+            }}
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {{
+              const u = String(url);
+              calls.push({{ url: u, method: (init && init.method) || 'GET', body: init && init.body ? JSON.parse(init.body) : null }});
+              if (u.includes('/releases?per_page=100')) {{
+                return new Response(JSON.stringify(rels), {{ status: 200 }});
+              }}
+              if (u.includes('/releases/tags/marble-aospa-r10')) {{
+                return new Response(JSON.stringify(rels[1]), {{ status: 200 }});
+              }}
+              if (u.includes('/releases/tags/marble-aospa-r11')) {{
+                return new Response(JSON.stringify(rels[0]), {{ status: 200 }});
+              }}
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+            }};
+
+            // Test /diff <tag1> <tag2>
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                message: {{
+                  from: {{ id: 777 }},
+                  chat: {{ id: 777 }},
+                  text: '/diff marble-aospa-r10 marble-aospa-r11',
+                }},
+              }}),
+            }}), env);
+
+            // Test diff:f:aospa callback
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                callback_query: {{
+                  id: 'cb_diff',
+                  from: {{ id: 777 }},
+                  message: {{ chat: {{ id: 777 }}, message_id: 55 }},
+                  data: 'diff:f:aospa',
+                }},
+              }}),
+            }}), env);
+
+            console.log(JSON.stringify({{ pEmpty, pRom, pTags, pBad, diffView, callbacks, calls }}));
+            """
+        )
+
+        self.assertEqual(out["pEmpty"], {"mode": "latest", "filter": ""})
+        self.assertEqual(out["pRom"], {"mode": "latest", "filter": "aospa"})
+        self.assertEqual(out["pTags"], {"mode": "tags", "olderTag": "marble-aospa-r10", "newerTag": "marble-aospa-r11"})
+        self.assertIn("error", out["pBad"])
+
+        txt = out["diffView"]["text"]
+        self.assertIn("Release Diff — AOSPA", txt)
+        self.assertIn("<code>111122223333</code> -&gt; <code>aaaabbbbcccc</code>", txt)
+        self.assertIn("Image 40.0 MiB -&gt; 43.0 MiB (+3.00 MiB)", txt)
+        self.assertIn("+CONFIG_EXFAT_FS=y", txt)
+        self.assertIn("-CONFIG_NTSYNC", txt)
+        self.assertIn("[WARN] aospa-shadedark/kernelsu: Image size changed by +3.00 MiB", txt)
+        self.assertIn("[WARN] aospa-shadedark/kernelsu: LTO downgraded (full -&gt; thin)", txt)
+        self.assertIn("[WARN] aospa-shadedark/kernelsu: Feature dropped: CONFIG_NTSYNC (was y)", txt)
+
+        self.assertIn("diff:f:aospa", out["callbacks"])
+        for cb in out["callbacks"]:
+            self.assertLessEqual(len(cb.encode("utf-8")), 64, cb)
+
+        send_calls = [c for c in out["calls"] if "/sendMessage" in c["url"]]
+        edit_calls = [c for c in out["calls"] if "/editMessageText" in c["url"]]
+        self.assertEqual(len(send_calls), 1)
+        self.assertIn("Release Diff — AOSPA", send_calls[0]["body"]["text"])
+        self.assertEqual(len(edit_calls), 1)
+        self.assertIn("Release Diff — AOSPA", edit_calls[0]["body"]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

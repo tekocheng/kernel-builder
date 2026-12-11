@@ -77,7 +77,8 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/health` → ringkasan status terakhir seluruh workflow terjadwal dan sisa kuota GitHub API core.
 - `/logs [run_id]` → cek job yang gagal, step yang gagal, dan pesan error langsung di chat (otomatis ambil run gagal terakhir jika `run_id` kosong).
 - `/latest [rom]` → tampilkan release terbaru per ROM (atau filter ROM tertentu) lengkap dengan link download ZIP & SHA-256.
-- `/releases [rom]` → tampilkan 5 release terbaru (semua ROM atau per ROM) lengkap dengan tombol 1-tap **Rebuild** lewat `reproduce.yml`.
+- `/releases [rom]` → tampilkan 5 release terbaru (semua ROM atau per ROM) lengkap dengan tombol 1-tap **Rebuild** lewat `reproduce.yml` serta tombol **Diff Latest 2**.
+- `/diff [rom | tag1 tag2]` → bandingkan 2 release terbaru (per ROM atau semua ROM) maupun dua tag rilis tertentu (perubahan commit kernel, selisih ukuran Image, perubahan `.config`, dan peringatan regresi).
 - `/status` → lihat 6 run terbaru + tombol **Cancel** untuk build aktif dan tombol **Logs** untuk build yang gagal.
 - `/rebuild <tag|run_id> [susfs=stable] [manager=ksu] [kconfig=...] [dry]` → jalankan `reproduce.yml` untuk build ulang rilis/run lama.
 - `/dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...]` → jalankan `dry-run.yml` uji cepat patch & config.

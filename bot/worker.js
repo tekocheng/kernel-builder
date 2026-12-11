@@ -1925,6 +1925,15 @@ export function summarizeRomReleases(releases, repo, filterQuery = "") {
   for (let i = 0; i < rebuildButtons.length; i += 2) {
     keyboard.push(rebuildButtons.slice(i, i + 2));
   }
+  const romCounts = new Map();
+  for (const m of matched) {
+    romCounts.set(m.rom, (romCounts.get(m.rom) || 0) + 1);
+  }
+  const canDiff = matched.length >= 2 && (Boolean(filterLow) || [...romCounts.values()].some((n) => n >= 2));
+  if (canDiff) {
+    const cleanDiffFilter = filterLow.replace(/[^a-z0-9._-]/g, "").slice(0, 32);
+    keyboard.push([{ text: "Diff Latest 2", callback_data: `diff:f:${cleanDiffFilter}` }]);
+  }
   if (filterLow) {
     keyboard.push([{ text: "All ROMs", callback_data: "rel:f:" }]);
   } else {
@@ -1945,6 +1954,382 @@ export function summarizeRomReleases(releases, repo, filterQuery = "") {
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: keyboard },
   };
+}
+
+const DIFF_IMAGE_DELTA_WARN_BYTES = 2 * 1024 * 1024;
+const DIFF_CRITICAL_TRACKED_KEYS = [
+  "KSU",
+  "KSU_SUSFS",
+  "NOMOUNT",
+  "NTSYNC",
+  "LRU_GEN",
+  "LRU_GEN_ENABLED",
+  "SHADOW_CALL_STACK",
+  "TCP_CONG_BBR",
+  "WIREGUARD",
+  "ZRAM",
+];
+const DIFF_MANAGER_SCOPED_KEYS = new Set(["KSU", "KSU_SUSFS", "NOMOUNT"]);
+
+export function parseAuditMarker(body) {
+  const text = String(body || "");
+  const m = text.match(/<!--\s*release-audit:\s*([\s\S]*?)\s*-->/);
+  if (!m) return null;
+  try {
+    const parsed = JSON.parse(m[1]);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseDiffCommand(rawText) {
+  const tokens = String(rawText || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) {
+    return { mode: "latest", filter: "" };
+  }
+  if (tokens.length === 1) {
+    const clean = tokens[0].trim();
+    if (!/^[A-Za-z0-9._/@+-]{1,128}$/.test(clean)) {
+      return { error: "Invalid filter. Usage: /diff [rom] or /diff <tag1> <tag2>" };
+    }
+    return { mode: "latest", filter: clean.toLowerCase() };
+  }
+  if (tokens.length === 2) {
+    const [olderTag, newerTag] = tokens;
+    const tagRe = /^[A-Za-z0-9._/@+-]{1,128}$/;
+    if (!tagRe.test(olderTag) || !tagRe.test(newerTag)) {
+      return { error: "Invalid release tag. Usage: /diff <tag1> <tag2>" };
+    }
+    return { mode: "tags", olderTag, newerTag };
+  }
+  return { error: "Usage: /diff [rom] or /diff <tag1> <tag2>" };
+}
+
+export function selectReleasesForDiff(releases, filterQuery = "") {
+  const list = Array.isArray(releases) ? releases : [];
+  const pub = [];
+  for (const rel of list) {
+    if (!rel || rel.draft) continue;
+    if (String(rel.tag_name || "").toLowerCase() === "melt-seed") continue;
+    pub.push({ rel, rom: classifyReleaseRom(rel) });
+  }
+  const filterLow = String(filterQuery || "").trim().toLowerCase();
+  if (filterLow) {
+    const mappedFilter = SOURCE_KEY_TO_ROM[filterLow] || "";
+    const matched = pub.filter(({ rom, rel }) => {
+      if (mappedFilter) return rom === mappedFilter;
+      return (
+        rom.toLowerCase().includes(filterLow) ||
+        String(rel.tag_name || "").toLowerCase().includes(filterLow)
+      );
+    });
+    if (matched.length < 2) {
+      return { error: `Need at least 2 public releases for '${filterLow}' to compare (found ${matched.length}).` };
+    }
+    return { older: matched[1].rel, newer: matched[0].rel, rom: matched[0].rom };
+  }
+
+  const byRom = new Map();
+  for (const item of pub) {
+    if (!byRom.has(item.rom)) byRom.set(item.rom, []);
+    byRom.get(item.rom).push(item.rel);
+  }
+  for (const [rom, items] of byRom.entries()) {
+    if (items.length >= 2) {
+      return { older: items[1], newer: items[0], rom };
+    }
+  }
+  if (pub.length >= 2) {
+    return { older: pub[1].rel, newer: pub[0].rel, rom: `${pub[1].rom} vs ${pub[0].rom}` };
+  }
+  return { error: "Need at least 2 public releases in this repository to compare." };
+}
+
+function fmtSignedMiB(deltaBytes) {
+  const sign = deltaBytes >= 0 ? "+" : "-";
+  return `${sign}${(Math.abs(deltaBytes) / (1024 * 1024)).toFixed(2)} MiB`;
+}
+
+function fmtSignedInt(delta) {
+  return delta >= 0 ? `+${delta}` : String(delta);
+}
+
+function normalizeGhRepoSlug(raw) {
+  const s = String(raw || "").trim().replace(/^https?:\/\/(?:www\.)?github\.com\//i, "").replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+  return /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(s) ? s : "";
+}
+
+function extractBodyKernelCommit(body) {
+  const m = String(body || "").match(/\|\s*\*?\*?Kernel Source\*?\*?\s*\|\s*`([^`@|]+)@[^`|]*`\s*\(`([0-9a-fA-F]{7,40})`\)/);
+  if (!m) return { repo: "", commit: "" };
+  return { repo: normalizeGhRepoSlug(m[1]), commit: m[2].trim() };
+}
+
+export function formatReleaseDiff(olderRel, newerRel, repo, filterKey = "") {
+  const oldTag = String(olderRel && olderRel.tag_name ? olderRel.tag_name : "older").trim();
+  const newTag = String(newerRel && newerRel.tag_name ? newerRel.tag_name : "newer").trim();
+  const oldDate = String((olderRel && (olderRel.published_at || olderRel.created_at)) || "").slice(0, 10) || "-";
+  const newDate = String((newerRel && (newerRel.published_at || newerRel.created_at)) || "").slice(0, 10) || "-";
+  const oldRom = classifyReleaseRom(olderRel);
+  const newRom = classifyReleaseRom(newerRel);
+  const romHeading = oldRom === newRom ? oldRom : `${oldRom} -> ${newRom}`;
+
+  const oldUrl = String(
+    (olderRel && olderRel.html_url) || `https://github.com/${repo}/releases/tag/${encodeURIComponent(oldTag)}`
+  );
+  const newUrl = String(
+    (newerRel && newerRel.html_url) || `https://github.com/${repo}/releases/tag/${encodeURIComponent(newTag)}`
+  );
+
+  const oldAudit = parseAuditMarker(olderRel && olderRel.body);
+  const newAudit = parseAuditMarker(newerRel && newerRel.body);
+
+  const oldFallbackSrc = extractBodyKernelCommit(olderRel && olderRel.body);
+  const newFallbackSrc = extractBodyKernelCommit(newerRel && newerRel.body);
+  const kernelRepo = normalizeGhRepoSlug(
+    (newAudit && newAudit.kernel_repo) ||
+      (oldAudit && oldAudit.kernel_repo) ||
+      newFallbackSrc.repo ||
+      oldFallbackSrc.repo
+  );
+  const oldCommit = String((oldAudit && oldAudit.kernel_commit) || oldFallbackSrc.commit || "").trim();
+  const newCommit = String((newAudit && newAudit.kernel_commit) || newFallbackSrc.commit || "").trim();
+
+  const lines = [
+    `<b>Release Diff — ${escapeHtml(romHeading)}</b>`,
+    `Older: <a href="${escapeHtml(oldUrl)}">${escapeHtml(oldTag)}</a> (${escapeHtml(oldDate)})`,
+    `Newer: <a href="${escapeHtml(newUrl)}">${escapeHtml(newTag)}</a> (${escapeHtml(newDate)})`,
+  ];
+
+  let compareUrl = "";
+  if (oldCommit && newCommit) {
+    if (
+      oldCommit.toLowerCase() === newCommit.toLowerCase() ||
+      newCommit.toLowerCase().startsWith(oldCommit.toLowerCase()) ||
+      oldCommit.toLowerCase().startsWith(newCommit.toLowerCase())
+    ) {
+      lines.push(`Kernel: <code>${escapeHtml(newCommit.slice(0, 12))}</code> (unchanged)`);
+    } else {
+      lines.push(`Kernel: <code>${escapeHtml(oldCommit.slice(0, 12))}</code> -&gt; <code>${escapeHtml(newCommit.slice(0, 12))}</code>`);
+      if (kernelRepo) {
+        compareUrl = `https://github.com/${kernelRepo}/compare/${encodeURIComponent(oldCommit.slice(0, 12))}...${encodeURIComponent(newCommit.slice(0, 12))}`;
+      }
+    }
+  }
+
+  const oldEntries = oldAudit && Array.isArray(oldAudit.entries) ? oldAudit.entries : [];
+  const newEntries = newAudit && Array.isArray(newAudit.entries) ? newAudit.entries : [];
+  const oldByKey = new Map(oldEntries.filter((e) => e && typeof e === "object").map((e) => [String(e.key || ""), e]));
+  const warnings = [];
+  let comparedAuditRows = 0;
+
+  if (oldEntries.length > 0 && newEntries.length > 0) {
+    const ltoRank = { none: 0, thin: 1, full: 2 };
+    for (const cur of newEntries) {
+      if (!cur || typeof cur !== "object") continue;
+      const key = String(cur.key || cur.zip_name || "kernel");
+      let prev = oldByKey.get(key);
+      if (!prev && oldEntries.length === 1 && newEntries.length === 1 && oldEntries[0] && typeof oldEntries[0] === "object") {
+        prev = oldEntries[0];
+      }
+      if (!prev) continue;
+      comparedAuditRows += 1;
+
+      const curImg = Number(cur.image_size_bytes || 0);
+      const prevImg = Number(prev.image_size_bytes || 0);
+      const imgDelta = curImg > 0 && prevImg > 0 ? curImg - prevImg : 0;
+      const curMod = Number(cur.modules_count || 0);
+      const prevMod = Number(prev.modules_count || 0);
+      const modDelta = curMod - prevMod;
+
+      const bits = [];
+      if (curImg > 0 && prevImg > 0) {
+        bits.push(`Image ${fmtMiB(prevImg)} -> ${fmtMiB(curImg)} (${fmtSignedMiB(imgDelta)})`);
+        if (Math.abs(imgDelta) >= DIFF_IMAGE_DELTA_WARN_BYTES) {
+          warnings.push(`${key}: Image size changed by ${fmtSignedMiB(imgDelta)}`);
+        }
+      } else if (curImg > 0) {
+        bits.push(`Image ${fmtMiB(curImg)}`);
+      }
+      if (modDelta !== 0 && (curMod > 0 || prevMod > 0)) {
+        bits.push(`Modules ${prevMod} -> ${curMod} (${fmtSignedInt(modDelta)})`);
+        if (prevMod > 0 && modDelta < 0) {
+          warnings.push(`${key}: Modules dropped (${prevMod} -> ${curMod})`);
+        }
+      }
+      for (const [label, field] of [
+        ["LTO", "lto"],
+        ["CFI", "cfi"],
+        ["KSU", "ksu"],
+        ["SUSFS", "susfs"],
+        ["NoMount", "nomount"],
+        ["TCP", "tcp_cong"],
+      ]) {
+        const pv = String(prev[field] || "");
+        const cv = String(cur[field] || "");
+        if (pv !== cv && (pv || cv)) {
+          bits.push(`${label} ${pv || "none"} -> ${cv || "none"}`);
+        }
+      }
+      if (prev.cfi === "y" && cur.cfi === "n") {
+        warnings.push(`${key}: CFI disabled (y -> n)`);
+      }
+      if (prev.lto in ltoRank && cur.lto in ltoRank && ltoRank[cur.lto] < ltoRank[prev.lto]) {
+        warnings.push(`${key}: LTO downgraded (${prev.lto} -> ${cur.lto})`);
+      }
+
+      const prevTracked = prev.tracked && typeof prev.tracked === "object" ? prev.tracked : {};
+      const curTracked = cur.tracked && typeof cur.tracked === "object" ? cur.tracked : {};
+      const syms = [...new Set([...Object.keys(prevTracked), ...Object.keys(curTracked)])].sort();
+      const cfgChanges = [];
+      for (const sym of syms) {
+        const ov = prevTracked[sym];
+        const nv = curTracked[sym];
+        if (ov === nv) continue;
+        if (ov === undefined) cfgChanges.push(`+CONFIG_${sym}=${nv}`);
+        else if (nv === undefined) cfgChanges.push(`-CONFIG_${sym}`);
+        else cfgChanges.push(`CONFIG_${sym}:${ov}->${nv}`);
+      }
+      const sameTarget = String(prev.key || "") === key;
+      for (const sym of DIFF_CRITICAL_TRACKED_KEYS) {
+        if (!sameTarget && DIFF_MANAGER_SCOPED_KEYS.has(sym)) continue;
+        const ov = prevTracked[sym];
+        const nv = curTracked[sym];
+        if ((ov === "y" || ov === "m") && nv !== "y" && nv !== "m") {
+          warnings.push(`${key}: Feature dropped: CONFIG_${sym} (was ${ov})`);
+        }
+      }
+
+      lines.push("");
+      lines.push(`<b>${escapeHtml(key)}</b>`);
+      if (bits.length > 0) {
+        lines.push(`  ${escapeHtml(bits.join(" | "))}`);
+      }
+      if (cfgChanges.length > 0) {
+        const shown = cfgChanges.slice(0, 6).map((c) => `<code>${escapeHtml(c)}</code>`).join(", ");
+        const extra = cfgChanges.length > 6 ? ` (+${cfgChanges.length - 6} more)` : "";
+        lines.push(`  Config: ${shown}${extra}`);
+      } else {
+        lines.push("  Config: No tracked changes");
+      }
+    }
+  }
+
+  // Fallback asset summary (covers LKM releases or legacy releases without audit entries)
+  if (comparedAuditRows === 0) {
+    const oldAssets = (Array.isArray(olderRel && olderRel.assets) ? olderRel.assets : [])
+      .filter((a) => a && !String(a.name || "").endsWith(".sha256") && String(a.name || "") !== "SHA256SUMS.txt");
+    const newAssets = (Array.isArray(newerRel && newerRel.assets) ? newerRel.assets : [])
+      .filter((a) => a && !String(a.name || "").endsWith(".sha256") && String(a.name || "") !== "SHA256SUMS.txt");
+    const oldNames = new Set(oldAssets.map((a) => String(a.name || "")));
+    const newNames = new Set(newAssets.map((a) => String(a.name || "")));
+    const added = newAssets.filter((a) => !oldNames.has(String(a.name || ""))).map((a) => `${a.name} (${fmtMiB(a.size)})`);
+    const removed = oldAssets.filter((a) => !newNames.has(String(a.name || ""))).map((a) => String(a.name || ""));
+    lines.push("");
+    lines.push(`Assets: ${oldAssets.length} -&gt; ${newAssets.length}`);
+    if (added.length > 0) {
+      const shown = added.slice(0, 4).map((s) => escapeHtml(s)).join(", ");
+      lines.push(`  Added: ${shown}${added.length > 4 ? ` (+${added.length - 4} more)` : ""}`);
+    }
+    if (removed.length > 0) {
+      const shown = removed.slice(0, 4).map((s) => escapeHtml(s)).join(", ");
+      lines.push(`  Removed: ${shown}${removed.length > 4 ? ` (+${removed.length - 4} more)` : ""}`);
+    }
+    if (added.length === 0 && removed.length === 0) {
+      lines.push("  Same asset filenames across both releases.");
+    }
+  }
+
+  if (warnings.length > 0) {
+    lines.push("");
+    lines.push("<b>Alerts</b>");
+    for (const w of warnings.slice(0, 5)) {
+      lines.push(`[WARN] ${escapeHtml(w)}`);
+    }
+    if (warnings.length > 5) {
+      lines.push(`[WARN] (+${warnings.length - 5} more)`);
+    }
+  }
+
+  let text = "";
+  if (lines.join("\n").length <= 3900) {
+    text = lines.join("\n");
+  } else {
+    const kept = [];
+    let used = 0;
+    for (const ln of lines) {
+      const cost = ln.length + (kept.length > 0 ? 1 : 0);
+      if (used + cost > 3860) break;
+      kept.push(ln);
+      used += cost;
+    }
+    kept.push("... (truncated)");
+    text = kept.join("\n");
+  }
+
+  const cleanFilter = String(filterKey || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 32);
+  const keyboard = [
+    [
+      { text: "Older Release", url: oldUrl },
+      { text: "Newer Release", url: newUrl },
+    ],
+  ];
+  if (compareUrl) {
+    keyboard.push([{ text: "Compare Kernel Commits", url: compareUrl }]);
+  }
+  keyboard.push([
+    { text: "Releases", callback_data: `rel:f:${cleanFilter}` },
+    { text: "Menu", callback_data: "menu:root" },
+  ]);
+
+  return {
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  };
+}
+
+async function renderDiffMessage(env, rawArgs = "") {
+  const parsed = parseDiffCommand(rawArgs);
+  if (!parsed || parsed.error) {
+    return { text: `Error: ${parsed ? parsed.error : "Invalid /diff arguments."}` };
+  }
+  const repo = repoFromEnv(env);
+  if (parsed.mode === "tags") {
+    const [r1, r2] = await Promise.all([
+      fetchGitHubPublicFallback(env, `/repos/${repo}/releases/tags/${encodeURIComponent(parsed.olderTag)}`),
+      fetchGitHubPublicFallback(env, `/repos/${repo}/releases/tags/${encodeURIComponent(parsed.newerTag)}`),
+    ]);
+    if (!r1.ok) {
+      return { text: `Release tag '${parsed.olderTag}' not found (HTTP ${r1.status}).` };
+    }
+    if (!r2.ok) {
+      return { text: `Release tag '${parsed.newerTag}' not found (HTTP ${r2.status}).` };
+    }
+    const [olderRel, newerRel] = await Promise.all([r1.json(), r2.json()]);
+    return formatReleaseDiff(olderRel, newerRel, repo, "");
+  }
+
+  const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=100`);
+  if (!res.ok) {
+    const hint = res.status === 403 ? "\nEnsure GH_TOKEN has Contents: Read-only." : "";
+    return { text: `Failed to fetch releases (HTTP ${res.status}).${hint}` };
+  }
+  const releases = await res.json();
+  const pick = selectReleasesForDiff(releases, parsed.filter);
+  if (pick.error) {
+    return {
+      text: pick.error,
+      reply_markup: {
+        inline_keyboard: [[{ text: "Releases", callback_data: "rel:f:" }, { text: "Menu", callback_data: "menu:root" }]],
+      },
+    };
+  }
+  return formatReleaseDiff(pick.older, pick.newer, repo, parsed.filter);
 }
 
 async function renderReleasesMessage(env, filterQuery = "") {
@@ -2154,6 +2539,7 @@ function helpText() {
     "- /logs [run_id] — Inspect failed jobs, steps, and errors (latest failed run if omitted)",
     "- /latest [rom] — Latest public release per ROM with ZIP link and SHA-256",
     "- /releases [rom] — Last 5 releases (per ROM or all) with 1-tap Rebuild buttons",
+    "- /diff [rom | tag1 tag2] — Compare 2 releases (commits, Image size, config diff, regression alerts)",
     "- /status — Recent workflow runs with Cancel and Logs buttons",
     "- /cancel <run_id> — Cancel a running workflow",
     "- /rebuild <tag|run_id> [susfs=...] [manager=...] [kconfig=...] [dry] — Rebuild a previous release",
@@ -2281,6 +2667,17 @@ async function handleMessage(msg, env) {
         text: view.text,
         ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
         reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
+    if (cmd === "diff") {
+      const view = await renderDiffMessage(env, rest);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
       });
       return;
     }
@@ -2612,6 +3009,19 @@ async function handleCallback(cb, env) {
         text: view.text,
         ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
         reply_markup: view.reply_markup,
+      });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Updated" });
+      return;
+    }
+
+    if (data.startsWith("diff:f:")) {
+      const filterQ = data.slice("diff:f:".length);
+      const view = await renderDiffMessage(env, filterQ);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
       });
       await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Updated" });
       return;
