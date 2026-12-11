@@ -1,0 +1,144 @@
+{
+  "presets": [
+    {
+      "id": "aospa-daily",
+      "label": "AOSPA Daily",
+      "summary": "AOSPA | KSU-Next | SUSFS latest | ThinLTO | ntsync",
+      "workflow": "build-aospa.yml",
+      "inputs": {
+        "device": "marble",
+        "build_kernelsu": "false",
+        "build_kernelsu_next": "true",
+        "build_sukisu_nova": "false",
+        "build_bakasu": "false",
+        "susfs": "latest",
+        "nomount": "none",
+        "droidspaces": "false",
+        "extra_kconfig": "ntsync",
+        "lto": "thin",
+        "uname_hash": "true",
+        "build_scope": "image-only",
+        "post_boot_tweaks": "false",
+        "draft_release": "false"
+      }
+    },
+    {
+      "id": "aospa-gaming",
+      "label": "AOSPA Gaming",
+      "summary": "AOSPA | KSU-Next | SUSFS stable | NoMount | Droidspaces | Full LTO | ntsync, mglru",
+      "workflow": "build-aospa.yml",
+      "inputs": {
+        "device": "marble",
+        "build_kernelsu": "false",
+        "build_kernelsu_next": "true",
+        "build_sukisu_nova": "false",
+        "build_bakasu": "false",
+        "susfs": "stable",
+        "nomount": "stable",
+        "droidspaces": "true",
+        "extra_kconfig": "ntsync, mglru",
+        "lto": "full",
+        "uname_hash": "true",
+        "build_scope": "image-only",
+        "post_boot_tweaks": "false",
+        "draft_release": "false"
+      }
+    },
+    {
+      "id": "aospa-multi",
+      "label": "AOSPA Multi",
+      "summary": "AOSPA | KSU + KSU-Next + SukiSU | SUSFS latest | Menu | ntsync",
+      "workflow": "build-aospa.yml",
+      "inputs": {
+        "device": "marble",
+        "build_kernelsu": "true",
+        "build_kernelsu_next": "true",
+        "build_sukisu_nova": "true",
+        "build_bakasu": "false",
+        "susfs": "latest",
+        "nomount": "none",
+        "droidspaces": "false",
+        "extra_kconfig": "ntsync",
+        "lto": "thin",
+        "uname_hash": "true",
+        "build_scope": "image-menu",
+        "post_boot_tweaks": "false",
+        "draft_release": "false"
+      }
+    },
+    {
+      "id": "evox-daily",
+      "label": "EvoX Daily",
+      "summary": "Evolution X | KSU-Next | SUSFS latest | Menu | ntsync",
+      "workflow": "build-aosp.yml",
+      "inputs": {
+        "device": "marble",
+        "kernel_source": "evolutionx",
+        "build_kernelsu": "false",
+        "build_kernelsu_next": "true",
+        "build_sukisu_nova": "false",
+        "build_bakasu": "false",
+        "susfs": "latest",
+        "nomount": "none",
+        "droidspaces": "false",
+        "extra_kconfig": "ntsync",
+        "lto": "thin",
+        "uname_hash": "true",
+        "build_scope": "image-menu",
+        "post_boot_tweaks": "false",
+        "draft_release": "false"
+      }
+    },
+    {
+      "id": "los-daily",
+      "label": "Lineage Daily",
+      "summary": "LineageOS | KSU-Next | SUSFS latest | Menu | ntsync",
+      "workflow": "build-aosp.yml",
+      "inputs": {
+        "device": "marble",
+        "kernel_source": "lineage",
+        "build_kernelsu": "false",
+        "build_kernelsu_next": "true",
+        "build_sukisu_nova": "false",
+        "build_bakasu": "false",
+        "susfs": "latest",
+        "nomount": "none",
+        "droidspaces": "false",
+        "extra_kconfig": "ntsync",
+        "lto": "thin",
+        "uname_hash": "true",
+        "build_scope": "image-menu",
+        "post_boot_tweaks": "false",
+        "draft_release": "false"
+      }
+    },
+    {
+      "id": "melt-daily",
+      "label": "Melt Daily",
+      "summary": "Melt (HyperOS) | KernelSU | SUSFS latest | ntsync",
+      "workflow": "build-pzqqt.yml",
+      "inputs": {
+        "variant": "melt",
+        "susfs": "latest",
+        "uname_hash": "true",
+        "extra_kconfig": "ntsync",
+        "post_boot_tweaks": "false",
+        "draft_release": "false"
+      }
+    },
+    {
+      "id": "bouquet-daily",
+      "label": "Bouquet Daily",
+      "summary": "Bouquet (AOSP) | KernelSU | SUSFS latest",
+      "workflow": "build-pzqqt.yml",
+      "inputs": {
+        "variant": "bouquet",
+        "susfs": "latest",
+        "uname_hash": "true",
+        "extra_kconfig": "",
+        "post_boot_tweaks": "false",
+        "draft_release": "false"
+      }
+    }
+  ]
+}

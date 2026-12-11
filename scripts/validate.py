@@ -524,6 +524,7 @@ def validate() -> list[str]:
         "scripts/generate_release_notes.py",
         "scripts/redact_plan.py",
         "scripts/render_ak3.py",
+        "scripts/verify_ak3_zip.py",
     ):
         require((ROOT / script).is_file(), f"Missing required script: {script}")
     require((ROOT / "patches" / "optional" / "ntsync.patch").is_file(), "Missing optional ntsync patch: patches/optional/ntsync.patch")
@@ -537,6 +538,38 @@ def validate() -> list[str]:
         raise ValidationError(f"Invalid config/optional-patches.json: {exc}") from exc
     build_script = (ROOT / "scripts" / "build.sh").read_text(encoding="utf-8")
     require("trap redact_plan_artifact EXIT" in build_script, "build.sh must redact plan.env on every exit")
+
+    presets_path = ROOT / "config" / "presets.json"
+    presets_doc = read_json(presets_path)
+    preset_list = presets_doc.get("presets")
+    require(isinstance(preset_list, list) and bool(preset_list), "config/presets.json must define a non-empty 'presets' array")
+    allowed_preset_wfs = ("build-aospa.yml", "build-aosp.yml", "build-pzqqt.yml")
+    wf_texts = {wf: (ROOT / ".github" / "workflows" / wf).read_text(encoding="utf-8") for wf in allowed_preset_wfs}
+    wf_input_sets = {wf: set(section_inputs(txt, "workflow_dispatch", wf)) for wf, txt in wf_texts.items()}
+    seen_preset_ids: set[str] = set()
+    for idx, entry in enumerate(preset_list):
+        require(isinstance(entry, dict), f"config/presets.json presets[{idx}] must be an object")
+        pid = entry.get("id")
+        require(
+            isinstance(pid, str) and bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,23}", pid)),
+            f"config/presets.json presets[{idx}] has invalid id: {pid!r}",
+        )
+        require(pid not in seen_preset_ids, f"config/presets.json has duplicate preset id '{pid}'")
+        seen_preset_ids.add(pid)
+        for field in ("label", "summary"):
+            val = entry.get(field)
+            require(isinstance(val, str) and bool(val.strip()), f"config/presets.json preset '{pid}' missing '{field}'")
+        wf = entry.get("workflow")
+        require(wf in wf_input_sets, f"config/presets.json preset '{pid}' references unsupported workflow '{wf}'")
+        inputs = entry.get("inputs")
+        require(isinstance(inputs, dict) and bool(inputs), f"config/presets.json preset '{pid}' must define non-empty 'inputs'")
+        unknown_inputs = sorted(set(inputs.keys()) - wf_input_sets[wf])
+        require(not unknown_inputs, f"config/presets.json preset '{pid}' has undeclared inputs for {wf}: {unknown_inputs}")
+        for k, v in inputs.items():
+            require(isinstance(v, str), f"config/presets.json preset '{pid}' input '{k}' must be a string")
+            choices = workflow_choice_options(wf_texts[wf], k)
+            if choices:
+                require(v in choices, f"config/presets.json preset '{pid}' input '{k}'={v!r} not in {choices}")
 
     return [
         f"Validated {len(sources)} kernel sources, {len(managers)} managers, {len(toolchains)} toolchains, and {len(devices)} device(s).",

@@ -62,6 +62,199 @@ const BUILD_WORKFLOW_NAMES = new Set([
   "Auto-Retry Watcher",
 ]);
 
+export const BUILD_PRESETS = [
+  {
+    id: "aospa-daily",
+    label: "AOSPA Daily",
+    summary: "AOSPA | KSU-Next | SUSFS latest | ThinLTO | ntsync",
+    workflow: "build-aospa.yml",
+    inputs: {
+      device: "marble",
+      build_kernelsu: "false",
+      build_kernelsu_next: "true",
+      build_sukisu_nova: "false",
+      build_bakasu: "false",
+      susfs: "latest",
+      nomount: "none",
+      droidspaces: "false",
+      extra_kconfig: "ntsync",
+      lto: "thin",
+      uname_hash: "true",
+      build_scope: "image-only",
+      post_boot_tweaks: "false",
+      draft_release: "false",
+    },
+  },
+  {
+    id: "aospa-gaming",
+    label: "AOSPA Gaming",
+    summary: "AOSPA | KSU-Next | SUSFS stable | NoMount | Droidspaces | Full LTO | ntsync, mglru",
+    workflow: "build-aospa.yml",
+    inputs: {
+      device: "marble",
+      build_kernelsu: "false",
+      build_kernelsu_next: "true",
+      build_sukisu_nova: "false",
+      build_bakasu: "false",
+      susfs: "stable",
+      nomount: "stable",
+      droidspaces: "true",
+      extra_kconfig: "ntsync, mglru",
+      lto: "full",
+      uname_hash: "true",
+      build_scope: "image-only",
+      post_boot_tweaks: "false",
+      draft_release: "false",
+    },
+  },
+  {
+    id: "aospa-multi",
+    label: "AOSPA Multi",
+    summary: "AOSPA | KSU + KSU-Next + SukiSU | SUSFS latest | Menu | ntsync",
+    workflow: "build-aospa.yml",
+    inputs: {
+      device: "marble",
+      build_kernelsu: "true",
+      build_kernelsu_next: "true",
+      build_sukisu_nova: "true",
+      build_bakasu: "false",
+      susfs: "latest",
+      nomount: "none",
+      droidspaces: "false",
+      extra_kconfig: "ntsync",
+      lto: "thin",
+      uname_hash: "true",
+      build_scope: "image-menu",
+      post_boot_tweaks: "false",
+      draft_release: "false",
+    },
+  },
+  {
+    id: "evox-daily",
+    label: "EvoX Daily",
+    summary: "Evolution X | KSU-Next | SUSFS latest | Menu | ntsync",
+    workflow: "build-aosp.yml",
+    inputs: {
+      device: "marble",
+      kernel_source: "evolutionx",
+      build_kernelsu: "false",
+      build_kernelsu_next: "true",
+      build_sukisu_nova: "false",
+      build_bakasu: "false",
+      susfs: "latest",
+      nomount: "none",
+      droidspaces: "false",
+      extra_kconfig: "ntsync",
+      lto: "thin",
+      uname_hash: "true",
+      build_scope: "image-menu",
+      post_boot_tweaks: "false",
+      draft_release: "false",
+    },
+  },
+  {
+    id: "los-daily",
+    label: "Lineage Daily",
+    summary: "LineageOS | KSU-Next | SUSFS latest | Menu | ntsync",
+    workflow: "build-aosp.yml",
+    inputs: {
+      device: "marble",
+      kernel_source: "lineage",
+      build_kernelsu: "false",
+      build_kernelsu_next: "true",
+      build_sukisu_nova: "false",
+      build_bakasu: "false",
+      susfs: "latest",
+      nomount: "none",
+      droidspaces: "false",
+      extra_kconfig: "ntsync",
+      lto: "thin",
+      uname_hash: "true",
+      build_scope: "image-menu",
+      post_boot_tweaks: "false",
+      draft_release: "false",
+    },
+  },
+  {
+    id: "melt-daily",
+    label: "Melt Daily",
+    summary: "Melt (HyperOS) | KernelSU | SUSFS latest | ntsync",
+    workflow: "build-pzqqt.yml",
+    inputs: {
+      variant: "melt",
+      susfs: "latest",
+      uname_hash: "true",
+      extra_kconfig: "ntsync",
+      post_boot_tweaks: "false",
+      draft_release: "false",
+    },
+  },
+  {
+    id: "bouquet-daily",
+    label: "Bouquet Daily",
+    summary: "Bouquet (AOSP) | KernelSU | SUSFS latest",
+    workflow: "build-pzqqt.yml",
+    inputs: {
+      variant: "bouquet",
+      susfs: "latest",
+      uname_hash: "true",
+      extra_kconfig: "",
+      post_boot_tweaks: "false",
+      draft_release: "false",
+    },
+  },
+];
+
+export function getBuildPreset(id) {
+  const key = String(id || "").trim().toLowerCase();
+  return BUILD_PRESETS.find((p) => p.id === key) || null;
+}
+
+export function renderPresetsMenu() {
+  const lines = ["Build Presets", ""];
+  for (const p of BUILD_PRESETS) {
+    lines.push(`- ${p.id}: ${p.summary}`);
+  }
+  const rows = [];
+  for (let i = 0; i < BUILD_PRESETS.length; i += 2) {
+    const pair = BUILD_PRESETS.slice(i, i + 2).map((p) => ({
+      text: p.label,
+      callback_data: `preset:ask:${p.id}`,
+    }));
+    rows.push(pair);
+  }
+  rows.push([{ text: "Menu", callback_data: "menu:root" }]);
+  return {
+    text: lines.join("\n"),
+    reply_markup: { inline_keyboard: rows },
+  };
+}
+
+export function renderPresetConfirm(presetId) {
+  const preset = getBuildPreset(presetId);
+  if (!preset) return null;
+  const activeInputs = Object.entries(preset.inputs)
+    .filter(([, val]) => val !== "" && val !== "false")
+    .map(([key, val]) => `${key}=${val}`);
+  return {
+    text: [
+      `Confirm Preset: ${preset.label}`,
+      `Workflow: ${preset.workflow}`,
+      `Profile: ${preset.summary}`,
+      `Inputs: ${activeInputs.join(", ")}`,
+    ].join("\n"),
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Confirm & Start", callback_data: `preset:go:${preset.id}` },
+          { text: "Back", callback_data: "presets:list" },
+        ],
+        [{ text: "Menu", callback_data: "menu:root" }],
+      ],
+    },
+  };
+}
+
 const SUSFS_CODES = { l: "latest", s: "stable", n: "none" };
 const NOMOUNT_CODES = { n: "none", s: "stable", d: "dev" };
 const LTO_CODES = { t: "thin", f: "full", n: "none" };
@@ -316,6 +509,9 @@ export function renderRootMenu() {
         [
           { text: "🔥 Melt (HyperOS)", callback_data: encodeState({ ...defaultState("z"), v: "m" }) },
           { text: "💐 Bouquet (AOSP)", callback_data: encodeState({ ...defaultState("z"), v: "b" }) },
+        ],
+        [
+          { text: "Quick Presets", callback_data: "presets:list" },
         ],
         [
           { text: "📊 Status Workflow", callback_data: "status:refresh" },
@@ -1189,6 +1385,7 @@ function helpText() {
     "",
     "Perintah:",
     "• /build atau /menu — Buka menu tombol interaktif",
+    "• /presets [id] — 1-tap saved build profiles (with confirmation)",
     "• /latest [rom] — Lihat release terbaru per ROM + link download & sha256",
     "• /status — Cek workflow terbaru & tombol cancel",
     "• /cancel <run_id> — Batalkan workflow run tertentu",
@@ -1235,6 +1432,22 @@ async function handleMessage(msg, env) {
     if (cmd === "build" || cmd === "menu") {
       const root = renderRootMenu();
       await tgApi(env, "sendMessage", { ...replyBase, text: root.text, reply_markup: root.reply_markup });
+      return;
+    }
+
+    if (cmd === "presets" || cmd === "preset") {
+      if (rest) {
+        const confirmView = renderPresetConfirm(rest);
+        if (!confirmView) {
+          const ids = BUILD_PRESETS.map((p) => p.id).join(", ");
+          await tgApi(env, "sendMessage", { ...replyBase, text: `Unknown preset '${rest}'. Available: ${ids}` });
+          return;
+        }
+        await tgApi(env, "sendMessage", { ...replyBase, text: confirmView.text, reply_markup: confirmView.reply_markup });
+        return;
+      }
+      const view = renderPresetsMenu();
+      await tgApi(env, "sendMessage", { ...replyBase, text: view.text, reply_markup: view.reply_markup });
       return;
     }
 
@@ -1380,6 +1593,65 @@ async function handleCallback(cb, env) {
       const root = renderRootMenu();
       await tgApi(env, "editMessageText", { ...editBase, text: root.text, reply_markup: root.reply_markup });
       await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data === "presets:list") {
+      const view = renderPresetsMenu();
+      await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith("preset:ask:")) {
+      const pid = data.slice("preset:ask:".length);
+      const view = renderPresetConfirm(pid);
+      if (!view) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Unknown preset" });
+        return;
+      }
+      await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith("preset:go:")) {
+      const pid = data.slice("preset:go:".length);
+      const preset = getBuildPreset(pid);
+      if (!preset) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Unknown preset" });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, {
+        workflow: preset.workflow,
+        label: preset.label,
+        inputs: preset.inputs,
+      });
+      if (dispatched.ok) {
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: [
+            `Build started: ${preset.label}`,
+            `Workflow: ${preset.workflow}`,
+            `Profile: ${preset.summary}`,
+          ].join("\n"),
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "Open Actions", url: dispatched.actionsUrl },
+                { text: "Status", callback_data: "status:refresh" },
+              ],
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Workflow dispatched" });
+      } else {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Failed: ${dispatched.error}`.slice(0, 190),
+          show_alert: true,
+        });
+      }
       return;
     }
 

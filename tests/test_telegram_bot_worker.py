@@ -552,6 +552,85 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(out["dryPix"]["inputs"]["kernel_source"], "pixelos")
         self.assertIn("Tweaks: ON", out["zMenuText"])
 
+    def test_presets_parity_and_end_to_end_dispatch(self) -> None:
+        cfg_presets = json.loads((ROOT / "config" / "presets.json").read_text(encoding="utf-8"))["presets"]
+        out = self.run_node(
+            f"""
+            import worker, {{
+              BUILD_PRESETS,
+              renderPresetsMenu,
+              renderPresetConfirm,
+            }} from {json.dumps(WORKER.as_uri())};
+
+            const menu = renderPresetsMenu();
+            const confirm = renderPresetConfirm('aospa-gaming');
+            const callbacks = [];
+            for (const view of [menu, confirm]) {{
+              for (const row of view.reply_markup.inline_keyboard) {{
+                for (const btn of row) {{
+                  if (btn.callback_data) callbacks.push(btn.callback_data);
+                }}
+              }}
+            }}
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {{
+              calls.push({{ url: String(url), method: (init && init.method) || 'GET', body: init && init.body ? JSON.parse(init.body) : null }});
+              if (String(url).includes('/dispatches')) return new Response(null, {{ status: 204 }});
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+            }};
+
+            // /presets command
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/presets' }} }}),
+            }}), env);
+
+            // /preset unknown command
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/preset nope' }} }}),
+            }}), env);
+
+            // Callback preset:go:aospa-gaming dispatches build-aospa.yml
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                callback_query: {{
+                  id: 'cb_preset',
+                  from: {{ id: 777 }},
+                  message: {{ chat: {{ id: 777 }}, message_id: 22 }},
+                  data: 'preset:go:aospa-gaming',
+                }},
+              }}),
+            }}), env);
+
+            console.log(JSON.stringify({{ presets: BUILD_PRESETS, callbacks, calls }}));
+            """
+        )
+
+        self.assertEqual(out["presets"], cfg_presets)
+        for cb in out["callbacks"]:
+            self.assertLessEqual(len(cb.encode("utf-8")), 64, cb)
+
+        unknown_msg = next(c["body"]["text"] for c in out["calls"] if "/sendMessage" in c["url"] and "Unknown preset" in c["body"]["text"])
+        self.assertIn("aospa-daily", unknown_msg)
+
+        dispatch_call = next(c for c in out["calls"] if "/dispatches" in c["url"])
+        self.assertIn("/workflows/build-aospa.yml/dispatches", dispatch_call["url"])
+        self.assertEqual(dispatch_call["body"]["inputs"]["lto"], "full")
+        self.assertEqual(dispatch_call["body"]["inputs"]["extra_kconfig"], "ntsync, mglru")
+
 
 if __name__ == "__main__":
     unittest.main()
