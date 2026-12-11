@@ -18,6 +18,13 @@ is_false_flag() {
   [[ "$v" == "false" || "$v" == "0" || "$v" == "no" ]]
 }
 
+is_true_flag() {
+  local v
+  v="$(trim_ws "${1:-}")"
+  v="${v,,}"
+  [[ "$v" == "true" || "$v" == "1" || "$v" == "yes" ]]
+}
+
 html_escape() {
   local s="$1"
   s="${s//&/&amp;}"
@@ -31,38 +38,100 @@ TELEGRAM_CHAT_ID="$(trim_ws "${TELEGRAM_CHAT_ID:-}")"
 TELEGRAM_ADMIN_CHAT_ID="$(trim_ws "${TELEGRAM_ADMIN_CHAT_ID:-}")"
 TELEGRAM_TOPIC_ID="$(trim_ws "${TELEGRAM_TOPIC_ID:-}")"
 JOB_STATUS="${JOB_STATUS:-unknown}"
+auto_pin_enabled="true"
+is_false_flag "${TELEGRAM_AUTO_PIN:-true}" && auto_pin_enabled="false"
+is_true_flag "${DRAFT_RELEASE:-false}" && auto_pin_enabled="false"
 
 if [[ -z "$TELEGRAM_BOT_TOKEN" ]]; then
   echo "Telegram notification skipped: TELEGRAM_BOT_TOKEN is not set"
   exit 0
 fi
 
+resp_file="$(mktemp)"
+trap 'rm -f "${resp_file}"' EXIT
+
+api() {
+  printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"
+}
+
+extract_message_id() {
+  [[ -s "${resp_file}" ]] || return 0
+  python3 - "${resp_file}" 2>/dev/null <<'PY' || true
+import json
+import sys
+
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+if isinstance(data, dict) and data.get("ok") is True:
+    res = data.get("result")
+    if isinstance(res, dict) and isinstance(res.get("message_id"), int):
+        print(res["message_id"])
+PY
+}
+
+tg_pin_message() {
+  local chat_id="$1" msg_id="$2"
+  [[ "${JOB_STATUS}" == "success" && "${auto_pin_enabled}" == "true" ]] || return 0
+  [[ -n "${msg_id}" && "${msg_id}" =~ ^[0-9]+$ ]] || return 0
+  if curl -fsS --max-time 15 --config - \
+    --data-urlencode "chat_id=${chat_id}" \
+    --data-urlencode "message_id=${msg_id}" \
+    --data-urlencode "disable_notification=true" \
+    <<< "$(api pinChatMessage)" >/dev/null; then
+    echo "Telegram message pinned (${msg_id})"
+  else
+    echo "::warning::Telegram auto-pin failed (ensure bot has 'Pin Messages' permission)"
+  fi
+}
+
+LAST_SENT_MSG_ID=""
+
 tg_send_text() {
   local chat_id="$1" topic_id="$2" msg="$3"
   local -a args=(
-    -fsS --max-time 25 --retry 2
-    -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage"
-    -F "chat_id=${chat_id}"
-    -F "parse_mode=HTML"
-    -F "disable_web_page_preview=true"
+    -fsS --max-time 25 --retry 2 --config -
+    --form-string "chat_id=${chat_id}"
+    --form-string "parse_mode=HTML"
+    --form-string "disable_web_page_preview=true"
     --form-string "text=${msg}"
+    -o "${resp_file}"
   )
-  [[ -n "$topic_id" ]] && args+=(-F "message_thread_id=${topic_id}")
-  curl "${args[@]}" >/dev/null || echo "::warning::Telegram sendMessage failed for target"
+  [[ -n "$topic_id" ]] && args+=(--form-string "message_thread_id=${topic_id}")
+  : > "${resp_file}"
+  if curl "${args[@]}" <<< "$(api sendMessage)" >/dev/null; then
+    local mid
+    mid="$(extract_message_id)"
+    if [[ -n "$mid" ]]; then
+      LAST_SENT_MSG_ID="$mid"
+    fi
+  else
+    echo "::warning::Telegram sendMessage failed for target"
+  fi
 }
 
 tg_send_doc() {
   local chat_id="$1" topic_id="$2" file_path="$3" caption="$4"
   local -a args=(
-    -fsS --max-time 120 --retry 2
-    -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
-    -F "chat_id=${chat_id}"
-    -F "parse_mode=HTML"
-    -F "document=@${file_path}"
+    -fsS --max-time 120 --retry 2 --config -
+    --form-string "chat_id=${chat_id}"
+    --form-string "parse_mode=HTML"
+    -F "document=@\"${file_path}\""
     --form-string "caption=${caption}"
+    -o "${resp_file}"
   )
-  [[ -n "$topic_id" ]] && args+=(-F "message_thread_id=${topic_id}")
-  curl "${args[@]}" >/dev/null || echo "::warning::Telegram sendDocument failed for $(basename "$file_path")"
+  [[ -n "$topic_id" ]] && args+=(--form-string "message_thread_id=${topic_id}")
+  : > "${resp_file}"
+  if curl "${args[@]}" <<< "$(api sendDocument)" >/dev/null; then
+    local mid
+    mid="$(extract_message_id)"
+    if [[ -n "$mid" ]]; then
+      LAST_SENT_MSG_ID="$mid"
+    fi
+  else
+    echo "::warning::Telegram sendDocument failed for $(basename "$file_path")"
+  fi
 }
 
 TARGET_CHAT=""
@@ -163,6 +232,7 @@ if [[ -n "$TELEGRAM_CHAT_ID" ]]; then
   mapfile -t pub_ids < <(printf '%s\n' "$TELEGRAM_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
   for raw_id in "${pub_ids[@]}"; do
     parse_target "$raw_id"
+    LAST_SENT_MSG_ID=""
     if [[ "$INCLUDE_KSU" == "true" ]]; then
       ksu_cap="$(build_public_caption "ksu" "$KSU_BUNDLE_ZIP")"
       if ! is_false_flag "$SEND_ZIP" && [[ -n "$KSU_BUNDLE_ZIP" && -s "$KSU_BUNDLE_ZIP" ]]; then
@@ -178,6 +248,9 @@ if [[ -n "$TELEGRAM_CHAT_ID" ]]; then
       else
         tg_send_text "$TARGET_CHAT" "$TARGET_TOPIC" "$nm_cap"
       fi
+    fi
+    if [[ -n "$LAST_SENT_MSG_ID" ]]; then
+      tg_pin_message "$TARGET_CHAT" "$LAST_SENT_MSG_ID"
     fi
   done
 fi
@@ -206,3 +279,4 @@ if [[ -n "$TELEGRAM_ADMIN_CHAT_ID" ]] && ! is_false_flag "${TELEGRAM_ADMIN_NOTIF
     fi
   done
 fi
+exit 0

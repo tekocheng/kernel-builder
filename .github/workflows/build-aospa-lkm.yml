@@ -331,7 +331,9 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
           TELEGRAM_ADMIN_NOTIFY_SUCCESS: ${{ vars.TELEGRAM_ADMIN_NOTIFY_SUCCESS }}
+          TELEGRAM_AUTO_PIN: ${{ vars.TELEGRAM_AUTO_PIN }}
           TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID }}
+          DRAFT_RELEASE: ${{ inputs.draft_release }}
           JOB_STATUS: ${{ job.status }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
           KSU_VARIANT: ${{ matrix.ksu_variant }}

@@ -329,6 +329,75 @@ class AospaLkmTests(unittest.TestCase):
         )
         self.assertTrue(Path(meta["NOMOUNT_MODULE_ZIP"]).is_absolute())
 
+    def test_notify_lkm_telegram_silent_auto_pin_opt_out_and_draft_guard(self) -> None:
+        stub_bin = self.dir / "bin_pin"
+        stub_bin.mkdir()
+        args_log = self.dir / "pin_args.log"
+        stdin_log = self.dir / "pin_stdin.log"
+        curl_stub = stub_bin / "curl"
+        curl_stub.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\\n---\\n" "$*" >> "{args_log}"\n'
+            f'cat >> "{stdin_log}"\n'
+            'out=""\n'
+            'prev=""\n'
+            'for a in "$@"; do\n'
+            '  if [ "$prev" = "-o" ]; then out="$a"; prev=""; continue; fi\n'
+            '  prev="$a"\n'
+            'done\n'
+            'if [ -n "$out" ]; then printf \'{"ok":true,"result":{"message_id":4242}}\' > "$out"; fi\n'
+            'echo \'{"ok":true,"result":{"message_id":4242}}\'\n',
+            encoding="utf-8",
+        )
+        curl_stub.chmod(0o755)
+
+        ksu_zip = self.dir / "ksu-pin.zip"
+        ksu_zip.write_bytes(b"zip1")
+
+        def run_notify(**overrides: str) -> tuple[str, str]:
+            args_log.write_text("", encoding="utf-8")
+            stdin_log.write_text("", encoding="utf-8")
+            env = dict(os.environ)
+            env.update(
+                {
+                    "PATH": f"{stub_bin}:{env.get('PATH', '')}",
+                    "TELEGRAM_BOT_TOKEN": "999:SECRET_TOKEN",
+                    "TELEGRAM_CHAT_ID": "-100999",
+                    "TELEGRAM_ADMIN_CHAT_ID": "777",
+                    "JOB_STATUS": "success",
+                    "SOURCE_BRANCH": "calcite",
+                    "KSU_VARIANT": "KernelSU-Official",
+                    "INCLUDE_KSU": "true",
+                    "INCLUDE_NOMOUNT": "false",
+                    "KSU_BUNDLE_ZIP": str(ksu_zip),
+                    "RUN_NUMBER": "11",
+                    "RUN_URL": "https://github.com/tekocheng/kernel-builder/actions/runs/11",
+                }
+            )
+            env.update(overrides)
+            res = subprocess.run(["bash", str(NOTIFY_LKM_SH)], capture_output=True, text=True, env=env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return args_log.read_text(encoding="utf-8"), stdin_log.read_text(encoding="utf-8")
+
+        # 1. Default public release: silent pin on public channel, token never in argv, never pin admin DM
+        a1, s1 = run_notify()
+        self.assertNotIn("999:SECRET_TOKEN", a1)
+        self.assertIn("pinChatMessage", s1)
+        pin_calls = [c for c in a1.split("---\n") if "message_id=4242" in c]
+        self.assertEqual(len(pin_calls), 1, a1)
+        self.assertIn("chat_id=-100999", pin_calls[0])
+        self.assertIn("disable_notification=true", pin_calls[0])
+
+        # 2. Opt-out via TELEGRAM_AUTO_PIN=false
+        a2, s2 = run_notify(TELEGRAM_AUTO_PIN="false")
+        self.assertNotIn("pinChatMessage", s2)
+        self.assertNotIn("message_id=4242", a2)
+
+        # 3. Draft release must NOT auto-pin in public channel
+        a3, s3 = run_notify(DRAFT_RELEASE="true")
+        self.assertNotIn("pinChatMessage", s3)
+        self.assertNotIn("message_id=4242", a3)
+
 
 if __name__ == "__main__":
     unittest.main()
