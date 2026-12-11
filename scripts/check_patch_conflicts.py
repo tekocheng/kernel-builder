@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import re
@@ -205,6 +206,67 @@ def _send_telegram(message: str) -> None:
 
 
 _SHA_REF_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+_DIFF_HEADER_RE = re.compile(r"^(?:---|\+\+\+)\s+(?:[ab]/)?([^\t\r\n]+)")
+_DIFF_GIT_RE = re.compile(r"^diff --git a/(.+?)\s+b/(.+?)\s*$")
+
+
+def _extract_patch_paths(
+    patches: list[Path],
+    opt_entries: dict[str, dict] | None = None,
+    *,
+    root: Path = ROOT,
+) -> list[str]:
+    """Collect relative kernel paths touched by patches and optional patch handlers."""
+    paths: set[str] = set()
+
+    def _add(raw: str) -> None:
+        clean = str(raw or "").strip().strip('"').lstrip("./")
+        if not clean or clean == "/dev/null" or clean == "dev/null":
+            return
+        if clean.startswith(("/", "\\")) or "\\" in clean or ".." in Path(clean).parts:
+            return
+        paths.add(clean)
+
+    def _scan_patch(p: Path) -> None:
+        if not p.is_file():
+            return
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return
+        for line in text.splitlines():
+            m_git = _DIFF_GIT_RE.match(line)
+            if m_git:
+                _add(m_git.group(1))
+                _add(m_git.group(2))
+                continue
+            m_hdr = _DIFF_HEADER_RE.match(line)
+            if m_hdr:
+                _add(m_hdr.group(1))
+
+    for pf in patches:
+        _scan_patch(pf)
+
+    for entry in (opt_entries or {}).values():
+        patch_rel = str(entry.get("patch") or "").strip()
+        if patch_rel:
+            _scan_patch(root / patch_rel)
+        for df in entry.get("detect_files") or []:
+            _add(str(df))
+        for wk in ("kconfig_wire", "makefile_wire"):
+            wire = entry.get(wk)
+            if isinstance(wire, dict) and wire.get("file"):
+                _add(str(wire["file"]))
+        if entry.get("handler") == "ntsync":
+            for p in (
+                "drivers/misc/Kconfig",
+                "drivers/misc/Makefile",
+                "drivers/misc/ntsync.c",
+                "include/uapi/linux/ntsync.h",
+            ):
+                _add(p)
+
+    return sorted(paths)
 
 
 def _normalize_git_ref(ref: str) -> str:
@@ -215,11 +277,79 @@ def _normalize_git_ref(ref: str) -> str:
     return clean
 
 
-def _shallow_clone(repo_url: str, ref: str, dest: Path) -> tuple[bool, str]:
-    """Shallow-clone a branch, tag, or commit SHA into ``dest``."""
+def _apply_sparse_checkout(dest: Path, sparse_paths: list[str], *, git_env: dict[str, str], checkout_ref: str = "") -> tuple[bool, str]:
+    anchored = [f"/{p.lstrip('/')}" for p in sparse_paths if p.strip()]
+    if not anchored:
+        return False, "empty sparse paths"
+    sp = subprocess.run(
+        ["git", "-C", str(dest), "sparse-checkout", "set", "--no-cone", "--", *anchored],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+        env=git_env,
+    )
+    if sp.returncode != 0:
+        return False, (sp.stderr or sp.stdout or "git sparse-checkout set failed").strip()
+    chk_cmd = ["git", "-C", str(dest), "checkout", "-q"]
+    if checkout_ref:
+        chk_cmd.extend(["--detach", checkout_ref])
+    chk = subprocess.run(
+        chk_cmd,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=90,
+        env=git_env,
+    )
+    if chk.returncode != 0:
+        return False, (chk.stderr or chk.stdout or "git checkout failed").strip()
+    return True, ""
+
+
+def _shallow_clone(
+    repo_url: str,
+    ref: str,
+    dest: Path,
+    *,
+    sparse_paths: list[str] | None = None,
+) -> tuple[bool, str]:
+    """Shallow-clone a branch, tag, or commit SHA into ``dest`` (using blobless sparse checkout when possible)."""
     clean_ref = _normalize_git_ref(ref)
     git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    want_sparse = bool(sparse_paths)
+
     if not _SHA_REF_RE.fullmatch(clean_ref):
+        if want_sparse:
+            try:
+                sp_clone = subprocess.run(
+                    [
+                        "git",
+                        "clone",
+                        "--depth=1",
+                        "--filter=blob:none",
+                        "--no-checkout",
+                        "--single-branch",
+                        "--branch",
+                        clean_ref,
+                        repo_url,
+                        str(dest),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=90,
+                    env=git_env,
+                )
+            except subprocess.TimeoutExpired:
+                shutil.rmtree(dest, ignore_errors=True)
+                sp_clone = None
+            if sp_clone is not None and sp_clone.returncode == 0:
+                ok_sp, _ = _apply_sparse_checkout(dest, sparse_paths or [], git_env=git_env)
+                if ok_sp:
+                    return True, ""
+            shutil.rmtree(dest, ignore_errors=True)
+
         try:
             clone = subprocess.run(
                 ["git", "clone", "--depth=1", "--single-branch", "--branch", clean_ref, repo_url, str(dest)],
@@ -245,6 +375,32 @@ def _shallow_clone(repo_url: str, ref: str, dest: Path) -> tuple[bool, str]:
     if init.returncode != 0:
         return False, (init.stderr or init.stdout or first_err or "git init failed").strip()
     subprocess.run(["git", "-C", str(dest), "remote", "add", "origin", repo_url], capture_output=True, text=True, check=False, env=git_env)
+
+    fetched_blobless = False
+    if want_sparse:
+        try:
+            sp_fetch = subprocess.run(
+                ["git", "-C", str(dest), "fetch", "--depth=1", "--filter=blob:none", "origin", ref],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=90,
+                env=git_env,
+            )
+        except subprocess.TimeoutExpired:
+            sp_fetch = None
+        if sp_fetch is not None and sp_fetch.returncode == 0:
+            ok_sp, _ = _apply_sparse_checkout(dest, sparse_paths or [], git_env=git_env, checkout_ref="FETCH_HEAD")
+            if ok_sp:
+                return True, ""
+            fetched_blobless = True
+
+    if fetched_blobless:
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q", str(dest)], capture_output=True, text=True, check=False, env=git_env)
+        subprocess.run(["git", "-C", str(dest), "remote", "add", "origin", repo_url], capture_output=True, text=True, check=False, env=git_env)
+
     try:
         fetch = subprocess.run(
             ["git", "-C", str(dest), "fetch", "--depth=1", "origin", ref],
@@ -278,6 +434,7 @@ def run_check(
     only_sources: list[str] | None = None,
     optional_registry: Path | None = None,
     root: Path = ROOT,
+    max_workers: int = 1,
 ) -> tuple[bool, list[dict[str, object]]]:
     sources_cfg = json.loads(sources_json.read_text(encoding="utf-8"))
     targets = discover_patch_targets(patches_dir, sources_cfg)
@@ -290,63 +447,74 @@ def run_check(
         allowed = {s.strip() for s in only_sources if s.strip()}
         targets = {k: v for k, v in targets.items() if k in allowed}
 
-    reports: list[dict[str, object]] = []
+    ordered_items = sorted(targets.items())
+
+    def _check_one(tmp_path: Path, source_key: str, patch_list: list[Path]) -> tuple[bool, dict[str, object]]:
+        clone_dir = tmp_path / source_key
+        manifest_dir = tmp_path / f"manifest-{source_key}"
+        sparse_paths = _extract_patch_paths(patch_list, opt_entries, root=root)
+        try:
+            try:
+                repo_url, ref = source_repo_and_ref(source_key, sources_cfg, work_dir=tmp_path)
+            except Exception as exc:  # noqa: BLE001
+                exc_lines = str(exc).splitlines()
+                err_detail = exc_lines[0] if exc_lines else exc.__class__.__name__
+                return True, {
+                    "source": source_key,
+                    "ref": "manifest",
+                    "head": "resolve-error",
+                    "results": [{"patch": "*", "status": "error", "detail": err_detail}],
+                }
+
+            ok, clone_err = _shallow_clone(repo_url, ref, clone_dir, sparse_paths=sparse_paths)
+            if not ok:
+                err = clone_err.splitlines()[:2] if clone_err else ["clone failed"]
+                return True, {
+                    "source": source_key,
+                    "ref": ref,
+                    "head": "clone-error",
+                    "results": [{"patch": "*", "status": "error", "detail": " | ".join(err)}],
+                }
+
+            head = subprocess.run(
+                ["git", "-C", str(clone_dir), "rev-parse", "--short=12", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.strip()
+            results = check_patches_on_repo(clone_dir, patch_list, patches_root=patches_dir) if patch_list else []
+            if opt_entries:
+                results.extend(check_optional_patches_on_repo(clone_dir, opt_entries, root=root))
+            conflict = any(item["status"] in {"conflict", "error"} for item in results)
+            return conflict, {"source": source_key, "ref": ref, "head": head, "results": results}
+        finally:
+            shutil.rmtree(clone_dir, ignore_errors=True)
+            shutil.rmtree(manifest_dir, ignore_errors=True)
+
+    reports_by_key: dict[str, dict[str, object]] = {}
     has_conflicts = False
 
     with tempfile.TemporaryDirectory(prefix="patch-preflight-") as tmp:
         tmp_path = Path(tmp)
-        for source_key, patch_list in sorted(targets.items()):
-            clone_dir = tmp_path / source_key
-            manifest_dir = tmp_path / f"manifest-{source_key}"
-            try:
-                try:
-                    repo_url, ref = source_repo_and_ref(source_key, sources_cfg, work_dir=tmp_path)
-                except Exception as exc:  # noqa: BLE001
-                    has_conflicts = True
-                    exc_lines = str(exc).splitlines()
-                    err_detail = exc_lines[0] if exc_lines else exc.__class__.__name__
-                    reports.append(
-                        {
-                            "source": source_key,
-                            "ref": "manifest",
-                            "head": "resolve-error",
-                            "results": [{"patch": "*", "status": "error", "detail": err_detail}],
-                        }
-                    )
-                    continue
+        workers = max(1, min(int(max_workers or 1), max(1, len(ordered_items))))
+        if workers == 1:
+            for source_key, patch_list in ordered_items:
+                conflict, rep = _check_one(tmp_path, source_key, patch_list)
+                has_conflicts = has_conflicts or conflict
+                reports_by_key[source_key] = rep
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = {
+                    pool.submit(_check_one, tmp_path, source_key, patch_list): source_key
+                    for source_key, patch_list in ordered_items
+                }
+                for fut in as_completed(futs):
+                    src_key = futs[fut]
+                    conflict, rep = fut.result()
+                    has_conflicts = has_conflicts or conflict
+                    reports_by_key[src_key] = rep
 
-                ok, clone_err = _shallow_clone(repo_url, ref, clone_dir)
-                if not ok:
-                    err = clone_err.splitlines()[:2] if clone_err else ["clone failed"]
-                    has_conflicts = True
-                    reports.append(
-                        {
-                            "source": source_key,
-                            "ref": ref,
-                            "head": "clone-error",
-                            "results": [{"patch": "*", "status": "error", "detail": " | ".join(err)}],
-                        }
-                    )
-                    continue
-
-                head = subprocess.run(
-                    ["git", "-C", str(clone_dir), "rev-parse", "--short=12", "HEAD"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                ).stdout.strip()
-                results = check_patches_on_repo(clone_dir, patch_list, patches_root=patches_dir) if patch_list else []
-                if opt_entries:
-                    results.extend(check_optional_patches_on_repo(clone_dir, opt_entries, root=root))
-                if any(item["status"] in {"conflict", "error"} for item in results):
-                    has_conflicts = True
-                reports.append({"source": source_key, "ref": ref, "head": head, "results": results})
-            finally:
-                # Reclaim each shallow kernel checkout immediately so 10 sequential
-                # source checks never accumulate ~15 GiB in /tmp on hosted runners.
-                shutil.rmtree(clone_dir, ignore_errors=True)
-                shutil.rmtree(manifest_dir, ignore_errors=True)
-
+    reports = [reports_by_key[k] for k, _ in ordered_items if k in reports_by_key]
     return has_conflicts, reports
 
 
@@ -376,6 +544,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sources", type=Path, default=ROOT / "config" / "sources.json")
     parser.add_argument("--optional-registry", type=Path, default=None, help="Optional config/optional-patches.json to pre-check")
     parser.add_argument("--source", action="append", default=[], help="Optional source key filter (repeatable)")
+    parser.add_argument("--jobs", type=int, default=4, help="Max concurrent shallow sparse source checks (default: 4)")
     parser.add_argument("--step-summary", type=Path, default=None)
     parser.add_argument("--github-output", type=Path, default=None)
     parser.add_argument("--send-telegram", action="store_true")
@@ -387,6 +556,7 @@ def main(argv: list[str] | None = None) -> int:
         args.sources,
         only_sources=args.source or None,
         optional_registry=args.optional_registry,
+        max_workers=max(1, args.jobs),
     )
     summary_md = render_summary(reports)
     print(summary_md)

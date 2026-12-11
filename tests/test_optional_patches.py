@@ -250,8 +250,28 @@ class OptionalPatchesTests(unittest.TestCase):
                 self.assertEqual(rep["head"], head_sha[:12])
                 self.assertEqual(rep["results"][0]["status"], "clean")
 
+            # Parallel mode (--jobs > 1) and sparse path extraction also succeed with deterministic ordering
+            paths = cpc._extract_patch_paths([], aop.load_optional_patches(), root=ROOT)
+            self.assertIn("drivers/misc/Kconfig", paths)
+            self.assertIn("drivers/misc/Makefile", paths)
+            self.assertIn("drivers/misc/ntsync.c", paths)
+            self.assertIn("include/uapi/linux/ntsync.h", paths)
+
+            has_par_conflicts, par_reports = cpc.run_check(
+                patches_dir,
+                sources_json,
+                only_sources=["src_branch", "src_sha"],
+                optional_registry=ROOT / "config" / "optional-patches.json",
+                root=ROOT,
+                max_workers=2,
+            )
+            self.assertFalse(has_par_conflicts, par_reports)
+            self.assertEqual([r["source"] for r in par_reports], ["src_branch", "src_sha"])
+            for rep in par_reports:
+                self.assertEqual(rep["results"][0]["status"], "clean")
+
         wf_text = (ROOT / ".github" / "workflows" / "check-updates.yml").read_text(encoding="utf-8")
-        self.assertIn("timeout-minutes: 25", wf_text)
+        self.assertIn("--jobs 4", wf_text)
 
 
 if __name__ == "__main__":

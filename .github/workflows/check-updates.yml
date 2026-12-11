@@ -141,7 +141,7 @@ jobs:
     name: Pre-flight check local patches/
     if: ${{ github.event_name == 'schedule' || inputs.check_patches }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -159,6 +159,7 @@ jobs:
             --patches-dir patches \
             --sources config/sources.json \
             --optional-registry config/optional-patches.json \
+            --jobs 4 \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
             --send-telegram \
             --run-url "${RUN_URL}"
