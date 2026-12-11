@@ -97,7 +97,7 @@ def _title_for_pzqqt_manifest(data: dict) -> str:
     variant = str(data.get("variant_label") or "").strip()
     if not variant:
         zip_name = str(data.get("zip_name") or "")
-        variant = "Melt" if zip_name.lower().startswith("melt") else "Bouquet"
+        variant = "Melt" if zip_name.lower().startswith(("melt", "glow")) else "Bouquet"
     else:
         variant = variant[:1].upper() + variant[1:].lower()
     device = str(data.get("device") or "marble").strip().lower() or "marble"

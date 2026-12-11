@@ -546,7 +546,7 @@ stage_package() {
       mv -f "pzqqt-ak3/Bouquet-Kernel-${build_ver}-multi.zip" "pzqqt-ak3/${zip_name}"
     fi
   elif [[ "${MELT_AK3_MODE:-osm0sis-menu}" == "marble-melt" ]]; then
-    zip_name="Melt-marble-${build_ver}.zip"
+    zip_name="Glow-marble-${build_ver}.zip"
     local release_seed="${RUNNER_TEMP:-/tmp}/melt-release-seed.zip"
     rm -f "${release_seed}"
     curl -fL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors \
@@ -561,8 +561,17 @@ stage_package() {
       cd pzqqt-ak3
       python3 ./make_package.py "${build_ver}"
     )
-    if [[ ! -s "pzqqt-ak3/${zip_name}" && -s "pzqqt-ak3/Melt-marble-${build_ver}-multi.zip" ]]; then
-      mv -f "pzqqt-ak3/Melt-marble-${build_ver}-multi.zip" "pzqqt-ak3/${zip_name}"
+    if [[ ! -s "pzqqt-ak3/${zip_name}" ]]; then
+      local candidate_zip
+      for candidate_zip in \
+        "pzqqt-ak3/Glow-marble-${build_ver}-multi.zip" \
+        "pzqqt-ak3/Melt-marble-${build_ver}.zip" \
+        "pzqqt-ak3/Melt-marble-${build_ver}-multi.zip"; do
+        if [[ -s "${candidate_zip}" ]]; then
+          mv -f "${candidate_zip}" "pzqqt-ak3/${zip_name}"
+          break
+        fi
+      done
     fi
     unzip -tq "pzqqt-ak3/${zip_name}" >/dev/null
     listing="$(unzip -Z1 "pzqqt-ak3/${zip_name}")"
@@ -573,7 +582,7 @@ stage_package() {
       grep -Fxq "bs_patches/susfs.p" <<< "${listing}" || { echo "::error::ZIP missing bs_patches/susfs.p" >&2; exit 1; }
     fi
   else
-    zip_name="Melt-marble-${build_ver}.zip"
+    zip_name="Glow-marble-${build_ver}.zip"
     local susfs_ver ak_string sha_stock sha_ksu sha_susfs="-"
     susfs_ver="$(tr -d '\n' < release/susfs-version.txt 2>/dev/null || true)"
     susfs_ver="$(printf '%s' "${susfs_ver}" | sed -E 's/^#define[[:space:]]+SUSFS_VERSION[[:space:]]+"?([^"]+)"?$/\1/')"

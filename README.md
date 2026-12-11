@@ -73,7 +73,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 ### Pzqqt `Bouquet / Melt` (`build-pzqqt.yml`)
 1. Resolves variant defaults, `susfs` channel (`latest`, `stable`, or `none`) from `config/patch.json`, selected `toolchain` (default `llvm-slim-23.1.7`), and HDiffPatch from `config/runner.json`.
 2. Compiles Stock + modules, plain KernelSU (`ksu_ref`), and optional KernelSU + SUSFS (auto-pinning official `tiann/KernelSU` when `susfs=stable` and `ksu_ref=main`, re-applying `patches/` cleanly across variants, and verifying `CONFIG_KSU` / `CONFIG_KSU_SUSFS` post-`olddefconfig`).
-3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Melt-marble-*.zip` — with `melt_release_zip_url=auto` by default, searching your repository's Releases (preferring tag `melt-seed` and matching `Melt*.zip` / `Glow*.zip`, or `vars.MELT_RELEASE_ZIP_URL`) before falling back to `Pzqqt/android_kernel_xiaomi_marble` or `osm0sis/AnyKernel3` boot-image menu mode.
+3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Glow-marble-*.zip` — with `melt_release_zip_url=auto` by default, searching your repository's Releases (preferring tag `melt-seed` and matching `Melt*.zip` / `Glow*.zip`, or `vars.MELT_RELEASE_ZIP_URL`) before falling back to `Pzqqt/android_kernel_xiaomi_marble` or `osm0sis/AnyKernel3` boot-image menu mode.
 
 ---
 

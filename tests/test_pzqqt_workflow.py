@@ -338,8 +338,8 @@ class PzqqtWorkflowTests(unittest.TestCase):
             assigned,
             [
                 "Bouquet-Kernel-${build_ver}.zip",
-                "Melt-marble-${build_ver}.zip",
-                "Melt-marble-${build_ver}.zip",
+                "Glow-marble-${build_ver}.zip",
+                "Glow-marble-${build_ver}.zip",
             ],
         )
         for name in assigned:

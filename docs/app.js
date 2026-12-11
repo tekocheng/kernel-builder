@@ -99,7 +99,7 @@
       "InfinityX": ["infinityx"],
       "Lunaris": ["lunaris"],
       "Bouquet": ["bouquet"],
-      "Melt": ["melt"],
+      "Melt": ["melt", "glow"],
       "Custom": ["custom"],
     };
     return (map[source] || [source.toLowerCase()]).some((tok) => haystack.includes(tok));
@@ -312,6 +312,7 @@
     lunaris: "Lunaris",
     bouquet: "Bouquet",
     melt: "Melt",
+    glow: "Melt",
     custom: "Custom",
   };
 
