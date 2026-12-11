@@ -498,9 +498,12 @@ class CommunityFeaturesTests(unittest.TestCase):
         self.assertIn("always() && inputs.job_status == 'failure'", finalize_text)
         self.assertRegex(finalize_text, r"(?m)name: Upload build outputs\n\s+if: \$\{\{ always\(\) \}\}")
 
-        # 2. auto-build disables -ab<run_id> when uname_hash is false, and dry-run skips summary when cancelled.
+        # 2. auto-build disables -ab<run_id> when uname_hash is false, normalizes boolean vars, and dry-run skips summary when cancelled.
         ab_wf = (ROOT / ".github" / "workflows" / "auto-build.yml").read_text(encoding="utf-8")
         self.assertIn("USE_UNAME_RUN_ID: ${{ matrix.uname_hash == 'true' && 'auto' || 'off' }}", ab_wf)
+        self.assertIn("is_true_flag()", ab_wf)
+        self.assertIn("is_false_flag()", ab_wf)
+        self.assertIn('is_true_flag "${publish}"', ab_wf)
         dry_wf = (ROOT / ".github" / "workflows" / "dry-run.yml").read_text(encoding="utf-8")
         self.assertIn("if: ${{ !cancelled() && needs.plan.result == 'success' }}", dry_wf)
 

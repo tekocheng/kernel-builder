@@ -161,6 +161,24 @@ jobs:
           VAR_PUBLISH: ${{ vars.AUTOBUILD_PUBLISH }}
         run: |
           set -euo pipefail
+          trim_ws() {
+            local s="$1"
+            s="${s#"${s%%[![:space:]]*}"}"
+            s="${s%"${s##*[![:space:]]}"}"
+            printf '%s' "${s}"
+          }
+          is_true_flag() {
+            local v
+            v="$(trim_ws "${1:-}")"
+            v="${v,,}"
+            [[ "${v}" == "true" || "${v}" == "1" || "${v}" == "yes" || "${v}" == "on" ]]
+          }
+          is_false_flag() {
+            local v
+            v="$(trim_ws "${1:-}")"
+            v="${v,,}"
+            [[ "${v}" == "false" || "${v}" == "0" || "${v}" == "no" || "${v}" == "off" ]]
+          }
           if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
             device="${IN_DEVICE:-marble}"
             sources_raw="${IN_SOURCE:-evolutionx}"
@@ -188,14 +206,20 @@ jobs:
             post_boot_tweaks="${VAR_POST_BOOT_TWEAKS:-false}"
             publish="${VAR_PUBLISH:-false}"
           fi
+          device="$(trim_ws "${device}")"
+          sources_raw="$(trim_ws "${sources_raw}")"
+          manager="$(trim_ws "${manager}")"
+          susfs="$(trim_ws "${susfs}")"
+          nomount="$(trim_ws "${nomount}")"
+          lto="$(trim_ws "${lto}")"
           extra_args=()
-          [[ "${droidspaces}" == "true" ]] && extra_args+=(--droidspaces)
-          [[ -n "${extra_kconfig}" ]] && extra_args+=(--extra-kconfig "${extra_kconfig}")
-          [[ "${uname_hash}" == "false" ]] && extra_args+=(--no-uname-hash)
-          [[ "${boot_img}" == "true" ]] && extra_args+=(--build-boot-img)
-          [[ "${post_boot_tweaks}" == "true" ]] && extra_args+=(--post-boot-tweaks)
-          [[ "${publish}" == "true" ]] && extra_args+=(--publish-release)
-          [[ "${FORCE_BUILD}" == "true" ]] && extra_args+=(--force)
+          is_true_flag "${droidspaces}" && extra_args+=(--droidspaces)
+          [[ -n "$(trim_ws "${extra_kconfig}")" ]] && extra_args+=(--extra-kconfig "$(trim_ws "${extra_kconfig}")")
+          is_false_flag "${uname_hash}" && extra_args+=(--no-uname-hash)
+          is_true_flag "${boot_img}" && extra_args+=(--build-boot-img)
+          is_true_flag "${post_boot_tweaks}" && extra_args+=(--post-boot-tweaks)
+          is_true_flag "${publish}" && extra_args+=(--publish-release)
+          is_true_flag "${FORCE_BUILD}" && extra_args+=(--force)
           python3 scripts/check_autobuild.py \
             --device "${device}" \
             --sources "${sources_raw}" \
