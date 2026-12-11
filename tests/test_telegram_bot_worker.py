@@ -294,7 +294,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertNotIn("pages-build-deployment", out["statusMsg"])
         self.assertIn("Updated ", out["statusMsg"])
         self.assertEqual(out["lastMgrCalls"], ["answerCallbackQuery"])
-        self.assertIn("Minimal 1 manager", out["lastMgrToast"])
+        self.assertIn("At least 1 manager", out["lastMgrToast"])
         self.assertTrue(out["missingTokenAlert"]["show_alert"])
         self.assertIn("GH_TOKEN", out["missingTokenAlert"]["text"])
 
@@ -949,6 +949,18 @@ class TelegramBotWorkerTests(unittest.TestCase):
             dispatch_call["body"]["inputs"]["release_tag"],
             "marble-aospa-r55-very-long-tag-name-that-would-exceed-callback-limits-if-embedded",
         )
+
+    def test_worker_contains_zero_emojis(self) -> None:
+        import re
+
+        text = WORKER.read_text(encoding="utf-8")
+        emoji_re = re.compile(r"[\U0001F000-\U0001FAFF\u2139\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]")
+        matches = [
+            f"line {i}: {line.strip()}"
+            for i, line in enumerate(text.splitlines(), 1)
+            if emoji_re.search(line)
+        ]
+        self.assertEqual(matches, [], f"bot/worker.js must not contain emojis:\n" + "\n".join(matches))
 
 
 if __name__ == "__main__":
