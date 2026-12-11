@@ -47,7 +47,11 @@ def prepare_lkm_release(
         shutil.rmtree(release_dir)
     release_dir.mkdir(parents=True)
 
-    artifact_dirs = sorted(p for p in artifacts_dir.iterdir() if p.is_dir()) if artifacts_dir.is_dir() else []
+    artifact_dirs = (
+        sorted(p for p in artifacts_dir.iterdir() if p.is_dir() and not p.name.startswith("debug-"))
+        if artifacts_dir.is_dir()
+        else []
+    )
     if not artifact_dirs:
         raise SystemExit(f"No artifact directories found in {artifacts_dir}")
 

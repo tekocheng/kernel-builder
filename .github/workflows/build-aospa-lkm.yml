@@ -143,7 +143,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          pkgs=(bc device-tree-compiler zip unzip)
+          pkgs=(
+            bc bison build-essential ca-certificates cpio curl file flex
+            git kmod libelf-dev libssl-dev python3 python-is-python3 rsync
+            unzip xz-utils zip zstd device-tree-compiler
+          )
           if [[ "$USE_CCACHE" == "true" ]]; then
             pkgs+=(ccache)
           fi
@@ -166,10 +170,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          git config --global user.name >/dev/null 2>&1 || git config --global user.name "github-actions[bot]"
+          git config --global user.email >/dev/null 2>&1 || git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           MANIFEST_FILE="${RUNNER_TEMP:-/tmp}/manifest-${SOURCE_BRANCH}.xml"
           OUT_MANIFEST="$MANIFEST_FILE" bash scripts/aospa_lkm.sh prepare-manifest
-          repo init --standalone-manifest -u "file://${MANIFEST_FILE}" --depth=1
-          repo sync --fail-fast -j8
+          repo init --standalone-manifest -u "file://${MANIFEST_FILE}" --depth=1 </dev/null
+          repo sync --fail-fast -j8 </dev/null
           test -d kernel_platform/xiaomi/sm8450
           if [[ -n "$KERNEL_REF" ]]; then
             bash scripts/aospa_lkm.sh checkout-kernel-ref
@@ -214,14 +220,17 @@ jobs:
       - name: Setup Clang
         run: |
           set -euo pipefail
-          mkdir -p kernel_platform/clang
-          cd kernel_platform/clang
-          if [[ ! -x "${CLANG_DIR}/bin/clang" ]]; then
+          if [[ ! -x "kernel_platform/clang/${CLANG_DIR}/bin/clang" ]]; then
+            rm -rf kernel_platform/clang
+            mkdir -p kernel_platform/clang
+            cd kernel_platform/clang
             git clone -n --depth=1 --filter=tree:0 -b main-kernel --single-branch \
               https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 .
             git sparse-checkout init --cone
             git sparse-checkout set "${CLANG_DIR}"
             git checkout
+          else
+            cd kernel_platform/clang
           fi
           test -x "${CLANG_DIR}/bin/clang"
           "${CLANG_DIR}/bin/clang" --version | head -n1

@@ -208,7 +208,7 @@ def repack_nomount(
 
     print(f"Repacked NoMount module ({release_tag}) -> {out_zip} ({ko_rel_path}, {out_zip.stat().st_size} bytes)")
     return {
-        "NOMOUNT_MODULE_ZIP": str(out_zip),
+        "NOMOUNT_MODULE_ZIP": str(out_zip.resolve()),
         "NOMOUNT_KO_PATH": ko_rel_path,
         "NOMOUNT_ABI_VERSION": "" if driver_abi is None else str(driver_abi),
         "NOMOUNT_REQUIRED_ABI": "" if required_abi is None else str(required_abi),

@@ -191,9 +191,17 @@ if [[ -n "$TELEGRAM_ADMIN_CHAT_ID" ]] && ! is_false_flag "${TELEGRAM_ADMIN_NOTIF
   [[ -n "$vermagic_short" ]] && adm_ok+="Vermagic: <code>$(html_escape "$vermagic_short")</code>"$'\n'
   [[ -n "$RUN_URL" ]] && adm_ok+="Run: $(html_escape "$RUN_URL")"
   mapfile -t adm_ids < <(printf '%s\n' "$TELEGRAM_ADMIN_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
+  mapfile -t pub_base_ids < <(printf '%s\n' "$TELEGRAM_CHAT_ID" | tr ',\t\r ' '\n' | sed -E 's/:[0-9]+$//;/^$/d')
   for raw_id in "${adm_ids[@]}"; do
     parse_target "$raw_id"
-    if [[ "$TARGET_CHAT" != "$TELEGRAM_CHAT_ID" ]]; then
+    dup=0
+    for pub_id in "${pub_base_ids[@]}"; do
+      if [[ "$TARGET_CHAT" == "$pub_id" ]]; then
+        dup=1
+        break
+      fi
+    done
+    if [[ "$dup" == "0" ]]; then
       tg_send_text "$TARGET_CHAT" "" "$adm_ok"
     fi
   done

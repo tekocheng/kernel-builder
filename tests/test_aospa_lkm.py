@@ -289,6 +289,46 @@ class AospaLkmTests(unittest.TestCase):
         self.assertTrue(all("chat_id=777" in c for c in fail_calls))
         self.assertFalse(any("chat_id=-100999" in c for c in fail_calls))
 
+    def test_lkm_hardening_deps_git_config_abs_path_debug_skip_and_topic_dedup(self) -> None:
+        wf_text = (ROOT / ".github" / "workflows" / "build-aospa-lkm.yml").read_text(encoding="utf-8")
+        for pkg in ("bison", "flex", "libssl-dev", "libelf-dev", "kmod", "device-tree-compiler"):
+            self.assertIn(pkg, wf_text)
+        self.assertIn("git config --global user.name", wf_text)
+        self.assertIn("rm -rf kernel_platform/clang", wf_text)
+
+        # lkm_release skips debug-* directories
+        art = self.dir / "art2"
+        (art / "debug-lkm-KernelSU-Official").mkdir(parents=True)
+        (art / "debug-lkm-KernelSU-Official" / "build-output.log").write_text("log", encoding="utf-8")
+        (art / "lkm-nomount-only").mkdir(parents=True)
+        (art / "lkm-nomount-only" / "NoMount-marble-calcite-v2.0.zip").write_bytes(b"PK\x03\x04nm")
+        (art / "lkm-nomount-only" / "build-info.txt").write_text("NoMount tag: v2.0\n", encoding="utf-8")
+        assets = lkm_release.prepare_lkm_release(
+            artifacts_dir=art,
+            release_dir=self.dir / "rel2",
+            notes_file=self.dir / "notes2.md",
+            source_branch="calcite",
+            run_number="8",
+        )
+        self.assertEqual(assets, ["NoMount-marble-calcite-v2.0.zip"])
+        self.assertTrue((self.dir / "rel2" / "SHA256SUMS.txt").is_file())
+
+        # repack returns absolute NOMOUNT_MODULE_ZIP path
+        upstream = self.dir / "up2.zip"
+        with zipfile.ZipFile(upstream, "w") as zf:
+            zf.writestr("module.prop", "id=nomount\nversion=v2.0\n")
+            zf.writestr("customize.sh", "#!/system/bin/sh\n")
+        ko = self.dir / "nm2.ko"
+        ko.write_bytes(b"\x7fELFdata")
+        meta = lkm_repack_nomount.repack_nomount(
+            nomount_ko=ko,
+            out_zip=self.dir / "out2.zip",
+            source_branch="calcite",
+            upstream_zip=upstream,
+            config_file=CONFIG_FILE,
+        )
+        self.assertTrue(Path(meta["NOMOUNT_MODULE_ZIP"]).is_absolute())
+
 
 if __name__ == "__main__":
     unittest.main()
