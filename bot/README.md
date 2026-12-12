@@ -74,6 +74,8 @@ Open a chat with your bot and try:
 - `/presets [id]` — 1-tap saved build profiles defined in `config/presets.json` with a confirmation screen before dispatch.
 - `/ops [id]` — admin maintenance triggers (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `digest-admin`, `digest-channel`) with two-step confirmation.
 - `/health` — status summary of scheduled/maintenance workflows and remaining GitHub API core quota.
+- `/stats [rom]` — build analytics across recent workflow runs and audited releases (success rate, average/min/max build durations, Image size delta, and ccache hit rate trends).
+- `/check` — prints the on-device Termux kernel health check command (`kb-check.sh` installed automatically by AnyKernel3 + quick read-only one-liner).
 - `/logs [run_id]` — inspects failed jobs, failed steps, and error annotations directly in chat (defaults to the latest failed completed run when `run_id` is omitted).
 - `/latest [rom]` — shows the latest public release per ROM (or filtered by ROM) with direct ZIP download links and SHA-256.
 - `/releases [rom]` — shows the 5 most recent public releases (all ROMs or filtered by ROM) with 1-tap **Rebuild** buttons backed by `reproduce.yml` and a **Diff Latest 2** button.

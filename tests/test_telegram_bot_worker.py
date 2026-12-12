@@ -1212,6 +1212,182 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(len(edit_calls), 1)
         self.assertIn("Release Diff — AOSPA", edit_calls[0]["body"]["text"])
 
+    def test_stats_and_check_commands_and_callbacks(self) -> None:
+        out = self.run_node(
+            f"""
+            import worker, {{
+              renderRootMenu,
+              renderCheckCommandMessage,
+              summarizeBuildStats,
+            }} from '{WORKER.as_uri()}';
+
+            const root = renderRootMenu();
+            const checkView = renderCheckCommandMessage();
+
+            const runs = [
+              {{
+                name: 'Build AOSPA',
+                status: 'completed',
+                conclusion: 'success',
+                run_started_at: '2026-12-12T01:00:00Z',
+                updated_at: '2026-12-12T01:15:00Z',
+              }},
+              {{
+                name: 'Build AOSPA',
+                status: 'completed',
+                conclusion: 'success',
+                run_started_at: '2026-12-11T01:00:00Z',
+                updated_at: '2026-12-11T01:25:00Z',
+              }},
+              {{
+                name: 'Build AOSPA',
+                status: 'completed',
+                conclusion: 'failure',
+                run_started_at: '2026-12-10T01:00:00Z',
+                updated_at: '2026-12-10T01:05:00Z',
+              }},
+              {{
+                name: 'Build AOSPA',
+                status: 'completed',
+                conclusion: 'cancelled',
+                run_started_at: '2026-12-09T01:00:00Z',
+                updated_at: '2026-12-09T01:02:00Z',
+              }},
+              {{
+                name: 'Build AOSPA LKM',
+                status: 'completed',
+                conclusion: 'success',
+                run_started_at: '2026-12-12T02:00:00Z',
+                updated_at: '2026-12-12T02:10:00Z',
+              }},
+              {{
+                name: 'Validate Builder',
+                status: 'completed',
+                conclusion: 'success',
+                run_started_at: '2026-12-12T03:00:00Z',
+                updated_at: '2026-12-12T03:01:00Z',
+              }},
+            ];
+
+            const makeAuditRel = (tag, src, imgBytes, hitPct, durSec) => ({{
+              tag_name: tag,
+              draft: false,
+              published_at: '2026-12-12T00:00:00Z',
+              body: `<!-- release-audit:${{JSON.stringify({{
+                v: 1,
+                device: 'marble',
+                source: src,
+                entries: [{{
+                  key: `${{src}}/kernelsu`,
+                  image_size_bytes: imgBytes,
+                  ccache_hit_rate_pct: hitPct,
+                  duration_seconds: durSec,
+                }}],
+              }})}} -->`,
+            }});
+
+            const releases = [
+              makeAuditRel('marble-aospa-r12', 'aospa-shadedark', 41 * 1024 * 1024, 35.0, 900),
+              makeAuditRel('marble-aospa-r11', 'aospa-shadedark', 40 * 1024 * 1024, 82.0, 600),
+            ];
+
+            const statsAll = summarizeBuildStats(runs, releases, 'tekocheng/kernel-builder', '');
+            const statsAospa = summarizeBuildStats(runs, releases, 'tekocheng/kernel-builder', 'aospa');
+            const statsEmpty = summarizeBuildStats([], [], 'tekocheng/kernel-builder', 'nonexistent');
+
+            const callbacks = [];
+            for (const v of [root, checkView, statsAll, statsAospa]) {{
+              for (const row of v.reply_markup.inline_keyboard) {{
+                for (const btn of row) {{
+                  if (btn.callback_data) callbacks.push(btn.callback_data);
+                }}
+              }}
+            }}
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {{
+              const u = String(url);
+              calls.push({{ url: u, method: (init && init.method) || 'GET', body: init && init.body ? JSON.parse(init.body) : null }});
+              if (u.includes('/actions/runs')) {{
+                return new Response(JSON.stringify({{ workflow_runs: runs }}), {{ status: 200 }});
+              }}
+              if (u.includes('/releases?per_page=30')) {{
+                return new Response(JSON.stringify(releases), {{ status: 200 }});
+              }}
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+            }};
+
+            // /check command
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/check' }},
+              }}),
+            }}), env);
+
+            // /stats aospa command
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: '/stats aospa' }},
+              }}),
+            }}), env);
+
+            // stats:f:lkm callback
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                callback_query: {{
+                  id: 'cb_stats',
+                  from: {{ id: 777 }},
+                  message: {{ chat: {{ id: 777 }}, message_id: 77 }},
+                  data: 'stats:f:lkm',
+                }},
+              }}),
+            }}), env);
+
+            console.log(JSON.stringify({{ checkView, statsAll, statsAospa, statsEmpty, callbacks, calls }}));
+            """
+        )
+
+        self.assertIn("kb-check.sh", out["checkView"]["text"])
+        self.assertIn("/dev/ntsync", out["checkView"]["text"])
+
+        all_txt = out["statsAll"]["text"]
+        self.assertIn("5 completed | 3 ok, 1 fail, 1 cancel | Rate: 75%", all_txt)
+        self.assertIn("Build AOSPA", all_txt)
+        self.assertIn("Build AOSPA LKM", all_txt)
+        self.assertNotIn("Validate Builder", all_txt)
+        self.assertIn("Image 41.0 MiB (+1.00 MiB)", all_txt)
+        self.assertIn("ccache 35.0% [COLD]", all_txt)
+
+        aospa_txt = out["statsAospa"]["text"]
+        self.assertIn("Build AOSPA", aospa_txt)
+        self.assertNotIn("Build AOSPA LKM", aospa_txt)
+        self.assertIn("No completed build runs", out["statsEmpty"]["text"])
+
+        self.assertIn("stats:f:", out["callbacks"])
+        for cb in out["callbacks"]:
+            self.assertLessEqual(len(cb.encode("utf-8")), 64, cb)
+
+        send_calls = [c for c in out["calls"] if "/sendMessage" in c["url"]]
+        edit_calls = [c for c in out["calls"] if "/editMessageText" in c["url"]]
+        self.assertEqual(len(send_calls), 2)
+        self.assertIn("On-Device Kernel Health Check", send_calls[0]["body"]["text"])
+        self.assertIn("Build Stats — aospa", send_calls[1]["body"]["text"])
+        self.assertEqual(len(edit_calls), 1)
+        self.assertIn("Build Stats — lkm", edit_calls[0]["body"]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

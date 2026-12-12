@@ -75,6 +75,8 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/presets [id]` → profil build favorit 1-tap dari `config/presets.json` dengan layar konfirmasi sebelum dispatch.
 - `/ops [id]` → kontrol maintenance workflow (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `digest-admin`, `digest-channel`) dengan konfirmasi 2 langkah.
 - `/health` → ringkasan status terakhir seluruh workflow terjadwal dan sisa kuota GitHub API core.
+- `/stats [rom]` → analitik build dari run & rilis terbaru (success rate, rata-rata/min/maks durasi build, selisih ukuran Image, dan tren ccache hit rate).
+- `/check` → menampilkan perintah cek kesehatan kernel di Termux (`kb-check.sh` yang otomatis terpasang lewat AnyKernel3 + one-liner read-only).
 - `/logs [run_id]` → cek job yang gagal, step yang gagal, dan pesan error langsung di chat (otomatis ambil run gagal terakhir jika `run_id` kosong).
 - `/latest [rom]` → tampilkan release terbaru per ROM (atau filter ROM tertentu) lengkap dengan link download ZIP & SHA-256.
 - `/releases [rom]` → tampilkan 5 release terbaru (semua ROM atau per ROM) lengkap dengan tombol 1-tap **Rebuild** lewat `reproduce.yml` serta tombol **Diff Latest 2**.

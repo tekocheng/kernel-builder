@@ -955,6 +955,7 @@ export function renderRootMenu() {
         ],
         [
           { text: "Workflow Status", callback_data: "status:refresh" },
+          { text: "Stats", callback_data: "stats:f:" },
           { text: "Latest Releases", callback_data: "latest:refresh" },
         ],
       ],
@@ -2332,6 +2333,280 @@ async function renderDiffMessage(env, rawArgs = "") {
   return formatReleaseDiff(pick.older, pick.newer, repo, parsed.filter);
 }
 
+const STATS_WORKFLOW_NAMES = new Set([
+  "Build AOSPA",
+  "Build AOSPA LKM",
+  "Build AOSP",
+  "Build Melt / Bouquet",
+  "Build Custom",
+  "Smart Auto-Build",
+  "Reproduce Release",
+]);
+
+const STATS_QUICK_FILTERS = [
+  { key: "", label: "All" },
+  { key: "aospa", label: "AOSPA" },
+  { key: "lkm", label: "AOSPA LKM" },
+  { key: "melt", label: "Melt" },
+];
+
+function fmtDurationSec(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "-";
+  const total = Math.round(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+
+function matchesStatsWorkflowFilter(wfName, filterLow) {
+  if (!filterLow) return true;
+  const low = String(wfName || "").toLowerCase();
+  if (filterLow === "lkm" || filterLow === "aospa-lkm") return low === "build aospa lkm";
+  if (filterLow === "aospa" || filterLow === "aospa-shadedark") return low === "build aospa";
+  if (filterLow === "melt" || filterLow === "glow" || filterLow === "bouquet") return low === "build melt / bouquet";
+  if (
+    filterLow === "aosp" ||
+    filterLow === "evox" ||
+    filterLow === "evolutionx" ||
+    filterLow === "evolution-x" ||
+    filterLow === "pixelos" ||
+    filterLow === "los" ||
+    filterLow === "lineage" ||
+    filterLow === "crdroid" ||
+    filterLow === "infinityx" ||
+    filterLow === "lunaris"
+  ) {
+    return low === "build aosp";
+  }
+  if (filterLow === "auto" || filterLow === "auto-build") return low === "smart auto-build";
+  if (filterLow === "custom") return low === "build custom";
+  return low.includes(filterLow);
+}
+
+export function renderCheckCommandMessage() {
+  const oneliner = [
+    "su -c '",
+    "uname -a;",
+    "ls -l /dev/ntsync 2>&1;",
+    "cat /sys/kernel/mm/lru_gen/enabled /sys/kernel/mm/lru_gen/min_ttl_ms 2>&1;",
+    "cat /proc/sys/net/ipv4/tcp_congestion_control 2>&1;",
+    "cat /sys/block/zram0/comp_algorithm 2>&1;",
+    "dmesg | grep -iE \"disagrees about version|Invalid module format|unknown symbol\" | head -n 10",
+    "'",
+  ].join(" ");
+  const lines = [
+    "<b>On-Device Kernel Health Check</b>",
+    "",
+    "If you flashed a recent ZIP from this builder (installed automatically):",
+    "<pre>su -c 'sh /sdcard/marble-kernel-backup/kb-check.sh'</pre>",
+    "",
+    "Quick read-only Termux one-liner (any kernel):",
+    `<pre>${escapeHtml(oneliner)}</pre>`,
+  ];
+  return {
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [[{ text: "Menu", callback_data: "menu:root" }]],
+    },
+  };
+}
+
+export function summarizeBuildStats(runs, releases, repo, filterQuery = "") {
+  const filterLow = String(filterQuery || "").trim().toLowerCase();
+  const cleanFilter = filterLow.replace(/[^a-z0-9._-]/g, "").slice(0, 32);
+  const runList = Array.isArray(runs) ? runs : [];
+  const relList = Array.isArray(releases) ? releases : [];
+
+  const groups = new Map();
+  let totalCompleted = 0;
+  let totalOk = 0;
+  let totalFail = 0;
+  let totalCancel = 0;
+
+  for (const run of runList) {
+    if (!run || run.status !== "completed") continue;
+    const name = String(run.name || "").trim();
+    if (!STATS_WORKFLOW_NAMES.has(name)) continue;
+    if (!matchesStatsWorkflowFilter(name, filterLow)) continue;
+    if (!groups.has(name)) {
+      groups.set(name, { ok: 0, fail: 0, cancel: 0, durations: [] });
+    }
+    const g = groups.get(name);
+    totalCompleted += 1;
+    if (run.conclusion === "success") {
+      g.ok += 1;
+      totalOk += 1;
+    } else if (run.conclusion === "cancelled" || run.conclusion === "skipped") {
+      g.cancel += 1;
+      totalCancel += 1;
+    } else {
+      g.fail += 1;
+      totalFail += 1;
+    }
+    const tStart = Date.parse(String(run.run_started_at || run.created_at || ""));
+    const tEnd = Date.parse(String(run.updated_at || ""));
+    if (Number.isFinite(tStart) && Number.isFinite(tEnd)) {
+      const sec = Math.round((tEnd - tStart) / 1000);
+      if (sec >= 5 && sec <= 21600) {
+        g.durations.push(sec);
+      }
+    }
+  }
+
+  const mappedRomFilter = SOURCE_KEY_TO_ROM[filterLow] || "";
+  const relsByRom = new Map();
+  for (const rel of relList) {
+    if (!rel || rel.draft) continue;
+    if (String(rel.tag_name || "").toLowerCase() === "melt-seed") continue;
+    const rom = classifyReleaseRom(rel);
+    if (filterLow) {
+      const romMatch = mappedRomFilter ? rom === mappedRomFilter : rom.toLowerCase().includes(filterLow);
+      if (!romMatch) continue;
+    }
+    const audit = parseAuditMarker(rel.body);
+    if (!audit || !Array.isArray(audit.entries) || audit.entries.length === 0) continue;
+    if (!relsByRom.has(rom)) relsByRom.set(rom, []);
+    relsByRom.get(rom).push({ rel, audit });
+  }
+
+  const heading = filterLow ? `Build Stats — ${filterLow}` : "Build Stats";
+  const lines = [`<b>${escapeHtml(heading)}</b> (${escapeHtml(repo)})`];
+
+  if (totalCompleted === 0 && relsByRom.size === 0) {
+    lines.push("");
+    lines.push(
+      filterLow
+        ? `No completed build runs or audited releases found for filter <code>${escapeHtml(filterLow)}</code>.`
+        : "No completed build runs or audited releases found yet."
+    );
+  } else {
+    if (totalCompleted > 0) {
+      const denom = totalOk + totalFail;
+      const rateText = denom > 0 ? `${Math.round((totalOk / denom) * 100)}%` : "n/a";
+      lines.push("");
+      lines.push(
+        `<b>Workflow Runs</b> (${totalCompleted} completed | ${totalOk} ok, ${totalFail} fail, ${totalCancel} cancel | Rate: ${rateText})`
+      );
+      const sorted = [...groups.entries()].sort(
+        (a, b) => b[1].ok + b[1].fail + b[1].cancel - (a[1].ok + a[1].fail + a[1].cancel)
+      );
+      for (const [name, g] of sorted.slice(0, 6)) {
+        const d = g.ok + g.fail;
+        const pct = d > 0 ? `${Math.round((g.ok / d) * 100)}%` : "n/a";
+        let durPart = "";
+        if (g.durations.length > 0) {
+          const avg = g.durations.reduce((acc, v) => acc + v, 0) / g.durations.length;
+          const minD = Math.min(...g.durations);
+          const maxD = Math.max(...g.durations);
+          durPart = ` | avg ${fmtDurationSec(avg)} (${fmtDurationSec(minD)}-${fmtDurationSec(maxD)})`;
+        }
+        lines.push(`- <b>${escapeHtml(name)}</b>: ${g.ok}/${d} (${pct})${escapeHtml(durPart)}`);
+      }
+    }
+
+    if (relsByRom.size > 0) {
+      lines.push("");
+      lines.push("<b>Release Trends (Image / Ccache)</b>");
+      const orderedRoms = [
+        ...RELEASE_ROM_ORDER.filter((r) => relsByRom.has(r)),
+        ...[...relsByRom.keys()].filter((r) => !RELEASE_ROM_ORDER.includes(r)),
+      ];
+      for (const rom of orderedRoms.slice(0, 5)) {
+        const list = relsByRom.get(rom);
+        const latestEntry = list[0].audit.entries[0] || {};
+        const prevEntry = list[1] && list[1].audit.entries[0] ? list[1].audit.entries[0] : null;
+        const bits = [];
+        const curImg = Number(latestEntry.image_size_bytes || 0);
+        const prevImg = prevEntry ? Number(prevEntry.image_size_bytes || 0) : 0;
+        if (curImg > 0) {
+          if (prevImg > 0) {
+            bits.push(`Image ${fmtMiB(curImg)} (${fmtSignedMiB(curImg - prevImg)})`);
+          } else {
+            bits.push(`Image ${fmtMiB(curImg)}`);
+          }
+        }
+        const curHit = latestEntry.ccache_hit_rate_pct;
+        const prevHit = prevEntry ? prevEntry.ccache_hit_rate_pct : undefined;
+        if (typeof curHit === "number" && Number.isFinite(curHit)) {
+          let ccTag = "";
+          if (typeof prevHit === "number" && Number.isFinite(prevHit) && prevHit >= 70 && curHit < 50) {
+            ccTag = " [COLD]";
+          } else if (curHit < 40) {
+            ccTag = " [LOW]";
+          }
+          bits.push(`ccache ${curHit.toFixed(1)}%${ccTag}`);
+        }
+        const dur = latestEntry.duration_seconds;
+        if (typeof dur === "number" && Number.isFinite(dur) && dur > 0) {
+          bits.push(fmtDurationSec(dur));
+        }
+        if (bits.length > 0) {
+          lines.push(`- <b>${escapeHtml(rom)}</b>: ${escapeHtml(bits.join(" | "))}`);
+        }
+      }
+    }
+  }
+
+  let text = "";
+  if (lines.join("\n").length <= 3900) {
+    text = lines.join("\n");
+  } else {
+    const kept = [];
+    let used = 0;
+    for (const ln of lines) {
+      const cost = ln.length + (kept.length > 0 ? 1 : 0);
+      if (used + cost > 3860) break;
+      kept.push(ln);
+      used += cost;
+    }
+    kept.push("... (truncated)");
+    text = kept.join("\n");
+  }
+
+  return {
+    text,
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        STATS_QUICK_FILTERS.map((f) => ({
+          text: f.key === cleanFilter ? `[${f.label}]` : f.label,
+          callback_data: `stats:f:${f.key}`,
+        })),
+        [
+          { text: "Refresh", callback_data: `stats:f:${cleanFilter}` },
+          { text: "Health", callback_data: "health:refresh" },
+          { text: "Menu", callback_data: "menu:root" },
+        ],
+      ],
+    },
+  };
+}
+
+async function renderStatsMessage(env, filterQuery = "") {
+  const repo = repoFromEnv(env);
+  const [runsRes, relsRes] = await Promise.all([
+    ghFetch(env, `/repos/${repo}/actions/runs?per_page=50`),
+    fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=30`),
+  ]);
+  if (!runsRes.ok && !relsRes.ok) {
+    return {
+      text: `Failed to fetch build stats (runs HTTP ${runsRes.status}, releases HTTP ${relsRes.status}).`,
+      reply_markup: {
+        inline_keyboard: [[{ text: "Retry", callback_data: "stats:f:" }, { text: "Menu", callback_data: "menu:root" }]],
+      },
+    };
+  }
+  const runsPayload = runsRes.ok ? await runsRes.json().catch(() => ({})) : {};
+  const relsPayload = relsRes.ok ? await relsRes.json().catch(() => []) : [];
+  const runs = Array.isArray(runsPayload.workflow_runs) ? runsPayload.workflow_runs : [];
+  const rels = Array.isArray(relsPayload) ? relsPayload : [];
+  return summarizeBuildStats(runs, rels, repo, filterQuery);
+}
+
 async function renderReleasesMessage(env, filterQuery = "") {
   const repo = repoFromEnv(env);
   const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=100`);
@@ -2536,6 +2811,8 @@ function helpText() {
     "- /presets [id] — 1-tap saved build profiles (with confirmation)",
     "- /ops [id] — Trigger maintenance workflows (updates, auto-build, cleanup, digest)",
     "- /health — Status of scheduled workflows and GitHub API rate limit",
+    "- /stats [rom] — Build success rate, average durations, Image size & ccache trends",
+    "- /check — On-device Termux kernel health check command (NTSYNC, MGLRU, ZRAM, KMI)",
     "- /logs [run_id] — Inspect failed jobs, steps, and errors (latest failed run if omitted)",
     "- /latest [rom] — Latest public release per ROM with ZIP link and SHA-256",
     "- /releases [rom] — Last 5 releases (per ROM or all) with 1-tap Rebuild buttons",
@@ -2627,6 +2904,28 @@ async function handleMessage(msg, env) {
         ...replyBase,
         text: view.text,
         ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
+    if (cmd === "stats") {
+      const view = await renderStatsMessage(env, rest);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
+    if (cmd === "check") {
+      const view = renderCheckCommandMessage();
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        parse_mode: view.parse_mode,
         reply_markup: view.reply_markup,
       });
       return;
@@ -3022,6 +3321,19 @@ async function handleCallback(cb, env) {
         text: view.text,
         ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
         ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
+      });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Updated" });
+      return;
+    }
+
+    if (data.startsWith("stats:f:")) {
+      const filterQ = data.slice("stats:f:".length);
+      const view = await renderStatsMessage(env, filterQ);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
       });
       await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Updated" });
       return;
