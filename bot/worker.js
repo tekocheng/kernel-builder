@@ -2228,6 +2228,20 @@ export function formatReleaseDiff(olderRel, newerRel, repo, filterKey = "") {
       const curImg = Number(cur.image_size_bytes || 0);
       const prevImg = Number(prev.image_size_bytes || 0);
       const imgDelta = curImg > 0 && prevImg > 0 ? curImg - prevImg : 0;
+
+      const findAssetZipSize = (rel, zipName) => {
+        const assets = Array.isArray(rel && rel.assets) ? rel.assets : [];
+        if (zipName) {
+          const exact = assets.find((a) => a && a.name === zipName);
+          if (exact && Number(exact.size) > 0) return Number(exact.size);
+        }
+        const firstZip = assets.find((a) => a && /\.zip$/i.test(String(a.name || "")) && Number(a.size) > 0);
+        return firstZip ? Number(firstZip.size) : 0;
+      };
+      const curZip = Number(cur.zip_size_bytes || 0) || findAssetZipSize(newerRel, cur.zip_name);
+      const prevZip = Number(prev.zip_size_bytes || 0) || findAssetZipSize(olderRel, prev.zip_name);
+      const zipDelta = curZip > 0 && prevZip > 0 ? curZip - prevZip : 0;
+
       const curMod = Number(cur.modules_count || 0);
       const prevMod = Number(prev.modules_count || 0);
       const modDelta = curMod - prevMod;
@@ -2240,6 +2254,40 @@ export function formatReleaseDiff(olderRel, newerRel, repo, filterKey = "") {
         }
       } else if (curImg > 0) {
         bits.push(`Image ${fmtMiB(curImg)}`);
+      }
+      if (curZip > 0 && prevZip > 0) {
+        bits.push(`ZIP ${fmtMiB(prevZip)} -> ${fmtMiB(curZip)} (${fmtSignedMiB(zipDelta)})`);
+        if (Math.abs(zipDelta) >= DIFF_IMAGE_DELTA_WARN_BYTES) {
+          warnings.push(`${key}: ZIP size changed by ${fmtSignedMiB(zipDelta)}`);
+        }
+      } else if (curZip > 0) {
+        bits.push(`ZIP ${fmtMiB(curZip)}`);
+      }
+      const prevKmi = prev.kmi && typeof prev.kmi === "object" ? prev.kmi : null;
+      const curKmi = cur.kmi && typeof cur.kmi === "object" ? cur.kmi : null;
+      if (curKmi || prevKmi) {
+        const pSt = String((prevKmi && prevKmi.status) || "").toLowerCase();
+        const cSt = String((curKmi && curKmi.status) || "").toLowerCase();
+        const cCh = Number((curKmi && curKmi.changed_count) || 0);
+        const cRm = Number((curKmi && curKmi.removed_count) || 0);
+        const kmiLabel = pSt && cSt && pSt !== cSt ? `KMI ${pSt.toUpperCase()} -> ${cSt.toUpperCase()}` : `KMI ${(cSt || pSt).toUpperCase()}`;
+        bits.push(cCh || cRm ? `${kmiLabel} (${cCh} CRC / ${cRm} rm)` : kmiLabel);
+        if (cSt === "mismatch") {
+          warnings.push(
+            pSt === "ok"
+              ? `${key}: KMI ABI regressed (ok -> mismatch: ${cCh} CRC changed, ${cRm} removed)`
+              : `${key}: KMI ABI mismatch (${cCh} CRC changed, ${cRm} removed)`
+          );
+        } else if (
+          prevKmi &&
+          curKmi &&
+          prevKmi.digest &&
+          curKmi.digest &&
+          prevKmi.digest !== curKmi.digest &&
+          Number(curKmi.base_symbols || 0) < Number(prevKmi.base_symbols || 0)
+        ) {
+          warnings.push(`${key}: Base KMI symvers digest changed (${String(prevKmi.digest).slice(0, 8)} -> ${String(curKmi.digest).slice(0, 8)})`);
+        }
       }
       if (modDelta !== 0 && (curMod > 0 || prevMod > 0)) {
         bits.push(`Modules ${prevMod} -> ${curMod} (${fmtSignedInt(modDelta)})`);

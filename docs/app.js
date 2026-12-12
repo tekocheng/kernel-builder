@@ -375,6 +375,17 @@
       if (ccM) ccachePct = Number(ccM[1]);
     }
 
+    let zipBytes =
+      firstEntry && typeof firstEntry.zip_size_bytes === "number" && firstEntry.zip_size_bytes > 0
+        ? firstEntry.zip_size_bytes
+        : 0;
+    if (!zipBytes && Array.isArray(rel && rel.assets)) {
+      const z = rel.assets.find((a) => a && /\.zip$/i.test(String(a.name || "")) && Number(a.size) > 0);
+      if (z) zipBytes = Number(z.size);
+    }
+    const zipMiB = zipBytes > 0 ? Number((zipBytes / (1024 * 1024)).toFixed(2)) : null;
+    const kmi = parseKmiInfo(rel, marker);
+
     return {
       tag: String((rel && rel.tag_name) || ""),
       name: String((rel && (rel.name || rel.tag_name)) || ""),
@@ -382,8 +393,32 @@
       source: detectReleaseSourceLabel(rel, marker),
       durationSeconds,
       imageMiB,
+      zipMiB,
       ccachePct,
+      kmiStatus: kmi ? kmi.status : "",
+      kmiChanged: kmi ? kmi.changedCount : 0,
+      kmiRemoved: kmi ? kmi.removedCount : 0,
+      kmiDigest: kmi ? kmi.digest : "",
     };
+  }
+
+  function parseKmiInfo(rel, preParsedMarker) {
+    const marker = preParsedMarker !== undefined ? preParsedMarker : parseAuditMarker((rel && rel.body) || "");
+    const entries = marker && Array.isArray(marker.entries) ? marker.entries : [];
+    for (const entry of entries) {
+      if (entry && entry.kmi && typeof entry.kmi === "object" && entry.kmi.status) {
+        const k = entry.kmi;
+        return {
+          status: String(k.status).toLowerCase(),
+          baseSymbols: Number(k.base_symbols || 0),
+          changedCount: Number(k.changed_count || 0),
+          removedCount: Number(k.removed_count || 0),
+          addedCount: Number(k.added_count || 0),
+          digest: String(k.digest || ""),
+        };
+      }
+    }
+    return null;
   }
 
   function computeChartPoints(values, width, height, pad, fixedMin, fixedMax) {
@@ -414,6 +449,7 @@
     fmtDuration,
     parseDurationText,
     parseAuditMarker,
+    parseKmiInfo,
     parseBuildMetrics,
     computeChartPoints,
     parseUname,

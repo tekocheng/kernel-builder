@@ -17,9 +17,11 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parent.parent
 
 try:
+    from scripts import check_kmi_symvers
     from scripts.gh_http import GITHUB_REPO_RE, github_headers, http_get_text
 except ImportError:  # pragma: no cover - direct script invocation
     sys.path.insert(0, str(ROOT))
+    from scripts import check_kmi_symvers
     from scripts.gh_http import GITHUB_REPO_RE, github_headers, http_get_text
 
 AUDIT_MARKER_RE = re.compile(r"<!--\s*release-audit:\s*(\{.*?\})\s*-->")
@@ -29,8 +31,9 @@ KERNEL_SOURCE_ROW_RE = re.compile(
 )
 MAX_CHANGELOG_COMMITS = 30
 
-# Alert if kernel Image size jumps or shrinks by >= 2 MiB between consecutive releases.
+# Alert if kernel Image or flashable ZIP size jumps or shrinks by >= 2 MiB between consecutive releases.
 IMAGE_DELTA_WARN_BYTES = 2 * 1024 * 1024
+ZIP_DELTA_WARN_BYTES = 2 * 1024 * 1024
 
 # Critical kernel features that should emit a regression alert when silently dropped
 # between consecutive releases of the same target.
@@ -128,9 +131,24 @@ def collect_audit_snapshot(artifacts_dir: Path) -> dict[str, Any]:
             (a for a in (data.get("artifacts") or []) if str(a.get("name", "")).endswith(".zip")),
             None,
         )
+        zip_name = str((zip_entry or {}).get("name") or "")
+        zip_size_bytes = int((zip_entry or {}).get("size_bytes") or (zip_entry or {}).get("size") or 0)
+        if zip_size_bytes <= 0 and zip_name:
+            cand_zip = path.parent / zip_name
+            if cand_zip.is_file():
+                zip_size_bytes = cand_zip.stat().st_size
+        kmi_raw = build.get("kmi") if isinstance(build.get("kmi"), dict) else None
+        if kmi_raw is None:
+            kmi_file = path.parent / "kmi-check.json"
+            if kmi_file.is_file():
+                try:
+                    kmi_raw = json.loads(kmi_file.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    kmi_raw = None
+        kmi_compact = check_kmi_symvers.compact_kmi_summary(kmi_raw)
         entry: dict[str, Any] = {
             "key": f"{src}/{mgr}" if mgr else src or path.parent.name,
-            "zip_name": str((zip_entry or {}).get("name") or ""),
+            "zip_name": zip_name,
             "image_size_bytes": int(audit.get("image_size_bytes") or 0),
             "modules_count": int(audit.get("modules_count") or 0),
             "dtbs_count": int(audit.get("dtbs_count") or 0),
@@ -142,6 +160,10 @@ def collect_audit_snapshot(artifacts_dir: Path) -> dict[str, Any]:
             "tcp_cong": str(cfg.get("tcp_cong") or ""),
             "tracked": dict(cfg.get("tracked") or {}),
         }
+        if zip_size_bytes > 0:
+            entry["zip_size_bytes"] = zip_size_bytes
+        if kmi_compact is not None:
+            entry["kmi"] = kmi_compact
         if isinstance(stats.get("duration_seconds"), int):
             entry["duration_seconds"] = stats["duration_seconds"]
         if isinstance(stats.get("ccache_hit_rate_pct"), (int, float)):
@@ -166,9 +188,24 @@ def collect_audit_snapshot(artifacts_dir: Path) -> dict[str, Any]:
         audit = data.get("kernel_audit") if isinstance(data.get("kernel_audit"), dict) else {}
         stats = data.get("build_stats") if isinstance(data.get("build_stats"), dict) else {}
         cfg = audit.get("config") if isinstance(audit.get("config"), dict) else {}
+        zip_name = str(data.get("zip_name") or "")
+        zip_size_bytes = int(data.get("zip_size_bytes") or 0)
+        if zip_size_bytes <= 0 and zip_name:
+            cand_zip = path.parent / zip_name
+            if cand_zip.is_file():
+                zip_size_bytes = cand_zip.stat().st_size
+        kmi_raw = data.get("kmi") if isinstance(data.get("kmi"), dict) else None
+        if kmi_raw is None:
+            kmi_file = path.parent / "kmi-check.json"
+            if kmi_file.is_file():
+                try:
+                    kmi_raw = json.loads(kmi_file.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    kmi_raw = None
+        kmi_compact = check_kmi_symvers.compact_kmi_summary(kmi_raw)
         entry = {
             "key": variant,
-            "zip_name": str(data.get("zip_name") or ""),
+            "zip_name": zip_name,
             "image_size_bytes": int(audit.get("image_size_bytes") or 0),
             "modules_count": int(audit.get("modules_count") or 0),
             "dtbs_count": int(audit.get("dtbs_count") or 0),
@@ -180,6 +217,10 @@ def collect_audit_snapshot(artifacts_dir: Path) -> dict[str, Any]:
             "tcp_cong": str(cfg.get("tcp_cong") or ""),
             "tracked": dict(cfg.get("tracked") or {}),
         }
+        if zip_size_bytes > 0:
+            entry["zip_size_bytes"] = zip_size_bytes
+        if kmi_compact is not None:
+            entry["kmi"] = kmi_compact
         if isinstance(stats.get("duration_seconds"), int):
             entry["duration_seconds"] = stats["duration_seconds"]
         if isinstance(stats.get("ccache_hit_rate_pct"), (int, float)):
@@ -429,6 +470,10 @@ def diff_snapshots(
         prev_img = int(prev.get("image_size_bytes") or 0)
         img_delta = cur_img - prev_img if (cur_img > 0 and prev_img > 0) else 0
 
+        cur_zip = int(cur.get("zip_size_bytes") or 0)
+        prev_zip = int(prev.get("zip_size_bytes") or 0)
+        zip_delta = cur_zip - prev_zip if (cur_zip > 0 and prev_zip > 0) else 0
+
         cur_mod = int(cur.get("modules_count") or 0)
         prev_mod = int(prev.get("modules_count") or 0)
         mod_delta = cur_mod - prev_mod
@@ -437,9 +482,16 @@ def diff_snapshots(
         prev_dtb = int(prev.get("dtbs_count") or 0)
         dtb_delta = cur_dtb - prev_dtb
 
+        kmi_diff = check_kmi_symvers.compare_kmi_summaries(
+            prev.get("kmi") if isinstance(prev.get("kmi"), dict) else None,
+            cur.get("kmi") if isinstance(cur.get("kmi"), dict) else None,
+        )
+
         entry_warnings: list[str] = []
         if cur_img > 0 and prev_img > 0 and abs(img_delta) >= IMAGE_DELTA_WARN_BYTES:
             entry_warnings.append(f"Image size changed by {_fmt_signed_mib(img_delta)}")
+        if cur_zip > 0 and prev_zip > 0 and abs(zip_delta) >= ZIP_DELTA_WARN_BYTES:
+            entry_warnings.append(f"ZIP size changed by {_fmt_signed_mib(zip_delta)}")
         if prev_mod > 0 and mod_delta < 0:
             entry_warnings.append(f"Modules dropped ({prev_mod} -> {cur_mod})")
         if prev.get("cfi") == "y" and cur.get("cfi") == "n":
@@ -451,6 +503,7 @@ def diff_snapshots(
             and lto_rank[cur["lto"]] < lto_rank[prev["lto"]]
         ):
             entry_warnings.append(f"LTO downgraded ({prev['lto']} -> {cur['lto']})")
+        entry_warnings.extend(kmi_diff.get("warnings") or [])
 
         cur_tracked = cur.get("tracked") if isinstance(cur.get("tracked"), dict) else {}
         prev_tracked = prev.get("tracked") if isinstance(prev.get("tracked"), dict) else {}
@@ -484,12 +537,16 @@ def diff_snapshots(
                 "cur_img": cur_img,
                 "prev_img": prev_img,
                 "img_delta": img_delta,
+                "cur_zip": cur_zip,
+                "prev_zip": prev_zip,
+                "zip_delta": zip_delta,
                 "cur_mod": cur_mod,
                 "prev_mod": prev_mod,
                 "mod_delta": mod_delta,
                 "cur_dtb": cur_dtb,
                 "prev_dtb": prev_dtb,
                 "dtb_delta": dtb_delta,
+                "kmi_diff": kmi_diff,
                 "cfg_changes": cfg_changes,
                 "warnings": entry_warnings,
             }
@@ -500,6 +557,24 @@ def diff_snapshots(
         "rows": rows,
         "warnings": warnings,
     }
+
+
+def _format_kmi_cell(kmi_diff: dict[str, Any] | None) -> str:
+    if not isinstance(kmi_diff, dict) or not kmi_diff.get("has_data"):
+        return "n/a"
+    cur_st = str(kmi_diff.get("cur_status") or "n/a").upper()
+    prev_st = str(kmi_diff.get("prev_status") or "").upper()
+    label = f"**{cur_st}**" if cur_st == "MISMATCH" else f"`{cur_st}`"
+    if prev_st and prev_st != cur_st:
+        label = f"`{prev_st}` -> {label}"
+    details: list[str] = []
+    if kmi_diff.get("cur_changed") or kmi_diff.get("cur_removed"):
+        details.append(f"{kmi_diff['cur_changed']} CRC / {kmi_diff['cur_removed']} rm")
+    elif kmi_diff.get("base_symbols_delta"):
+        details.append(f"{_fmt_signed_int(int(kmi_diff['base_symbols_delta']))} syms")
+    elif kmi_diff.get("digest_changed"):
+        details.append(f"`{kmi_diff['cur_digest'][:8]}`")
+    return f"{label} ({', '.join(details)})" if details else label
 
 
 def render_diff_markdown(
@@ -521,7 +596,17 @@ def render_diff_markdown(
         lines.append("")
 
     if rows:
-        lines.extend(["| Target | Image Size | Modules | DTBs | Key `.config` Changes |", "| --- | --- | --- | --- | --- |"])
+        has_zip = any(int(r.get("cur_zip") or 0) > 0 for r in rows)
+        has_kmi = any(isinstance(r.get("kmi_diff"), dict) and r["kmi_diff"].get("has_data") for r in rows)
+        header = ["Target", "Image Size"]
+        if has_zip:
+            header.append("ZIP Size")
+        header.extend(["Modules", "DTBs"])
+        if has_kmi:
+            header.append("KMI / ABI")
+        header.append("Key `.config` Changes")
+        lines.append("| " + " | ".join(header) + " |")
+        lines.append("| " + " | ".join("---" for _ in header) + " |")
         for row in rows:
             if row["cur_img"] > 0 and row["prev_img"] > 0:
                 img_cell = f"`{_fmt_mib(row['cur_img'])}` (`{_fmt_signed_mib(row['img_delta'])}`)"
@@ -547,7 +632,21 @@ def render_diff_markdown(
                 cfg_cell = shown
             else:
                 cfg_cell = "No tracked changes"
-            lines.append(f"| `{row['key']}` | {img_cell} | {mod_cell} | {dtb_cell} | {cfg_cell} |")
+            cells = [f"`{row['key']}`", img_cell]
+            if has_zip:
+                cur_z = int(row.get("cur_zip") or 0)
+                prev_z = int(row.get("prev_zip") or 0)
+                if cur_z > 0 and prev_z > 0:
+                    cells.append(f"`{_fmt_mib(cur_z)}` (`{_fmt_signed_mib(int(row.get('zip_delta') or 0))}`)")
+                elif cur_z > 0:
+                    cells.append(f"`{_fmt_mib(cur_z)}`")
+                else:
+                    cells.append("n/a")
+            cells.extend([mod_cell, dtb_cell])
+            if has_kmi:
+                cells.append(_format_kmi_cell(row.get("kmi_diff")))
+            cells.append(cfg_cell)
+            lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
     if changelog_md:
         lines.append(changelog_md.rstrip("\n"))
@@ -570,6 +669,20 @@ def render_admin_summary(diff: dict[str, Any]) -> str:
             parts.append(f"Image {_fmt_mib(cur_img)} ({_fmt_signed_mib(int(row.get('img_delta') or 0))})")
         elif cur_img > 0:
             parts.append(f"Image {_fmt_mib(cur_img)}")
+        cur_zip = int(row.get("cur_zip") or 0)
+        prev_zip = int(row.get("prev_zip") or 0)
+        if cur_zip > 0 and prev_zip > 0:
+            parts.append(f"ZIP {_fmt_mib(cur_zip)} ({_fmt_signed_mib(int(row.get('zip_delta') or 0))})")
+        elif cur_zip > 0:
+            parts.append(f"ZIP {_fmt_mib(cur_zip)}")
+        kmi_diff = row.get("kmi_diff")
+        if isinstance(kmi_diff, dict) and kmi_diff.get("has_data"):
+            cur_st = str(kmi_diff.get("cur_status") or "n/a").upper()
+            prev_st = str(kmi_diff.get("prev_status") or "").upper()
+            kmi_str = f"KMI {prev_st}->{cur_st}" if (prev_st and prev_st != cur_st) else f"KMI {cur_st}"
+            if kmi_diff.get("cur_changed") or kmi_diff.get("cur_removed"):
+                kmi_str += f" ({kmi_diff['cur_changed']}ch/{kmi_diff['cur_removed']}rm)"
+            parts.append(kmi_str)
         changes = row.get("cfg_changes") or []
         added = sum(1 for c in changes if str(c).startswith("+"))
         removed = sum(1 for c in changes if str(c).startswith("-"))

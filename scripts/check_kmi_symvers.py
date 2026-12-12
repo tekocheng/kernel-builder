@@ -9,12 +9,14 @@ New symbols added by a manager are harmless and only counted.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
 from typing import Any
 
 MAX_LISTED = 10
+MAX_COMPACT_SAMPLE = 5
 HEX_CRC_RE = re.compile(r"^0x[0-9a-fA-F]+$")
 
 
@@ -38,6 +40,16 @@ def modversions_enabled(symbols: dict[str, str]) -> bool:
     return any(int(crc, 16) != 0 for crc in symbols.values() if HEX_CRC_RE.fullmatch(crc))
 
 
+def symvers_digest(symbols: dict[str, str]) -> str:
+    """Return a deterministic 16-hex SHA-256 fingerprint over sorted symbol=crc pairs."""
+    if not symbols:
+        return ""
+    h = hashlib.sha256()
+    for sym in sorted(symbols):
+        h.update(f"{sym}={symbols[sym]}\n".encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
 def compare_symvers(base: dict[str, str], variant: dict[str, str]) -> dict[str, Any]:
     changed = sorted(sym for sym, crc in base.items() if sym in variant and variant[sym] != crc)
     removed = sorted(sym for sym in base if sym not in variant)
@@ -46,13 +58,20 @@ def compare_symvers(base: dict[str, str], variant: dict[str, str]) -> dict[str, 
         "changed": changed,
         "removed": removed,
         "added_count": len(added),
+        "digest": symvers_digest(variant),
         "ok": not changed and not removed,
     }
 
 
 def run_check(base_path: Path, variants: list[tuple[str, Path]]) -> dict[str, Any]:
     base = parse_symvers(base_path)
-    result: dict[str, Any] = {"schema_version": 1, "base_symbols": len(base), "variants": {}, "status": "skipped"}
+    result: dict[str, Any] = {
+        "schema_version": 1,
+        "base_symbols": len(base),
+        "base_digest": symvers_digest(base),
+        "variants": {},
+        "status": "skipped",
+    }
     if not base:
         result["reason"] = f"stock symvers not found ({base_path.name})"
         return result
@@ -61,6 +80,9 @@ def run_check(base_path: Path, variants: list[tuple[str, Path]]) -> dict[str, An
         return result
 
     all_ok = True
+    changed_total = 0
+    removed_total = 0
+    added_total = 0
     for name, path in variants:
         var = parse_symvers(path)
         if not var:
@@ -69,11 +91,117 @@ def run_check(base_path: Path, variants: list[tuple[str, Path]]) -> dict[str, An
         cmp = compare_symvers(base, var)
         result["variants"][name] = cmp
         all_ok = all_ok and cmp["ok"]
+        changed_total += len(cmp["changed"])
+        removed_total += len(cmp["removed"])
+        added_total += int(cmp["added_count"])
     checked = [v for v in result["variants"].values() if v.get("ok") is not None]
     result["status"] = ("ok" if all_ok else "mismatch") if checked else "skipped"
+    result["changed_total"] = changed_total
+    result["removed_total"] = removed_total
+    result["added_total"] = added_total
     if not checked:
         result["reason"] = "no variant symvers found"
     return result
+
+
+def compact_kmi_summary(kmi_data: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Distill a full kmi-check.json object into a compact release-audit marker payload."""
+    if not isinstance(kmi_data, dict):
+        return None
+    status = str(kmi_data.get("status") or "").strip().lower()
+    if not status:
+        return None
+    changed_syms: list[str] = []
+    removed_syms: list[str] = []
+    added_total = 0
+    variants = kmi_data.get("variants")
+    if isinstance(variants, dict):
+        for info in variants.values():
+            if not isinstance(info, dict) or info.get("ok") is None:
+                continue
+            for s in info.get("changed") or []:
+                if isinstance(s, str) and s not in changed_syms:
+                    changed_syms.append(s)
+            for s in info.get("removed") or []:
+                if isinstance(s, str) and s not in removed_syms:
+                    removed_syms.append(s)
+            added_total += int(info.get("added_count") or 0)
+    else:
+        changed_syms = [str(s) for s in (kmi_data.get("changed_sample") or []) if isinstance(s, str)]
+        removed_syms = [str(s) for s in (kmi_data.get("removed_sample") or []) if isinstance(s, str)]
+        added_total = int(kmi_data.get("added_count") or kmi_data.get("added_total") or 0)
+
+    changed_count = int(kmi_data.get("changed_count") or kmi_data.get("changed_total") or len(changed_syms))
+    removed_count = int(kmi_data.get("removed_count") or kmi_data.get("removed_total") or len(removed_syms))
+
+    summary: dict[str, Any] = {
+        "status": status,
+        "base_symbols": int(kmi_data.get("base_symbols") or 0),
+        "changed_count": changed_count,
+        "removed_count": removed_count,
+        "added_count": added_total,
+    }
+    digest = str(kmi_data.get("base_digest") or kmi_data.get("digest") or "").strip()
+    if digest:
+        summary["digest"] = digest[:16]
+    if changed_syms:
+        summary["changed_sample"] = sorted(changed_syms)[:MAX_COMPACT_SAMPLE]
+    if removed_syms:
+        summary["removed_sample"] = sorted(removed_syms)[:MAX_COMPACT_SAMPLE]
+    return summary
+
+
+def compare_kmi_summaries(
+    prev_kmi: dict[str, Any] | None,
+    cur_kmi: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Compare two compact KMI summaries across consecutive releases."""
+    prev = prev_kmi if isinstance(prev_kmi, dict) else {}
+    cur = cur_kmi if isinstance(cur_kmi, dict) else {}
+    prev_status = str(prev.get("status") or "").lower()
+    cur_status = str(cur.get("status") or "").lower()
+    prev_base = int(prev.get("base_symbols") or 0)
+    cur_base = int(cur.get("base_symbols") or 0)
+    base_delta = cur_base - prev_base if (prev_base > 0 and cur_base > 0) else 0
+    prev_digest = str(prev.get("digest") or "")
+    cur_digest = str(cur.get("digest") or "")
+    digest_changed = bool(prev_digest and cur_digest and prev_digest != cur_digest)
+    cur_changed = int(cur.get("changed_count") or 0)
+    cur_removed = int(cur.get("removed_count") or 0)
+    prev_changed = int(prev.get("changed_count") or 0)
+    prev_removed = int(prev.get("removed_count") or 0)
+
+    warnings: list[str] = []
+    if cur_status == "mismatch":
+        if prev_status == "ok":
+            warnings.append(
+                f"KMI ABI regressed (ok -> mismatch: {cur_changed} CRC changed, {cur_removed} removed)"
+            )
+        else:
+            warnings.append(
+                f"KMI ABI mismatch ({cur_changed} CRC changed, {cur_removed} removed)"
+            )
+    elif digest_changed and base_delta < 0:
+        warnings.append(
+            f"Base KMI symvers digest changed ({prev_digest[:8]} -> {cur_digest[:8]}, {base_delta} symbols)"
+        )
+
+    return {
+        "has_data": bool(cur_status or prev_status),
+        "prev_status": prev_status,
+        "cur_status": cur_status,
+        "prev_base_symbols": prev_base,
+        "cur_base_symbols": cur_base,
+        "base_symbols_delta": base_delta,
+        "prev_digest": prev_digest,
+        "cur_digest": cur_digest,
+        "digest_changed": digest_changed,
+        "cur_changed": cur_changed,
+        "cur_removed": cur_removed,
+        "changed_delta": cur_changed - prev_changed,
+        "removed_delta": cur_removed - prev_removed,
+        "warnings": warnings,
+    }
 
 
 def summary_line(result: dict[str, Any]) -> str:
