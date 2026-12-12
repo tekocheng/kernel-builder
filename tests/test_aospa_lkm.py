@@ -544,6 +544,144 @@ class AospaLkmTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertRegex(res.stdout.strip(), r"^-[0-9a-f]{10}-m[0-9a-f]{8}-d[0-9a-f]{8}$")
 
+    def test_lkm_release_handles_flat_single_artifact_dir_and_writes_meta_json(self) -> None:
+        # Simulate actions/download-artifact extracting a single artifact flat into artifacts/
+        art = self.dir / "flat_artifacts"
+        art.mkdir(parents=True)
+        (art / "kernelsu.ko").write_bytes(b"\x7fELFflatksu")
+        (art / "nomount.ko").write_bytes(b"\x7fELFflatnm")
+        (art / "NoMount-marble-calcite-v2.4.zip").write_bytes(b"PK\x03\x04nmzip")
+        (art / "build-info.txt").write_text(
+            "KernelSU variant: KernelSU-Official\n"
+            "KernelSU version: 32500\n"
+            "Vermagic: 5.10.272-calcite-deadbeef01 SMP\n"
+            "Kernel: deadbeef0123456789\n"
+            "NoMount tag: v2.4\n"
+            "Module LKM: lkm/nomount-android12-5.10.ko\n",
+            encoding="utf-8",
+        )
+        rel_dir = self.dir / "flat_rel"
+        notes = self.dir / "flat_notes.md"
+        meta_out = self.dir / "lkm-release-meta.json"
+        assets = lkm_release.prepare_lkm_release(
+            artifacts_dir=art,
+            release_dir=rel_dir,
+            notes_file=notes,
+            source_branch="calcite",
+            run_number="2",
+            meta_out=meta_out,
+        )
+        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-r2.zip", assets)
+        self.assertIn("NoMount-marble-calcite-v2.4.zip", assets)
+        self.assertTrue((rel_dir / "SHA256SUMS.txt").is_file())
+        meta = json.loads(meta_out.read_text(encoding="utf-8"))
+        self.assertEqual(meta["vermagic"], "5.10.272-calcite-deadbeef01 SMP")
+        self.assertEqual(meta["nomount_zip"], "NoMount-marble-calcite-v2.4.zip")
+        self.assertEqual(len(meta["variants"]), 1)
+        self.assertEqual(meta["variants"][0]["variant"], "KernelSU-Official")
+        self.assertEqual(meta["variants"][0]["version"], "32500")
+
+    def test_notify_lkm_release_meta_mode_sends_all_zips_and_single_promote_button(self) -> None:
+        import stat
+
+        art = self.dir / "multi_art"
+        for var, ver in (("KernelSU-Official", "32400"), ("KernelSU-Next", "33100")):
+            d = art / f"lkm-{var}"
+            d.mkdir(parents=True)
+            (d / "kernelsu.ko").write_bytes(b"\x7fELF" + var.encode())
+            (d / "nomount.ko").write_bytes(b"\x7fELFnm")
+            (d / "NoMount-marble-calcite-v2.4.zip").write_bytes(b"PK\x03\x04nmzip")
+            (d / "build-info.txt").write_text(
+                f"KernelSU variant: {var}\n"
+                f"KernelSU version: {ver}\n"
+                "Vermagic: 5.10.272-calcite-abc1234567 SMP\n"
+                "NoMount tag: v2.4\n"
+                "Module LKM: lkm/nomount-android12-5.10.ko\n",
+                encoding="utf-8",
+            )
+        rel_dir = self.dir / "multi_rel"
+        meta_out = self.dir / "multi_meta.json"
+        lkm_release.prepare_lkm_release(
+            artifacts_dir=art,
+            release_dir=rel_dir,
+            notes_file=self.dir / "multi_notes.md",
+            source_branch="calcite",
+            run_number="2",
+            meta_out=meta_out,
+        )
+
+        bin_dir = self.dir / "bin_meta"
+        bin_dir.mkdir(exist_ok=True)
+        curl_log = self.dir / "meta-curl.log"
+        curl_stub = bin_dir / "curl"
+        curl_stub.write_text(
+            "#!/usr/bin/env bash\n"
+            f'printf "%s\\n" "$@" >> "{curl_log}"\n'
+            f'echo "---" >> "{curl_log}"\n'
+            "cat >/dev/null || true\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        curl_stub.chmod(curl_stub.stat().st_mode | stat.S_IXUSR)
+
+        env = dict(os.environ)
+        env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+        env.update(
+            {
+                "TELEGRAM_BOT_TOKEN": "123:TOK",
+                "TELEGRAM_CHAT_ID": "@publicchannel",
+                "TELEGRAM_ADMIN_CHAT_ID": "999ADMIN",
+                "TELEGRAM_PROMOTE_ONLY": "true",
+                "RELEASE_TAG": "lkm-calcite-r2",
+                "RELEASE_META_JSON": str(meta_out),
+                "RELEASE_ASSETS_DIR": str(rel_dir),
+                "STAGE_LABEL": "Release",
+                "JOB_STATUS": "success",
+                "SOURCE_BRANCH": "calcite",
+                "KSU_VARIANT": "All",
+                "INCLUDE_NOMOUNT": "true",
+                "RUN_NUMBER": "2",
+                "RUN_URL": "https://github.com/tekocheng/kernel-builder/actions/runs/2",
+            }
+        )
+        res = subprocess.run(["bash", str(NOTIFY_LKM_SH)], capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        calls = [c for c in curl_log.read_text(encoding="utf-8").split("---\n") if c.strip()]
+        # 2 KernelSU bundles + 1 deduplicated NoMount ZIP = 3 document calls
+        self.assertEqual(len(calls), 3, calls)
+        self.assertNotIn("@publicchannel", "\n".join(calls))
+        # Promote button must appear ONLY once, on the final message
+        promote_calls = [c for c in calls if "promote:ask:lkm-calcite-r2" in c]
+        self.assertEqual(len(promote_calls), 1)
+        self.assertIn("NoMount-marble-calcite-v2.4.zip", promote_calls[0])
+        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-r2.zip", "\n".join(calls))
+        self.assertIn("kernelsu-lkm-KernelSU-Next-calcite-r2.zip", "\n".join(calls))
+
+        # Release failure sends Release Failed to admin only, never Promote to Public
+        curl_log.write_text("", encoding="utf-8")
+        env["JOB_STATUS"] = "failure"
+        res_fail = subprocess.run(["bash", str(NOTIFY_LKM_SH)], capture_output=True, text=True, env=env)
+        self.assertEqual(res_fail.returncode, 0, res_fail.stderr)
+        fail_txt = curl_log.read_text(encoding="utf-8")
+        self.assertIn("Release Failed", fail_txt)
+        self.assertNotIn("Promote to Public", fail_txt)
+        self.assertNotIn("@publicchannel", fail_txt)
+
+    def test_lkm_workflow_hardens_artifact_download_and_notifies_after_publish(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "build-aospa-lkm.yml").read_text(encoding="utf-8")
+        build_part, release_part = wf.split("\n  release:\n", 1)
+        # Build job must only notify Telegram on failure/cancellation (never premature Promote button)
+        self.assertIn("if: ${{ failure() || cancelled() }}", build_part)
+        self.assertNotIn("TELEGRAM_PROMOTE_ONLY", build_part)
+        # Release job must specify actions: read, merge-multiple: false, gh run download fallback,
+        # and run Notify Telegram AFTER Publish GitHub Release
+        self.assertIn("actions: read", release_part)
+        self.assertIn("merge-multiple: false", release_part)
+        self.assertIn("gh run download", release_part)
+        pub_idx = release_part.index("Publish GitHub Release")
+        notify_idx = release_part.index("Notify Telegram")
+        self.assertGreater(notify_idx, pub_idx, "Notify Telegram must run after Publish GitHub Release")
+
 
 if __name__ == "__main__":
     unittest.main()

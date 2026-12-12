@@ -323,36 +323,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-      - name: Notify Telegram
-        if: ${{ always() }}
+      - name: Notify Telegram (failure or cancellation)
+        if: ${{ failure() || cancelled() }}
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
-          TELEGRAM_ADMIN_NOTIFY_SUCCESS: ${{ vars.TELEGRAM_ADMIN_NOTIFY_SUCCESS }}
-          TELEGRAM_AUTO_PIN: ${{ vars.TELEGRAM_AUTO_PIN }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
-          DRAFT_RELEASE: ${{ inputs.draft_release }}
-          TELEGRAM_PROMOTE_ONLY: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'false' }}
-          RELEASE_TAG: lkm-${{ inputs.source_branch }}-r${{ github.run_number }}
+          STAGE_LABEL: Build
           JOB_STATUS: ${{ job.status }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
           KSU_VARIANT: ${{ matrix.ksu_variant }}
-          INCLUDE_KSU: ${{ steps.ksu.outputs.include_ksu }}
-          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          KSU_VERSION: ${{ env.KSU_VERSION }}
-          LKM_VERMAGIC: ${{ env.LKM_VERMAGIC }}
-          NOMOUNT_TAG: ${{ env.NOMOUNT_TAG }}
-          NOMOUNT_RELEASE_TAG: ${{ env.NOMOUNT_RELEASE_TAG }}
-          NOMOUNT_KO_PATH: ${{ env.NOMOUNT_KO_PATH }}
-          KSU_BUNDLE_ZIP: ${{ env.KSU_BUNDLE_ZIP }}
-          NOMOUNT_ZIP_PATH: ${{ env.NOMOUNT_MODULE_ZIP }}
           ERROR_EXCERPT: ${{ env.ERROR_EXCERPT }}
-          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
-          SEND_NOMOUNT_ZIP: ${{ inputs.ksu_variant != 'All' || matrix.ksu_variant == 'KernelSU-Official' }}
         run: bash scripts/notify_lkm_telegram.sh
 
   release:
@@ -363,6 +348,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Checkout builder
         uses: actions/checkout@v7
@@ -372,17 +358,48 @@ jobs:
         with:
           path: artifacts
           pattern: lkm-*
+          merge-multiple: false
+
+      - name: Verify downloaded LKM artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          has_lkm_files() {
+            [[ -d artifacts ]] && find artifacts -maxdepth 3 -type f \( -name 'build-info.txt' -o -name '*.ko' -o -name 'NoMount-marble-*.zip' \) -print -quit | grep -q .
+          }
+          if ! has_lkm_files; then
+            echo "::warning::download-artifact produced no LKM files under artifacts/; retrying via gh run download"
+            mkdir -p artifacts
+            for attempt in 1 2 3; do
+              sleep 5
+              gh run download "${RUN_ID}" --dir artifacts --pattern "lkm-*" || true
+              if has_lkm_files; then
+                break
+              fi
+              echo "Retry ${attempt}/3: LKM artifacts not visible yet..."
+            done
+          fi
+          if [[ -d artifacts ]]; then
+            find artifacts -maxdepth 3 -ls
+          else
+            echo "::error::artifacts/ directory does not exist after download" >&2
+            exit 1
+          fi
 
       - name: Assemble release assets and notes
         env:
           SOURCE_BRANCH: ${{ inputs.source_branch }}
+          KSU_VARIANT: ${{ inputs.ksu_variant }}
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python3 scripts/lkm_release.py \
             --artifacts-dir artifacts \
             --release-dir release-assets \
-            --notes-file release-notes.md
+            --notes-file release-notes.md \
+            --meta-out lkm-release-meta.json
 
       - name: Publish GitHub Release
         env:
@@ -428,3 +445,29 @@ jobs:
             fi
             rm -f "${gh_err}"
           fi
+
+      - name: Notify Telegram
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          TELEGRAM_ADMIN_NOTIFY_SUCCESS: ${{ vars.TELEGRAM_ADMIN_NOTIFY_SUCCESS }}
+          TELEGRAM_AUTO_PIN: ${{ vars.TELEGRAM_AUTO_PIN }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          DRAFT_RELEASE: ${{ inputs.draft_release }}
+          TELEGRAM_PROMOTE_ONLY: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'false' }}
+          RELEASE_TAG: lkm-${{ inputs.source_branch }}-r${{ github.run_number }}
+          RELEASE_META_JSON: lkm-release-meta.json
+          RELEASE_ASSETS_DIR: release-assets
+          STAGE_LABEL: Release
+          JOB_STATUS: ${{ job.status }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SEND_ZIP: ${{ vars.TELEGRAM_SEND_ZIP }}
+          SEND_NOMOUNT_ZIP: "true"
+        run: bash scripts/notify_lkm_telegram.sh

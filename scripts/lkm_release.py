@@ -34,6 +34,28 @@ def parse_build_info(path: Path) -> dict[str, str]:
     return data
 
 
+def _has_lkm_files(directory: Path) -> bool:
+    return (
+        (directory / "build-info.txt").is_file()
+        or any(directory.glob("*.ko"))
+        or any(directory.glob("NoMount-marble-*.zip"))
+    )
+
+
+def _discover_artifact_dirs(artifacts_dir: Path) -> list[Path]:
+    if not artifacts_dir.is_dir():
+        return []
+    subdirs = sorted(
+        p for p in artifacts_dir.iterdir() if p.is_dir() and not p.name.startswith("debug-")
+    )
+    lkm_subdirs = [p for p in subdirs if _has_lkm_files(p)]
+    if lkm_subdirs:
+        return lkm_subdirs
+    if _has_lkm_files(artifacts_dir):
+        return [artifacts_dir]
+    return subdirs
+
+
 def prepare_lkm_release(
     *,
     artifacts_dir: Path,
@@ -42,18 +64,20 @@ def prepare_lkm_release(
     source_branch: str,
     run_number: str,
     run_url: str = "",
+    meta_out: Path | None = None,
 ) -> list[str]:
     if release_dir.exists():
         shutil.rmtree(release_dir)
     release_dir.mkdir(parents=True)
 
-    artifact_dirs = (
-        sorted(p for p in artifacts_dir.iterdir() if p.is_dir() and not p.name.startswith("debug-"))
-        if artifacts_dir.is_dir()
-        else []
-    )
+    artifact_dirs = _discover_artifact_dirs(artifacts_dir)
     if not artifact_dirs:
-        raise SystemExit(f"No artifact directories found in {artifacts_dir}")
+        if not artifacts_dir.is_dir():
+            detail = "directory does not exist"
+        else:
+            entries = sorted(p.name for p in artifacts_dir.iterdir())
+            detail = f"entries={entries}" if entries else "directory is empty"
+        raise SystemExit(f"No artifact directories found in {artifacts_dir} ({detail})")
 
     variants_rows: list[tuple[str, str, str]] = []
     common_vermagic = ""
@@ -83,7 +107,13 @@ def prepare_lkm_release(
                 nomount_zip_name = nm_zip.name
 
         if (adir / "kernelsu.ko").is_file():
-            variant = info.get("KernelSU variant") or adir.name.removeprefix("lkm-")
+            variant = info.get("KernelSU variant", "").strip()
+            if not variant:
+                if adir != artifacts_dir:
+                    variant = adir.name.removeprefix("lkm-")
+                else:
+                    env_var = os.environ.get("KSU_VARIANT", "").strip()
+                    variant = env_var if env_var and env_var not in {"All", "NoMount-only"} else "KernelSU"
             bundle_name = f"kernelsu-lkm-{variant}-{source_branch}-r{run_number}.zip"
             bundle_path = release_dir / bundle_name
             with zipfile.ZipFile(bundle_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
@@ -165,6 +195,25 @@ def prepare_lkm_release(
 
     notes_file.parent.mkdir(parents=True, exist_ok=True)
     notes_file.write_text("\n".join(lines), encoding="utf-8")
+
+    if meta_out is not None:
+        meta_payload = {
+            "source_branch": source_branch,
+            "run_number": str(run_number),
+            "vermagic": common_vermagic,
+            "kernel_rev": common_kernel_rev,
+            "nomount_tag": common_nomount_tag,
+            "nomount_ref": common_nomount_ref,
+            "nomount_ko_path": common_nomount_ko_path,
+            "nomount_zip": nomount_zip_name,
+            "variants": [
+                {"variant": variant, "version": ver, "bundle": bundle}
+                for variant, ver, bundle in variants_rows
+            ],
+        }
+        meta_out.parent.mkdir(parents=True, exist_ok=True)
+        meta_out.write_text(json.dumps(meta_payload, indent=2) + "\n", encoding="utf-8")
+
     print(f"Prepared {len(assets)} LKM release asset(s) in {release_dir}")
     return assets
 
@@ -174,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--artifacts-dir", type=Path, default=Path("artifacts"))
     parser.add_argument("--release-dir", type=Path, default=Path("release-assets"))
     parser.add_argument("--notes-file", type=Path, default=Path("release-notes.md"))
+    parser.add_argument("--meta-out", type=Path, default=None)
     parser.add_argument("--source-branch", default=os.environ.get("SOURCE_BRANCH", "calcite"))
     parser.add_argument("--run-number", default=os.environ.get("RUN_NUMBER", "0"))
     parser.add_argument("--run-url", default=os.environ.get("RUN_URL", ""))
@@ -186,6 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         source_branch=args.source_branch,
         run_number=args.run_number,
         run_url=args.run_url,
+        meta_out=args.meta_out,
     )
     return 0
 

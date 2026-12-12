@@ -164,22 +164,14 @@ NOMOUNT_TAG="${NOMOUNT_TAG:-${NOMOUNT_RELEASE_TAG:-}}"
 NOMOUNT_KO_PATH="${NOMOUNT_KO_PATH:-}"
 KSU_BUNDLE_ZIP="${KSU_BUNDLE_ZIP:-}"
 NOMOUNT_ZIP_PATH="${NOMOUNT_ZIP_PATH:-}"
+RELEASE_META_JSON="$(trim_ws "${RELEASE_META_JSON:-}")"
+RELEASE_ASSETS_DIR="$(trim_ws "${RELEASE_ASSETS_DIR:-release-assets}")"
+STAGE_LABEL="${STAGE_LABEL:-Build}"
 SEND_ZIP="${SEND_ZIP:-true}"
 SEND_NOMOUNT_ZIP="${SEND_NOMOUNT_ZIP:-true}"
 RUN_NUMBER="${RUN_NUMBER:-0}"
 RUN_URL="${RUN_URL:-}"
 ERROR_EXCERPT="${ERROR_EXCERPT:-}"
-
-# Keep numeric version code only; never expose git hashes as manager version.
-clean_ksu_ver=""
-if [[ "$KSU_VERSION" =~ ^[0-9]+$ ]]; then
-  clean_ksu_ver="$KSU_VERSION"
-fi
-
-vermagic_short=""
-if [[ -n "$LKM_VERMAGIC" ]]; then
-  vermagic_short="$(printf '%s' "$LKM_VERMAGIC" | awk '{print $1}')"
-fi
 
 # Non-success alerts go strictly to TELEGRAM_ADMIN_CHAT_ID (never public channel).
 if [[ "$JOB_STATUS" != "success" ]]; then
@@ -187,8 +179,8 @@ if [[ "$JOB_STATUS" != "success" ]]; then
     echo "Skipping non-success Telegram alert: TELEGRAM_ADMIN_CHAT_ID is not set"
     exit 0
   fi
-  status_label="Build Failed"
-  [[ "$JOB_STATUS" == "cancelled" ]] && status_label="Build Cancelled"
+  status_label="${STAGE_LABEL} Failed"
+  [[ "$JOB_STATUS" == "cancelled" ]] && status_label="${STAGE_LABEL} Cancelled"
   admin_msg="<b>AOSPA LKM — ${status_label}</b>"$'\n'
   admin_msg+="Device: marble | Branch: $(html_escape "$SOURCE_BRANCH") | Variant: $(html_escape "$KSU_VARIANT")"$'\n'
   admin_msg+="Run: #$(html_escape "$RUN_NUMBER")"
@@ -206,11 +198,108 @@ if [[ "$JOB_STATUS" != "success" ]]; then
   exit 0
 fi
 
+# Collect delivery items as unit-separator (\x1f) records: mode<US>variant<US>version<US>file_path
+US=$'\x1f'
+declare -a DELIVERY_ITEMS=()
+declare -a VARIANT_LABELS=()
+
+if [[ -n "$RELEASE_META_JSON" && -s "$RELEASE_META_JSON" ]]; then
+  meta_env="$(mktemp)"
+  meta_items="$(mktemp)"
+  python3 - "$RELEASE_META_JSON" "$RELEASE_ASSETS_DIR" "$meta_env" "$meta_items" <<'PY'
+import json
+import shlex
+import sys
+from pathlib import Path
+
+meta_path, assets_dir, env_out, items_out = sys.argv[1:5]
+data = json.loads(Path(meta_path).read_text(encoding="utf-8"))
+assets_root = Path(assets_dir)
+us = "\x1f"
+
+env_vals = {
+    "META_SOURCE_BRANCH": str(data.get("source_branch") or ""),
+    "META_VERMAGIC": str(data.get("vermagic") or ""),
+    "META_NOMOUNT_TAG": str(data.get("nomount_tag") or ""),
+    "META_NOMOUNT_KO_PATH": str(data.get("nomount_ko_path") or ""),
+}
+Path(env_out).write_text(
+    "\n".join(f"{k}={shlex.quote(v)}" for k, v in env_vals.items()) + "\n",
+    encoding="utf-8",
+)
+
+rows = []
+for entry in data.get("variants") or []:
+    if not isinstance(entry, dict):
+        continue
+    variant = str(entry.get("variant") or "").replace(us, " ").strip()
+    version = str(entry.get("version") or "").replace(us, " ").strip()
+    bundle = str(entry.get("bundle") or "").strip()
+    bundle_path = str(assets_root / bundle) if bundle else ""
+    rows.append(us.join(("ksu", variant, version, bundle_path)))
+
+nm_zip = str(data.get("nomount_zip") or "").strip()
+if nm_zip:
+    rows.append(us.join(("nomount", "", "", str(assets_root / nm_zip))))
+
+Path(items_out).write_text("\n".join(rows) + ("\n" if rows else ""), encoding="utf-8")
+PY
+  META_SOURCE_BRANCH=""
+  META_VERMAGIC=""
+  META_NOMOUNT_TAG=""
+  META_NOMOUNT_KO_PATH=""
+  # shellcheck disable=SC1090
+  source "$meta_env"
+  [[ -z "$SOURCE_BRANCH" && -n "$META_SOURCE_BRANCH" ]] && SOURCE_BRANCH="$META_SOURCE_BRANCH"
+  [[ -z "$LKM_VERMAGIC" && -n "$META_VERMAGIC" ]] && LKM_VERMAGIC="$META_VERMAGIC"
+  [[ -z "$NOMOUNT_TAG" && -n "$META_NOMOUNT_TAG" ]] && NOMOUNT_TAG="$META_NOMOUNT_TAG"
+  [[ -z "$NOMOUNT_KO_PATH" && -n "$META_NOMOUNT_KO_PATH" ]] && NOMOUNT_KO_PATH="$META_NOMOUNT_KO_PATH"
+  while IFS= read -r row; do
+    [[ -n "$row" ]] || continue
+    IFS="$US" read -r r_mode r_var r_ver _ <<< "$row"
+    if [[ "$r_mode" == "nomount" ]]; then
+      if is_false_flag "$INCLUDE_NOMOUNT" || is_false_flag "$SEND_NOMOUNT_ZIP"; then
+        continue
+      fi
+    elif [[ "$r_mode" == "ksu" && -n "$r_var" ]]; then
+      if [[ "$r_ver" =~ ^[0-9]+$ ]]; then
+        VARIANT_LABELS+=("${r_var} (${r_ver})")
+      else
+        VARIANT_LABELS+=("${r_var}")
+      fi
+    fi
+    DELIVERY_ITEMS+=("$row")
+  done < "$meta_items"
+  rm -f "$meta_env" "$meta_items"
+else
+  if [[ "$INCLUDE_KSU" == "true" ]]; then
+    DELIVERY_ITEMS+=("ksu${US}${KSU_VARIANT}${US}${KSU_VERSION}${US}${KSU_BUNDLE_ZIP}")
+    if [[ "$KSU_VERSION" =~ ^[0-9]+$ ]]; then
+      VARIANT_LABELS+=("${KSU_VARIANT} (${KSU_VERSION})")
+    else
+      VARIANT_LABELS+=("${KSU_VARIANT}")
+    fi
+  fi
+  if [[ "$INCLUDE_NOMOUNT" == "true" ]] && ! is_false_flag "$SEND_NOMOUNT_ZIP"; then
+    DELIVERY_ITEMS+=("nomount${US}${US}${US}${NOMOUNT_ZIP_PATH}")
+  fi
+fi
+
+vermagic_short=""
+if [[ -n "$LKM_VERMAGIC" ]]; then
+  vermagic_short="$(printf '%s' "$LKM_VERMAGIC" | awk '{print $1}')"
+fi
+
 # Public channel caption (strictly zero emojis and zero GitHub links).
 build_public_caption() {
-  local mode="$1" file_path="$2" sha_short="" cap=""
+  local mode="$1" file_path="$2" variant="${3:-$KSU_VARIANT}" raw_ver="${4:-$KSU_VERSION}"
+  local sha_short="" cap="" clean_ver=""
   if [[ -n "$file_path" && -s "$file_path" ]]; then
     sha_short="$(sha256sum "$file_path" | awk '{print substr($1, 1, 12)}')"
+  fi
+  # Keep numeric version code only; never expose git hashes as manager version.
+  if [[ "$raw_ver" =~ ^[0-9]+$ ]]; then
+    clean_ver="$raw_ver"
   fi
   if [[ "$mode" == "nomount" ]]; then
     cap="<b>AOSPA Marble — NoMount LKM</b>"$'\n'
@@ -224,8 +313,8 @@ build_public_caption() {
     cap+="#marble #aospa #lkm #nomount"
   else
     cap="<b>AOSPA Marble — KernelSU LKM</b>"$'\n'
-    cap+="Branch: <code>$(html_escape "$SOURCE_BRANCH")</code> | Variant: <code>$(html_escape "$KSU_VARIANT")</code>"
-    [[ -n "$clean_ksu_ver" ]] && cap+=" (<code>${clean_ksu_ver}</code>)"
+    cap+="Branch: <code>$(html_escape "$SOURCE_BRANCH")</code> | Variant: <code>$(html_escape "$variant")</code>"
+    [[ -n "$clean_ver" ]] && cap+=" (<code>${clean_ver}</code>)"
     cap+=$'\n'
     [[ -n "$vermagic_short" ]] && cap+="Vermagic: <code>$(html_escape "$vermagic_short")</code>"$'\n'
     [[ -n "$sha_short" ]] && cap+="SHA-256: <code>${sha_short}</code>"$'\n'
@@ -241,7 +330,7 @@ if [[ "${promote_only_enabled}" == "true" ]]; then
     echo "::warning::Promote-only/draft AOSPA LKM build skipped Telegram upload: TELEGRAM_ADMIN_CHAT_ID is not set (public channel untouched)."
     exit 0
   fi
-  echo "Promote-only/draft AOSPA LKM build: uploading initial LKM ZIP(s) to TELEGRAM_ADMIN_CHAT_ID only (public channel untouched until /promote)."
+  echo "Promote-only/draft AOSPA LKM release: uploading LKM ZIP(s) to TELEGRAM_ADMIN_CHAT_ID only (public channel untouched until /promote)."
   lkm_tag="${RELEASE_TAG:-lkm-${SOURCE_BRANCH}-r${RUN_NUMBER}}"
   promote_markup="$(python3 - "${lkm_tag}" "${RUN_URL}" 2>/dev/null <<'PY' || true
 import json
@@ -259,32 +348,25 @@ if rows:
 PY
 )"
   mapfile -t adm_ids < <(printf '%s\n' "$TELEGRAM_ADMIN_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
+  total_items="${#DELIVERY_ITEMS[@]}"
   for raw_id in "${adm_ids[@]}"; do
     parse_target "$raw_id"
-    send_nm="false"
-    if [[ "$INCLUDE_NOMOUNT" == "true" ]] && ! is_false_flag "$SEND_NOMOUNT_ZIP"; then
-      send_nm="true"
-    fi
-    if [[ "$INCLUDE_KSU" == "true" ]]; then
-      ksu_cap="$(build_public_caption "ksu" "$KSU_BUNDLE_ZIP")"
-      [[ "$send_nm" == "false" ]] && ksu_cap+=$'\n'"Release: <code>$(html_escape "${lkm_tag}")</code> (draft, admin preview)"
-      ksu_markup=""
-      [[ "$send_nm" == "false" ]] && ksu_markup="${promote_markup}"
-      if ! is_false_flag "$SEND_ZIP" && [[ -n "$KSU_BUNDLE_ZIP" && -s "$KSU_BUNDLE_ZIP" ]]; then
-        tg_send_doc "$TARGET_CHAT" "" "$KSU_BUNDLE_ZIP" "$ksu_cap" "$ksu_markup"
-      else
-        tg_send_text "$TARGET_CHAT" "" "$ksu_cap" "$ksu_markup"
+    idx=0
+    for item in "${DELIVERY_ITEMS[@]}"; do
+      idx=$((idx + 1))
+      IFS="$US" read -r i_mode i_var i_ver i_path <<< "$item"
+      cap="$(build_public_caption "$i_mode" "$i_path" "$i_var" "$i_ver")"
+      markup=""
+      if (( idx == total_items )); then
+        cap+=$'\n'"Release: <code>$(html_escape "${lkm_tag}")</code> (draft, admin preview)"
+        markup="${promote_markup}"
       fi
-    fi
-    if [[ "$send_nm" == "true" ]]; then
-      nm_cap="$(build_public_caption "nomount" "$NOMOUNT_ZIP_PATH")"
-      nm_cap+=$'\n'"Release: <code>$(html_escape "${lkm_tag}")</code> (draft, admin preview)"
-      if ! is_false_flag "$SEND_ZIP" && [[ -n "$NOMOUNT_ZIP_PATH" && -s "$NOMOUNT_ZIP_PATH" ]]; then
-        tg_send_doc "$TARGET_CHAT" "" "$NOMOUNT_ZIP_PATH" "$nm_cap" "$promote_markup"
+      if ! is_false_flag "$SEND_ZIP" && [[ -n "$i_path" && -s "$i_path" ]]; then
+        tg_send_doc "$TARGET_CHAT" "" "$i_path" "$cap" "$markup"
       else
-        tg_send_text "$TARGET_CHAT" "" "$nm_cap" "$promote_markup"
+        tg_send_text "$TARGET_CHAT" "" "$cap" "$markup"
       fi
-    fi
+    done
   done
   exit 0
 fi
@@ -294,22 +376,15 @@ if [[ -n "$TELEGRAM_CHAT_ID" ]]; then
   for raw_id in "${pub_ids[@]}"; do
     parse_target "$raw_id"
     LAST_SENT_MSG_ID=""
-    if [[ "$INCLUDE_KSU" == "true" ]]; then
-      ksu_cap="$(build_public_caption "ksu" "$KSU_BUNDLE_ZIP")"
-      if ! is_false_flag "$SEND_ZIP" && [[ -n "$KSU_BUNDLE_ZIP" && -s "$KSU_BUNDLE_ZIP" ]]; then
-        tg_send_doc "$TARGET_CHAT" "$TARGET_TOPIC" "$KSU_BUNDLE_ZIP" "$ksu_cap"
+    for item in "${DELIVERY_ITEMS[@]}"; do
+      IFS="$US" read -r i_mode i_var i_ver i_path <<< "$item"
+      cap="$(build_public_caption "$i_mode" "$i_path" "$i_var" "$i_ver")"
+      if ! is_false_flag "$SEND_ZIP" && [[ -n "$i_path" && -s "$i_path" ]]; then
+        tg_send_doc "$TARGET_CHAT" "$TARGET_TOPIC" "$i_path" "$cap"
       else
-        tg_send_text "$TARGET_CHAT" "$TARGET_TOPIC" "$ksu_cap"
+        tg_send_text "$TARGET_CHAT" "$TARGET_TOPIC" "$cap"
       fi
-    fi
-    if [[ "$INCLUDE_NOMOUNT" == "true" ]] && ! is_false_flag "$SEND_NOMOUNT_ZIP"; then
-      nm_cap="$(build_public_caption "nomount" "$NOMOUNT_ZIP_PATH")"
-      if ! is_false_flag "$SEND_ZIP" && [[ -n "$NOMOUNT_ZIP_PATH" && -s "$NOMOUNT_ZIP_PATH" ]]; then
-        tg_send_doc "$TARGET_CHAT" "$TARGET_TOPIC" "$NOMOUNT_ZIP_PATH" "$nm_cap"
-      else
-        tg_send_text "$TARGET_CHAT" "$TARGET_TOPIC" "$nm_cap"
-      fi
-    fi
+    done
     if [[ -n "$LAST_SENT_MSG_ID" ]]; then
       tg_pin_message "$TARGET_CHAT" "$LAST_SENT_MSG_ID"
     fi
@@ -318,10 +393,12 @@ fi
 
 # Optional concise completion DM to private admin chat (with GitHub run link).
 if [[ -n "$TELEGRAM_ADMIN_CHAT_ID" ]] && ! is_false_flag "${TELEGRAM_ADMIN_NOTIFY_SUCCESS:-true}"; then
+  variant_summary="$KSU_VARIANT"
+  if (( ${#VARIANT_LABELS[@]} > 0 )); then
+    variant_summary="$(IFS=', '; echo "${VARIANT_LABELS[*]}")"
+  fi
   adm_ok="<b>AOSPA LKM — Build Succeeded</b>"$'\n'
-  adm_ok+="Branch: $(html_escape "$SOURCE_BRANCH") | Variant: $(html_escape "$KSU_VARIANT")"
-  [[ -n "$clean_ksu_ver" ]] && adm_ok+=" (${clean_ksu_ver})"
-  adm_ok+=$'\n'
+  adm_ok+="Branch: $(html_escape "$SOURCE_BRANCH") | Variant: $(html_escape "$variant_summary")"$'\n'
   [[ -n "$vermagic_short" ]] && adm_ok+="Vermagic: <code>$(html_escape "$vermagic_short")</code>"$'\n'
   [[ -n "$RUN_URL" ]] && adm_ok+="Run: $(html_escape "$RUN_URL")"
   mapfile -t adm_ids < <(printf '%s\n' "$TELEGRAM_ADMIN_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
