@@ -75,6 +75,18 @@ inputs:
     description: Whether Telegram notification uploads the built ZIP
     required: false
     default: ""
+  draft_release:
+    description: Whether this build produces a draft GitHub release
+    required: false
+    default: "false"
+  promote_only:
+    description: Hold public channel uploads until explicit /promote (send initial ZIP to admin DM only)
+    required: false
+    default: "false"
+  release_tag:
+    description: Release tag created for this run (used for the admin 1-tap Promote to Public button)
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -163,5 +175,8 @@ runs:
         RUN_NUMBER: ${{ github.run_number }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         BUILD_SCOPE: ${{ inputs.build_scope }}
+        DRAFT_RELEASE: ${{ inputs.draft_release }}
+        TELEGRAM_PROMOTE_ONLY: ${{ inputs.promote_only }}
+        RELEASE_TAG: ${{ inputs.release_tag }}
         QUALITY_GATE_PASSED: ${{ steps.qgate.outputs.passed || 'true' }}
       run: bash scripts/notify_telegram.sh

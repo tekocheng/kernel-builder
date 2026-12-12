@@ -469,6 +469,59 @@ class AospaLkmTests(unittest.TestCase):
             self.assertTrue(stat.S_ISREG(mode))
             self.assertEqual(mode & 0o777, 0o755)
 
+    def test_notify_lkm_promote_only_sends_zips_to_admin_only_with_promote_button(self) -> None:
+        import stat
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        curl_log = self.dir / "lkm-curl.log"
+        curl_stub = bin_dir / "curl"
+        curl_stub.write_text(
+            "#!/usr/bin/env bash\n"
+            f'printf "%s\\n" "$@" >> "{curl_log}"\n'
+            'echo "---" >> "' + str(curl_log) + '"\n'
+            "cat >/dev/null || true\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        curl_stub.chmod(curl_stub.stat().st_mode | stat.S_IXUSR)
+        ksu_zip = self.dir / "kernelsu-lkm-KernelSU-Official-calcite-r9.zip"
+        nm_zip = self.dir / "NoMount-marble-calcite-v2.3.1.zip"
+        ksu_zip.write_bytes(b"PK\x03\x04ksu")
+        nm_zip.write_bytes(b"PK\x03\x04nm")
+        env = dict(os.environ)
+        env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+        env.update(
+            {
+                "TELEGRAM_BOT_TOKEN": "123:TOK",
+                "TELEGRAM_CHAT_ID": "@publicchannel",
+                "TELEGRAM_ADMIN_CHAT_ID": "999ADMIN",
+                "TELEGRAM_PROMOTE_ONLY": "true",
+                "RELEASE_TAG": "lkm-calcite-r9",
+                "JOB_STATUS": "success",
+                "SOURCE_BRANCH": "calcite",
+                "KSU_VARIANT": "KernelSU-Official",
+                "INCLUDE_KSU": "true",
+                "INCLUDE_NOMOUNT": "true",
+                "KSU_BUNDLE_ZIP": str(ksu_zip),
+                "NOMOUNT_ZIP_PATH": str(nm_zip),
+                "RUN_NUMBER": "9",
+                "RUN_URL": "https://github.com/tekocheng/kernel-builder/actions/runs/9",
+            }
+        )
+        res = subprocess.run(
+            ["bash", str(ROOT / "scripts" / "notify_lkm_telegram.sh")],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        log = curl_log.read_text(encoding="utf-8")
+        self.assertNotIn("@publicchannel", log, "Promote-only LKM must never touch public channel")
+        self.assertIn("chat_id=999ADMIN", log)
+        self.assertIn("Promote to Public", log)
+        self.assertIn("promote:ask:lkm-calcite-r9", log)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -145,6 +145,87 @@ class PromoteReleaseTests(unittest.TestCase):
             gh_log = (tmp / "gh.log").read_text(encoding="utf-8")
             self.assertNotIn("release edit", gh_log)
 
+    def test_skips_already_published_release_without_force_preventing_duplicate_upload(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04kernel-zip-content")
+            rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
+            rel["isDraft"] = False
+            rel["isPrerelease"] = False
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            env.update(
+                {
+                    "TELEGRAM_BOT_TOKEN": "123:TOK",
+                    "TELEGRAM_CHAT_ID": "@publicchannel",
+                    "TELEGRAM_ADMIN_CHAT_ID": "999ADMIN",
+                    "SEND_PUBLIC": "true",
+                    "FORCE_PROMOTE": "false",
+                }
+            )
+            proc = subprocess.run(
+                ["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("already published", proc.stdout)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertNotIn("@publicchannel", curl_log)
+            self.assertIn("chat_id=999ADMIN", curl_log)
+
+    def test_promotes_multi_zip_lkm_release_with_sha256sums(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            payload = b"PK\x03\x04lkm-zip-bytes"
+            real_sha = hashlib.sha256(payload).hexdigest()
+            env = self._setup_stubs(tmp, zip_bytes=payload)
+            rel = {
+                "tagName": "lkm-calcite-r12",
+                "name": "AOSPA Marble LKM (calcite | KernelSU-Official | r12)",
+                "isDraft": True,
+                "isPrerelease": False,
+                "body": "- **Vermagic:** `5.10.272-calcite-4512be1ce8`\n",
+                "assets": [
+                    {"name": "kernelsu-lkm-KernelSU-Official-calcite-r12.zip"},
+                    {"name": "NoMount-marble-calcite-v2.3.1.zip"},
+                    {"name": "SHA256SUMS.txt"},
+                ],
+            }
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            # Extend gh stub to serve SHA256SUMS.txt
+            gh_stub = tmp / "bin" / "gh"
+            sums_file = tmp / "SHA256SUMS.txt"
+            sums_file.write_text(
+                f"{real_sha}  kernelsu-lkm-KernelSU-Official-calcite-r12.zip\n"
+                f"{real_sha}  NoMount-marble-calcite-v2.3.1.zip\n",
+                encoding="utf-8",
+            )
+            gh_text = gh_stub.read_text(encoding="utf-8").replace(
+                'if [[ "$pat" == *.sha256 ]]; then',
+                f'if [[ "$pat" == "SHA256SUMS.txt" ]]; then\n    cp "{sums_file}" "$dir/$pat"\n  elif [[ "$pat" == *.sha256 ]]; then',
+            )
+            gh_stub.write_text(gh_text, encoding="utf-8")
+            env.update(
+                {
+                    "TELEGRAM_BOT_TOKEN": "123:TOK",
+                    "TELEGRAM_CHAT_ID": "@publicchannel",
+                    "TELEGRAM_ADMIN_CHAT_ID": "999ADMIN",
+                    "SEND_PUBLIC": "true",
+                }
+            )
+            proc = subprocess.run(
+                ["bash", str(PROMOTE_SCRIPT), "lkm-calcite-r12"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-r12.zip", curl_log)
+            self.assertIn("NoMount-marble-calcite-v2.3.1.zip", curl_log)
+            self.assertNotIn("github.com", curl_log)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,20 +17,45 @@ is_false_flag() {
   [[ "${v}" == "false" || "${v}" == "0" || "${v}" == "no" ]]
 }
 
+is_true_flag() {
+  local v
+  v="$(trim_ws "${1:-}")"
+  v="${v,,}"
+  [[ "${v}" == "true" || "${v}" == "1" || "${v}" == "yes" ]]
+}
+
 TELEGRAM_BOT_TOKEN="$(trim_ws "${TELEGRAM_BOT_TOKEN:-}")"
 TELEGRAM_CHAT_ID="$(trim_ws "${TELEGRAM_CHAT_ID:-}")"
 TELEGRAM_ADMIN_CHAT_ID="$(trim_ws "${TELEGRAM_ADMIN_CHAT_ID:-}")"
 TELEGRAM_TOPIC_ID="$(trim_ws "${TELEGRAM_TOPIC_ID:-}")"
 TELEGRAM_THREAD_ID="$(trim_ws "${TELEGRAM_THREAD_ID:-}")"
+RELEASE_TAG="$(trim_ws "${RELEASE_TAG:-}")"
 ORIGINAL_CHAT_ID="${TELEGRAM_CHAT_ID}"
 ROUTED_TO_ADMIN="${ROUTED_TO_ADMIN:-0}"
+PROMOTE_ONLY_ENABLED="${PROMOTE_ONLY_ENABLED:-false}"
+if is_true_flag "${TELEGRAM_PROMOTE_ONLY:-false}" || is_true_flag "${DRAFT_RELEASE:-false}"; then
+  PROMOTE_ONLY_ENABLED="true"
+fi
+
+# Hold public channel delivery when the pre-publish quality gate failed:
+# route a concise admin-only DM alert instead (or skip cleanly if no admin chat ID is set).
+if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && "${QUALITY_GATE_PASSED:-true}" == "false" ]]; then
+  if [[ -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
+    echo "::warning::Pre-publish quality gate failed; holding public Telegram channel and alerting admin DM only."
+    TELEGRAM_CHAT_ID=""
+    TELEGRAM_ADMIN_NOTIFY_SUCCESS="true"
+  else
+    echo "::warning::Pre-publish quality gate failed; skipping public Telegram channel upload."
+    exit 0
+  fi
+fi
 
 # Beta channel routing: when RELEASE_CHANNEL=beta, deliver ONLY to TELEGRAM_BETA_CHAT_ID
 # (if set) or TELEGRAM_ADMIN_CHAT_ID so experimental builds never touch the public channel.
 RELEASE_CHANNEL_LC="$(trim_ws "${RELEASE_CHANNEL:-stable}")"
 RELEASE_CHANNEL_LC="${RELEASE_CHANNEL_LC,,}"
 TELEGRAM_BETA_CHAT_ID="$(trim_ws "${TELEGRAM_BETA_CHAT_ID:-}")"
-if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && "${RELEASE_CHANNEL_LC}" == "beta" ]]; then
+if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && "${QUALITY_GATE_PASSED:-true}" != "false" && "${RELEASE_CHANNEL_LC}" == "beta" ]]; then
   if [[ -n "${TELEGRAM_BETA_CHAT_ID}" ]]; then
     echo "Beta channel build: routing Telegram upload to TELEGRAM_BETA_CHAT_ID (public channel untouched)."
     TELEGRAM_CHAT_ID="${TELEGRAM_BETA_CHAT_ID}"
@@ -44,21 +69,28 @@ if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && "${R
     TELEGRAM_THREAD_ID=""
     TELEGRAM_TOPIC_MAP=""
     ROUTED_TO_ADMIN=1
+    NOTIFY_ADMIN_DM=1
+    TELEGRAM_AUTO_PIN="false"
+    TELEGRAM_ADMIN_NOTIFY_SUCCESS="false"
   else
     echo "::warning::Beta channel build skipped Telegram upload: neither TELEGRAM_BETA_CHAT_ID nor TELEGRAM_ADMIN_CHAT_ID is set."
     exit 0
   fi
-fi
-
-# Hold public channel delivery when the pre-publish quality gate failed:
-# route a concise admin-only DM alert instead (or skip cleanly if no admin chat ID is set).
-if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && "${QUALITY_GATE_PASSED:-true}" == "false" ]]; then
+# Promote-only / Draft routing: send the initial ZIP strictly to TELEGRAM_ADMIN_CHAT_ID
+# with a 1-tap [Promote to Public] button; the public channel only receives the ZIP on /promote.
+elif [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && "${QUALITY_GATE_PASSED:-true}" != "false" && "${PROMOTE_ONLY_ENABLED}" == "true" ]]; then
   if [[ -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
-    echo "::warning::Pre-publish quality gate failed; holding public Telegram channel and alerting admin DM only."
-    TELEGRAM_CHAT_ID=""
-    TELEGRAM_ADMIN_NOTIFY_SUCCESS="true"
+    echo "Promote-only/draft build: uploading initial ZIP to TELEGRAM_ADMIN_CHAT_ID only (public channel untouched until /promote)."
+    TELEGRAM_CHAT_ID="${TELEGRAM_ADMIN_CHAT_ID}"
+    TELEGRAM_TOPIC_ID=""
+    TELEGRAM_THREAD_ID=""
+    TELEGRAM_TOPIC_MAP=""
+    ROUTED_TO_ADMIN=1
+    NOTIFY_ADMIN_DM=1
+    TELEGRAM_AUTO_PIN="false"
+    TELEGRAM_ADMIN_NOTIFY_SUCCESS="false"
   else
-    echo "::warning::Pre-publish quality gate failed; skipping public Telegram channel upload."
+    echo "::warning::Promote-only/draft build skipped Telegram upload: TELEGRAM_ADMIN_CHAT_ID is not set (public channel untouched)."
     exit 0
   fi
 fi
@@ -218,7 +250,7 @@ if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" =~ [,[:space:]] ]]; the
       chat_target="${BASH_REMATCH[1]}"
       chat_topic="${BASH_REMATCH[2]}"
     fi
-    NOTIFY_ONE_CHAT=1 ROUTED_TO_ADMIN="${ROUTED_TO_ADMIN}" ORIGINAL_CHAT_ID="${ORIGINAL_CHAT_ID}" TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
+    NOTIFY_ONE_CHAT=1 NOTIFY_ADMIN_DM="${NOTIFY_ADMIN_DM:-0}" ROUTED_TO_ADMIN="${ROUTED_TO_ADMIN}" PROMOTE_ONLY_ENABLED="${PROMOTE_ONLY_ENABLED}" RELEASE_TAG="${RELEASE_TAG}" TELEGRAM_AUTO_PIN="${TELEGRAM_AUTO_PIN:-true}" ORIGINAL_CHAT_ID="${ORIGINAL_CHAT_ID}" TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
   done
   maybe_dm_admin_on_success
   exit 0
@@ -594,19 +626,32 @@ fi
 
 reply_markup_json=""
 if [[ "${inline_buttons_enabled}" == "true" && "${allow_private_links}" == "true" ]]; then
-  reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" "${NOTIFY_ADMIN_DM:-0}" 2>/dev/null <<'PY' || true
+  reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" "${NOTIFY_ADMIN_DM:-0}" "${PROMOTE_ONLY_ENABLED:-false}" "${RELEASE_TAG:-}" "${QUALITY_GATE_PASSED:-true}" 2>/dev/null <<'PY' || true
 import json
+import re
 import sys
 
-status, repo_url, run_url, ota_url, hub_url, admin_dm = [s.strip() for s in sys.argv[1:7]]
+status, repo_url, run_url, ota_url, hub_url, admin_dm, promote_only, release_tag, qgate_passed = [
+    s.strip() for s in sys.argv[1:10]
+]
 
 def is_https(u: str) -> bool:
     return u.startswith("https://") and len(u) > 10 and " " not in u
 
+rows: list[list[dict[str, str]]] = []
 row: list[dict[str, str]] = []
 if status == "success":
-    # Keep public channel captions free of GitHub/Hub links; attach URL buttons only in private admin DMs.
+    # Keep public channel captions free of GitHub/Hub links; attach buttons only in private admin DMs.
     if admin_dm == "1":
+        if (
+            promote_only == "true"
+            and qgate_passed != "false"
+            and release_tag
+            and release_tag != "melt-seed"
+            and re.fullmatch(r"[A-Za-z0-9._-]+", release_tag)
+            and len(f"promote:ask:{release_tag}".encode("utf-8")) <= 64
+        ):
+            rows.append([{"text": "Promote to Public", "callback_data": f"promote:ask:{release_tag}"}])
         if is_https(repo_url):
             row.append({"text": "Releases", "url": repo_url.rstrip("/") + "/releases"})
         if is_https(run_url):
@@ -625,7 +670,9 @@ else:
         row.append({"text": "Run Logs", "url": run_url})
 
 if row:
-    print(json.dumps({"inline_keyboard": [row]}, separators=(",", ":")))
+    rows.append(row)
+if rows:
+    print(json.dumps({"inline_keyboard": rows}, separators=(",", ":")))
 PY
 )"
 fi
@@ -838,25 +885,9 @@ send_document() {
     <<< "$(api sendDocument)"
 }
 
-if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_enabled}" == "true" && -s "${zip_path}" ]]; then
-  size="$(stat -c%s "${zip_path}")"
-  if (( size <= max_zip_bytes )); then
-    if send_document; then
-      echo "Telegram notification sent with ${zip_name}"
-      maybe_pin_last_message
-      maybe_dm_admin_on_success
-      exit 0
-    fi
-    echo "::warning::Telegram zip upload failed; sending the text message instead"
-  else
-    text+=$'\n'"The zip is $(( size / 1048576 )) MB, too large for Telegram."
-  fi
-fi
-
 if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" ]]; then
-  if [[ -n "${zip_name}" && -s "${zip_path}" ]]; then
-    dm_mib="$(awk -v b="$(stat -c%s "${zip_path}")" 'BEGIN { printf "%.1f MiB", b / 1048576 }')"
-    text+=$'\n'"ZIP: <code>$(html_escape "${zip_name}")</code> (${dm_mib})"
+  if [[ "${PROMOTE_ONLY_ENABLED}" == "true" && -n "${RELEASE_TAG}" ]]; then
+    text+=$'\n'"Release: <code>$(html_escape "${RELEASE_TAG}")</code> (draft, admin preview)"
   fi
   if [[ -s "${release}/regression-guard.txt" ]]; then
     rg_excerpt="$(python3 - "${release}/regression-guard.txt" 2>/dev/null <<'PY' || true
@@ -908,6 +939,28 @@ PY
     if [[ -n "${qg_excerpt}" ]]; then
       text+=$'\n'"$(html_escape "${qg_excerpt}")"
     fi
+  fi
+fi
+
+if [[ "${JOB_STATUS:-unknown}" == "success" && "${send_zip_enabled}" == "true" && -s "${zip_path}" ]]; then
+  size="$(stat -c%s "${zip_path}")"
+  if (( size <= max_zip_bytes )); then
+    if send_document; then
+      echo "Telegram notification sent with ${zip_name}"
+      maybe_pin_last_message
+      maybe_dm_admin_on_success
+      exit 0
+    fi
+    echo "::warning::Telegram zip upload failed; sending the text message instead"
+  else
+    text+=$'\n'"The zip is $(( size / 1048576 )) MB, too large for Telegram."
+  fi
+fi
+
+if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" ]]; then
+  if [[ -n "${zip_name}" && -s "${zip_path}" ]]; then
+    dm_mib="$(awk -v b="$(stat -c%s "${zip_path}")" 'BEGIN { printf "%.1f MiB", b / 1048576 }')"
+    text+=$'\n'"ZIP: <code>$(html_escape "${zip_name}")</code> (${dm_mib})"
   fi
   if [[ "${inline_buttons_enabled}" == "false" && -n "${RUN_URL:-}" ]]; then
     text+=$'\n'"$(html_escape "${RUN_URL}")"

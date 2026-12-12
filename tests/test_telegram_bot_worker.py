@@ -1464,7 +1464,32 @@ class TelegramBotWorkerTests(unittest.TestCase):
               }}),
             }}), env);
 
-            console.log(JSON.stringify({{ cAospa, cBad, pOk, pSeed, chk, compatView, calls }}));
+            const pForce = parsePromoteCommand('marble-aospa-r42 force');
+            const docMsg = {{
+              chat: {{ id: 777 }},
+              message_id: 99,
+              reply_markup: {{
+                inline_keyboard: [
+                  [{{ text: 'Promote to Public', callback_data: 'promote:ask:marble-aospa-r42' }}],
+                  [{{ text: 'Run Logs', url: 'https://github.com/tekocheng/kernel-builder/actions/runs/42' }}],
+                ],
+              }},
+            }};
+            for (const [cid, cdata] of [
+              ['cb_ask', 'promote:ask:marble-aospa-r42'],
+              ['cb_no', 'promote:no:marble-aospa-r42'],
+              ['cb_go', 'promote:go:marble-aospa-r42'],
+            ]) {{
+              await worker.fetch(new Request('https://w.example/', {{
+                method: 'POST',
+                headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+                body: JSON.stringify({{
+                  callback_query: {{ id: cid, from: {{ id: 777 }}, message: docMsg, data: cdata }},
+                }}),
+              }}), env);
+            }}
+
+            console.log(JSON.stringify({{ cAospa, cBad, pOk, pSeed, pForce, chk, compatView, calls }}));
             """
         )
 
@@ -1474,6 +1499,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertIn("error", out["cBad"])
         self.assertEqual(out["pOk"]["workflow"], "promote-release.yml")
         self.assertEqual(out["pOk"]["inputs"]["dry_run"], "true")
+        self.assertEqual(out["pForce"]["inputs"]["force"], "true")
         self.assertIn("error", out["pSeed"])
         self.assertIn("--doctor", out["chk"]["text"])
 
@@ -1488,6 +1514,18 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertTrue(any("compat-matrix.yml" in u for u in urls), urls)
         self.assertTrue(any("promote-release.yml" in u for u in urls), urls)
         self.assertTrue(any("build-aospa-lkm.yml" in u for u in urls), urls)
+
+        lkm_disp = next(c for c in dispatches if "build-aospa-lkm.yml" in c["url"])
+        self.assertEqual(lkm_disp["body"]["inputs"]["include_nomount"], "true")
+
+        markup_edits = [c for c in out["calls"] if "/editMessageReplyMarkup" in c["url"]]
+        self.assertEqual(len(markup_edits), 3, markup_edits)
+        ask_kb = markup_edits[0]["body"]["reply_markup"]["inline_keyboard"]
+        self.assertEqual(ask_kb[0][0]["callback_data"], "promote:go:marble-aospa-r42")
+        self.assertEqual(ask_kb[1][0]["text"], "Run Logs")
+        go_kb = markup_edits[2]["body"]["reply_markup"]["inline_keyboard"]
+        self.assertEqual(len(go_kb), 1)
+        self.assertEqual(go_kb[0][0]["text"], "Run Logs")
 
 
 if __name__ == "__main__":

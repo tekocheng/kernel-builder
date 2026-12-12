@@ -334,6 +334,8 @@ jobs:
           TELEGRAM_AUTO_PIN: ${{ vars.TELEGRAM_AUTO_PIN }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
           DRAFT_RELEASE: ${{ inputs.draft_release }}
+          TELEGRAM_PROMOTE_ONLY: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'true' }}
+          RELEASE_TAG: lkm-${{ inputs.source_branch }}-r${{ github.run_number }}
           JOB_STATUS: ${{ job.status }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
           KSU_VARIANT: ${{ matrix.ksu_variant }}
@@ -388,7 +390,7 @@ jobs:
           SOURCE_BRANCH: ${{ inputs.source_branch }}
           KSU_VARIANT: ${{ inputs.ksu_variant }}
           RUN_NUMBER: ${{ github.run_number }}
-          DRAFT_RELEASE: ${{ inputs.draft_release }}
+          DRAFT_RELEASE: ${{ inputs.draft_release || vars.TELEGRAM_PROMOTE_ONLY != 'false' }}
         run: |
           set -euo pipefail
           shopt -s nullglob

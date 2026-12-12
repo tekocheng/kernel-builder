@@ -2936,7 +2936,7 @@ export async function renderCompatMessage(env, raw) {
 export function parsePromoteCommand(rest) {
   const tokens = String(rest || "").trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) {
-    return { error: "Format: /promote <tag> [dry] [nopublic]" };
+    return { error: "Format: /promote <tag> [dry] [nopublic] [force]" };
   }
   const tag = tokens[0];
   if (!/^[A-Za-z0-9._-]+$/.test(tag) || tag === "melt-seed") {
@@ -2944,16 +2944,18 @@ export function parsePromoteCommand(rest) {
   }
   let dry_run = "false";
   let send_public = "true";
+  let force = "false";
   for (const tok of tokens.slice(1)) {
     const low = tok.toLowerCase();
     if (low === "dry" || low === "dry_run") dry_run = "true";
     else if (low === "nopublic" || low === "no-public") send_public = "false";
-    else return { error: `Unknown /promote option '${tok}'. Use dry or nopublic.` };
+    else if (low === "force") force = "true";
+    else return { error: `Unknown /promote option '${tok}'. Use dry, nopublic, or force.` };
   }
   return {
     workflow: "promote-release.yml",
-    label: `Promote Release ${tag}${dry_run === "true" ? " (dry-run)" : ""}`,
-    inputs: { tag, send_public, dry_run },
+    label: `Promote Release ${tag}${dry_run === "true" ? " (dry-run)" : ""}${force === "true" ? " (force)" : ""}`,
+    inputs: { tag, send_public, dry_run, force },
   };
 }
 
@@ -3392,6 +3394,89 @@ async function handleCallback(cb, env) {
       return;
     }
 
+    if (data.startsWith("promote:")) {
+      const firstColon = data.indexOf(":");
+      const secondColon = data.indexOf(":", firstColon + 1);
+      const action = secondColon > firstColon ? data.slice(firstColon + 1, secondColon) : "";
+      const tag = secondColon > firstColon ? data.slice(secondColon + 1).trim() : "";
+      if (!tag || !/^[A-Za-z0-9._-]+$/.test(tag) || tag === "melt-seed") {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: "Invalid or protected release tag.",
+          show_alert: true,
+        });
+        return;
+      }
+      const existingRows = Array.isArray(msg.reply_markup?.inline_keyboard)
+        ? msg.reply_markup.inline_keyboard.filter(
+            (row) => Array.isArray(row) && !row.some((btn) => String(btn?.callback_data || "").startsWith("promote:")),
+          )
+        : [];
+      const markupBase = { chat_id: msg.chat.id, message_id: msg.message_id };
+
+      if (action === "ask") {
+        await tgApi(env, "editMessageReplyMarkup", {
+          ...markupBase,
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "Confirm Promote", callback_data: `promote:go:${tag}` },
+                { text: "Cancel", callback_data: `promote:no:${tag}` },
+              ],
+              ...existingRows,
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Tap Confirm Promote to publish ${tag} to public channel.`,
+        });
+        return;
+      }
+
+      if (action === "no") {
+        await tgApi(env, "editMessageReplyMarkup", {
+          ...markupBase,
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "Promote to Public", callback_data: `promote:ask:${tag}` }],
+              ...existingRows,
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Cancelled." });
+        return;
+      }
+
+      if (action === "go" || action === "run") {
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "promote-release.yml",
+          label: `Promote Release ${tag}`,
+          inputs: { tag, send_public: "true", dry_run: "false", force: "false" },
+        });
+        if (dispatched.ok) {
+          await tgApi(env, "editMessageReplyMarkup", {
+            ...markupBase,
+            reply_markup: { inline_keyboard: existingRows },
+          });
+          await tgApi(env, "sendMessage", {
+            chat_id: msg.chat.id,
+            text: `Promotion started: Promote Release ${tag}\nWorkflow: promote-release.yml`,
+            disable_web_page_preview: true,
+            reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
+          });
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Promoting ${tag}...` });
+        } else {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed to dispatch promote: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+        }
+        return;
+      }
+    }
+
     if (data.startsWith("compat:lkm:")) {
       const parts = data.split(":");
       const branch = parts[2] || "calcite";
@@ -3402,7 +3487,7 @@ async function handleCallback(cb, env) {
         inputs: {
           source_branch: branch,
           ksu_variant: "KernelSU-Official",
-          build_nomount: "true",
+          include_nomount: "true",
           kernel_ref: sha,
         },
       });

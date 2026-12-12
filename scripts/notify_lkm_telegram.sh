@@ -37,10 +37,15 @@ TELEGRAM_BOT_TOKEN="$(trim_ws "${TELEGRAM_BOT_TOKEN:-}")"
 TELEGRAM_CHAT_ID="$(trim_ws "${TELEGRAM_CHAT_ID:-}")"
 TELEGRAM_ADMIN_CHAT_ID="$(trim_ws "${TELEGRAM_ADMIN_CHAT_ID:-}")"
 TELEGRAM_TOPIC_ID="$(trim_ws "${TELEGRAM_TOPIC_ID:-}")"
+RELEASE_TAG="$(trim_ws "${RELEASE_TAG:-}")"
 JOB_STATUS="${JOB_STATUS:-unknown}"
+promote_only_enabled="false"
+if is_true_flag "${TELEGRAM_PROMOTE_ONLY:-false}" || is_true_flag "${DRAFT_RELEASE:-false}"; then
+  promote_only_enabled="true"
+fi
 auto_pin_enabled="true"
 is_false_flag "${TELEGRAM_AUTO_PIN:-true}" && auto_pin_enabled="false"
-is_true_flag "${DRAFT_RELEASE:-false}" && auto_pin_enabled="false"
+[[ "${promote_only_enabled}" == "true" ]] && auto_pin_enabled="false"
 
 if [[ -z "$TELEGRAM_BOT_TOKEN" ]]; then
   echo "Telegram notification skipped: TELEGRAM_BOT_TOKEN is not set"
@@ -89,7 +94,7 @@ tg_pin_message() {
 LAST_SENT_MSG_ID=""
 
 tg_send_text() {
-  local chat_id="$1" topic_id="$2" msg="$3"
+  local chat_id="$1" topic_id="$2" msg="$3" markup="${4:-}"
   local -a args=(
     -fsS --max-time 25 --retry 2 --config -
     --form-string "chat_id=${chat_id}"
@@ -99,6 +104,7 @@ tg_send_text() {
     -o "${resp_file}"
   )
   [[ -n "$topic_id" ]] && args+=(--form-string "message_thread_id=${topic_id}")
+  [[ -n "$markup" ]] && args+=(--form-string "reply_markup=${markup}")
   : > "${resp_file}"
   if curl "${args[@]}" <<< "$(api sendMessage)" >/dev/null; then
     local mid
@@ -112,7 +118,7 @@ tg_send_text() {
 }
 
 tg_send_doc() {
-  local chat_id="$1" topic_id="$2" file_path="$3" caption="$4"
+  local chat_id="$1" topic_id="$2" file_path="$3" caption="$4" markup="${5:-}"
   local -a args=(
     -fsS --max-time 120 --retry 2 --config -
     --form-string "chat_id=${chat_id}"
@@ -122,6 +128,7 @@ tg_send_doc() {
     -o "${resp_file}"
   )
   [[ -n "$topic_id" ]] && args+=(--form-string "message_thread_id=${topic_id}")
+  [[ -n "$markup" ]] && args+=(--form-string "reply_markup=${markup}")
   : > "${resp_file}"
   if curl "${args[@]}" <<< "$(api sendDocument)" >/dev/null; then
     local mid
@@ -227,6 +234,60 @@ build_public_caption() {
   fi
   printf '%s' "$cap"
 }
+
+promote_markup=""
+if [[ "${promote_only_enabled}" == "true" ]]; then
+  if [[ -z "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
+    echo "::warning::Promote-only/draft AOSPA LKM build skipped Telegram upload: TELEGRAM_ADMIN_CHAT_ID is not set (public channel untouched)."
+    exit 0
+  fi
+  echo "Promote-only/draft AOSPA LKM build: uploading initial LKM ZIP(s) to TELEGRAM_ADMIN_CHAT_ID only (public channel untouched until /promote)."
+  lkm_tag="${RELEASE_TAG:-lkm-${SOURCE_BRANCH}-r${RUN_NUMBER}}"
+  promote_markup="$(python3 - "${lkm_tag}" "${RUN_URL}" 2>/dev/null <<'PY' || true
+import json
+import re
+import sys
+
+tag, run_url = sys.argv[1].strip(), sys.argv[2].strip()
+rows = []
+if tag and tag != "melt-seed" and re.fullmatch(r"[A-Za-z0-9._-]+", tag) and len(f"promote:ask:{tag}".encode("utf-8")) <= 64:
+    rows.append([{"text": "Promote to Public", "callback_data": f"promote:ask:{tag}"}])
+if run_url.startswith("https://") and len(run_url) > 10 and " " not in run_url:
+    rows.append([{"text": "Run Logs", "url": run_url}])
+if rows:
+    print(json.dumps({"inline_keyboard": rows}, separators=(",", ":")))
+PY
+)"
+  mapfile -t adm_ids < <(printf '%s\n' "$TELEGRAM_ADMIN_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
+  for raw_id in "${adm_ids[@]}"; do
+    parse_target "$raw_id"
+    send_nm="false"
+    if [[ "$INCLUDE_NOMOUNT" == "true" ]] && ! is_false_flag "$SEND_NOMOUNT_ZIP"; then
+      send_nm="true"
+    fi
+    if [[ "$INCLUDE_KSU" == "true" ]]; then
+      ksu_cap="$(build_public_caption "ksu" "$KSU_BUNDLE_ZIP")"
+      [[ "$send_nm" == "false" ]] && ksu_cap+=$'\n'"Release: <code>$(html_escape "${lkm_tag}")</code> (draft, admin preview)"
+      ksu_markup=""
+      [[ "$send_nm" == "false" ]] && ksu_markup="${promote_markup}"
+      if ! is_false_flag "$SEND_ZIP" && [[ -n "$KSU_BUNDLE_ZIP" && -s "$KSU_BUNDLE_ZIP" ]]; then
+        tg_send_doc "$TARGET_CHAT" "" "$KSU_BUNDLE_ZIP" "$ksu_cap" "$ksu_markup"
+      else
+        tg_send_text "$TARGET_CHAT" "" "$ksu_cap" "$ksu_markup"
+      fi
+    fi
+    if [[ "$send_nm" == "true" ]]; then
+      nm_cap="$(build_public_caption "nomount" "$NOMOUNT_ZIP_PATH")"
+      nm_cap+=$'\n'"Release: <code>$(html_escape "${lkm_tag}")</code> (draft, admin preview)"
+      if ! is_false_flag "$SEND_ZIP" && [[ -n "$NOMOUNT_ZIP_PATH" && -s "$NOMOUNT_ZIP_PATH" ]]; then
+        tg_send_doc "$TARGET_CHAT" "" "$NOMOUNT_ZIP_PATH" "$nm_cap" "$promote_markup"
+      else
+        tg_send_text "$TARGET_CHAT" "" "$nm_cap" "$promote_markup"
+      fi
+    fi
+  done
+  exit 0
+fi
 
 if [[ -n "$TELEGRAM_CHAT_ID" ]]; then
   mapfile -t pub_ids < <(printf '%s\n' "$TELEGRAM_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')

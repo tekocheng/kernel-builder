@@ -18,6 +18,10 @@ on:
         description: "Verify asset and SHA-256 without publishing or uploading"
         type: boolean
         default: false
+      force:
+        description: "Re-upload to public channel even if the release is already stable"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -43,6 +47,7 @@ jobs:
           PROMOTE_TAG: ${{ inputs.tag }}
           SEND_PUBLIC: ${{ inputs.send_public }}
           DRY_RUN: ${{ inputs.dry_run }}
+          FORCE_PROMOTE: ${{ inputs.force }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}

@@ -274,6 +274,9 @@ jobs:
           telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
           kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
           send_zip: ${{ vars.TELEGRAM_SEND_ZIP }}
+          draft_release: ${{ inputs.draft_release }}
+          promote_only: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'true' }}
+          release_tag: ${{ inputs.device }}-aospa-r${{ github.run_number }}
           telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
           telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
 
@@ -368,13 +371,16 @@ jobs:
           telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
           kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
           send_zip: ${{ vars.TELEGRAM_SEND_ZIP }}
+          draft_release: ${{ inputs.draft_release }}
+          promote_only: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'true' }}
+          release_tag: ${{ inputs.device }}-aospa-r${{ github.run_number }}
           telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
           telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
 
   release:
     name: Draft release
     needs: [build, build_menu]
-    if: ${{ inputs.draft_release && !failure() && !cancelled() && (needs.build.result == 'success' || needs.build_menu.result == 'success') }}
+    if: ${{ (inputs.draft_release || vars.TELEGRAM_PROMOTE_ONLY != 'false') && !failure() && !cancelled() && (needs.build.result == 'success' || needs.build_menu.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

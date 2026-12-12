@@ -1055,6 +1055,52 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertEqual(pub_calls, [], "Beta build must never upload to public channel")
             self.assertTrue(beta_calls, args_text)
 
+    def test_promote_only_uploads_zip_only_to_admin_dm_with_promote_button(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="true",
+                TELEGRAM_PROMOTE_ONLY="true",
+                RELEASE_TAG="marble-aospa-r45",
+                REPO_URL="https://github.com/tekocheng/kernel-builder",
+                RUN_URL="https://github.com/tekocheng/kernel-builder/actions/runs/999",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="@publicchannel",
+                TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+                TELEGRAM_AUTO_PIN="true",
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            args_text = (tmp / "args.txt").read_text(encoding="utf-8")
+            calls = args_text.split("chat_id=")
+            pub_calls = [c for c in calls if c.startswith("@publicchannel")]
+            adm_calls = [c for c in calls if c.startswith("999ADMIN")]
+            self.assertEqual(pub_calls, [], "Promote-only build must NEVER touch public channel")
+            self.assertEqual(len(adm_calls), 1, f"Expected exactly 1 ZIP upload DM to admin (no dup DM): {args_text}")
+            self.assertIn("document=@", adm_calls[0])
+            self.assertIn("Promote to Public", adm_calls[0])
+            self.assertIn("promote:ask:marble-aospa-r45", adm_calls[0])
+            self.assertIn("marble-aospa-r45", adm_calls[0])
+
+    def test_promote_only_without_admin_chat_id_never_leaks_to_public(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="true",
+                TELEGRAM_PROMOTE_ONLY="true",
+                RELEASE_TAG="marble-aospa-r45",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="@publicchannel",
+                TELEGRAM_ADMIN_CHAT_ID="",
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((tmp / "args.txt").exists(), "Must not call Telegram API when admin ID is missing")
+
 
 if __name__ == "__main__":
     unittest.main()
