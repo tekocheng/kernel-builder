@@ -383,7 +383,7 @@ def validate() -> list[str]:
         )
         require("llvm-slim-23.1.7" in toolchains, "config/toolchains.json must define llvm-slim-23.1.7 for build-pzqqt.yml")
 
-    for aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml", "add-manager.yml", "add-source.yml", "test-susfs.yml", "compat-matrix.yml", "promote-release.yml"):
+    for aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "preflight.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml", "add-manager.yml", "add-source.yml", "test-susfs.yml", "compat-matrix.yml", "promote-release.yml"):
         aux_wf_path = ROOT / ".github" / "workflows" / aux_wf_name
         if aux_wf_path.is_file():
             aux_text = aux_wf_path.read_text(encoding="utf-8")
@@ -409,6 +409,13 @@ def validate() -> list[str]:
                         actual == dr_choices[input_name],
                         f"dry-run.yml choice '{input_name}' mismatch. Expected {dr_choices[input_name]}, found {actual}",
                     )
+            elif aux_wf_name == "preflight.yml":
+                for input_name in ("device", "kernel_source", "susfs"):
+                    actual = sorted(workflow_choice_options(aux_text, input_name))
+                    require(
+                        actual == expected_choices[input_name],
+                        f"preflight.yml choice '{input_name}' mismatch. Expected {expected_choices[input_name]}, found {actual}",
+                    )
             elif aux_wf_name == "update-toolchain.yml":
                 actual_tc = sorted(workflow_choice_options(aux_text, "toolchain"))
                 expected_tc = sorted(toolchains.keys())
@@ -416,7 +423,7 @@ def validate() -> list[str]:
                     actual_tc == expected_tc,
                     f"update-toolchain.yml choice 'toolchain' mismatch. Expected {expected_tc}, found {actual_tc}",
                 )
-            if aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml", "add-manager.yml", "add-source.yml", "test-susfs.yml", "compat-matrix.yml", "promote-release.yml"):
+            if aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "preflight.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml", "add-manager.yml", "add-source.yml", "test-susfs.yml", "compat-matrix.yml", "promote-release.yml"):
                 jobs_match = re.search(r"(?ms)^jobs:\n(.*)$", aux_text)
                 require(jobs_match is not None, f"{aux_wf_name} must define a jobs: section")
                 jobs_no_comments = "\n".join(line for line in jobs_match.group(1).splitlines() if not line.lstrip().startswith("#"))
@@ -497,6 +504,7 @@ def validate() -> list[str]:
         "scripts/lib/compile.sh",
         "scripts/lib/package.sh",
         "scripts/lib/menu.sh",
+        "scripts/lib/telegram.sh",
         "scripts/build_melt.sh",
         "scripts/prepare_marble_melt.py",
         "scripts/check_susfs_updates.py",
@@ -505,6 +513,7 @@ def validate() -> list[str]:
         "scripts/check_nomount_and_managers.py",
         "scripts/check_upstream_updates.py",
         "scripts/check_patch_conflicts.py",
+        "scripts/preflight_check.py",
         "scripts/check_kmi_symvers.py",
         "scripts/check_autobuild.py",
         "scripts/auto_retry_run.py",

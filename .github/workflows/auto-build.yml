@@ -17,8 +17,9 @@ name: Smart Auto-Build
 #   AUTOBUILD_EXTRA_KCONFIG = "" (e.g. ntsync, mglru or winlator)
 #   AUTOBUILD_LTO           = thin (thin, none, or full)
 #   AUTOBUILD_UNAME_HASH    = true (false for clean uname without commit hash)
-#   AUTOBUILD_BOOT_IMG      = false (true to also build opt-in GKI v4 boot.img)
-#   AUTOBUILD_PUBLISH       = false (true publishes release immediately; false creates a draft)
+#   AUTOBUILD_BOOT_IMG         = false (true to also build opt-in GKI v4 boot.img)
+#   AUTOBUILD_PUBLISH          = false (true publishes release immediately; false creates a draft)
+#   AUTOBUILD_PREFLIGHT_GUARD  = true (set to false to skip fast pre-flight patch/Kconfig conflict check)
 
 on:
   schedule:
@@ -290,6 +291,27 @@ jobs:
           telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
           telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
           kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
+
+      - name: Pre-flight patch & Kconfig guard
+        if: ${{ vars.AUTOBUILD_PREFLIGHT_GUARD != 'false' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          args=(
+            --device "${DEVICE}"
+            --source "${KERNEL_SOURCE}"
+            --susfs "${SUSFS_CHOICE}"
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+            --notify-telegram
+            --run-url "${RUN_URL}"
+          )
+          [[ -n "${EXTRA_KCONFIG}" ]] && args+=(--extra-kconfig "${EXTRA_KCONFIG}")
+          python3 scripts/preflight_check.py "${args[@]}"
 
       - name: Configure runner resources
         uses: ./.github/actions/runner-setup

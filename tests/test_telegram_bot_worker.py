@@ -642,7 +642,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
                 if ln.startswith("name:"):
                     wf_names.add(ln.split(":", 1)[1].strip().strip('"').strip("'"))
                     break
-            if wf_file.name in ("check-updates.yml", "auto-build.yml", "cleanup.yml", "weekly-digest.yml"):
+            if wf_file.name in ("check-updates.yml", "auto-build.yml", "cleanup.yml", "weekly-digest.yml", "preflight.yml"):
                 declared_ops_inputs[wf_file.name] = set(
                     validate_mod.section_inputs(txt, "workflow_dispatch", wf_file.name)
                 )

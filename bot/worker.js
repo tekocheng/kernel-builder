@@ -349,6 +349,20 @@ export const OPS_ACTIONS = [
       dry_run: "false",
     },
   },
+  {
+    id: "preflight",
+    label: "Pre-Flight Guard",
+    summary: "Fast ~20s patch, SUSFS & Kconfig conflict check (evolutionx)",
+    workflow: "preflight.yml",
+    inputs: {
+      device: "marble",
+      kernel_source: "evolutionx",
+      source_ref: "",
+      susfs: "latest",
+      extra_kconfig: "",
+      notify_telegram: "true",
+    },
+  },
 ];
 
 export const HEALTH_WORKFLOW_NAMES = [
@@ -1617,6 +1631,86 @@ export function parseDryRunCommand(argsText) {
   };
 }
 
+export function parsePreflightCommand(argsText) {
+  const tokens = mergeKconfigTokens(argsText);
+  const inputs = {
+    device: "marble",
+    kernel_source: "evolutionx",
+    source_ref: "",
+    susfs: "latest",
+    extra_kconfig: "",
+    notify_telegram: "true",
+  };
+  const srcAlias = {
+    aospa: "aospa-shadedark",
+    evox: "evolutionx",
+    "evolution-x": "evolutionx",
+    los: "lineage",
+    "pixel-os": "pixelos",
+  };
+  const validSources = new Set(["aospa-shadedark", ...AOSP_SOURCES]);
+  const kconfigParts = [];
+
+  for (const tok of tokens) {
+    const low = tok.toLowerCase();
+    if (!tok.includes("=")) {
+      const mappedSrc = srcAlias[low] || low;
+      if (validSources.has(mappedSrc)) {
+        inputs.kernel_source = mappedSrc;
+      } else if (["latest", "stable", "none"].includes(low)) {
+        inputs.susfs = low;
+      } else if (low === "notg" || low === "no-tg" || low === "silent") {
+        inputs.notify_telegram = "false";
+      } else {
+        kconfigParts.push(tok);
+      }
+      continue;
+    }
+    const eq = tok.indexOf("=");
+    const key = tok.slice(0, eq).toLowerCase();
+    const val = tok.slice(eq + 1).trim();
+    const valLow = val.toLowerCase();
+    if (key === "source" || key === "src" || key === "rom" || key === "kernel_source") {
+      const mapped = srcAlias[valLow] || valLow;
+      if (!validSources.has(mapped)) {
+        return { error: `Unknown kernel source '${val}'. Choices: ${[...validSources].join(", ")}` };
+      }
+      inputs.kernel_source = mapped;
+    } else if (key === "device" || key === "dev") {
+      if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(valLow)) {
+        return { error: `Invalid device '${val}'.` };
+      }
+      inputs.device = valLow;
+    } else if (key === "ref" || key === "source_ref") {
+      if (val && !/^[A-Za-z0-9._/+:-]{1,128}$/.test(val)) {
+        return { error: `Invalid source_ref '${val}'.` };
+      }
+      inputs.source_ref = val;
+    } else if (key === "susfs") {
+      const mapped = valLow === "off" ? "none" : valLow;
+      if (!["none", "latest", "stable"].includes(mapped)) {
+        return { error: `Invalid SUSFS channel '${val}'. Choices: none, latest, stable` };
+      }
+      inputs.susfs = mapped;
+    } else if (key === "kconfig" || key === "extra_kconfig") {
+      if (val) kconfigParts.push(val);
+    } else if (key === "tg" || key === "notify" || key === "notify_telegram") {
+      inputs.notify_telegram = valLow === "false" || valLow === "0" || valLow === "no" ? "false" : "true";
+    } else if (key.startsWith("config_")) {
+      kconfigParts.push(tok);
+    } else {
+      return { error: `Unknown /preflight parameter '${key}'. Example: /preflight evolutionx susfs=latest kconfig=ntsync,bbr` };
+    }
+  }
+  if (kconfigParts.length > 0) inputs.extra_kconfig = kconfigParts.join(", ");
+
+  return {
+    workflow: "preflight.yml",
+    label: `Pre-Flight (${inputs.device} / ${inputs.kernel_source}, susfs=${inputs.susfs}${inputs.extra_kconfig ? `, kconfig=${inputs.extra_kconfig}` : ""})`,
+    inputs,
+  };
+}
+
 function escapeHtml(s) {
   return String(s || "")
     .replace(/&/g, "&amp;")
@@ -2818,6 +2912,7 @@ function helpText() {
     "- /cancel <run_id> — Cancel a running workflow",
     "- /rebuild <tag|run_id> [susfs=...] [manager=...] [kconfig=...] [dry] — Rebuild a previous release",
     "- /dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...] — Fast patch & config check",
+    "- /preflight [rom] [susfs=latest|stable|none] [kconfig=...] [ref=...] — Fast ~20s pre-flight patch & Kconfig guard",
     "- /testsusfs [rom] [manager] [susfs=latest|stable] [susfs_ref=<sha>] [ksu_ref=<sha>] — Fast ~60s SUSFS patch sandbox",
     "- /matrix [both|latest|stable] — Fast ROM x Manager x SUSFS compatibility matrix",
     "- /id — Show your numeric Telegram User ID (for TELEGRAM_ADMIN_CHAT_ID)",
@@ -3262,6 +3357,23 @@ async function handleMessage(msg, env) {
           text: `Failed to dispatch dry-run.yml: ${dispatched.error}`,
         });
       }
+      return;
+    }
+
+    if (cmd === "preflight" || cmd === "pre_flight") {
+      const parsed = parsePreflightCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid /preflight command."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: dispatched.ok
+          ? `Pre-flight guard started: ${parsed.label}\n${parsed.inputs.notify_telegram === "true" ? "Report will be sent to Admin chat (~20s)." : "Telegram report disabled (check GitHub Actions)."}`
+          : `Failed to dispatch preflight.yml: ${dispatched.error}`,
+        ...(dispatched.ok ? { reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] } } : {}),
+      });
       return;
     }
 

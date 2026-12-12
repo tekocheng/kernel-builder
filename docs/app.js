@@ -265,6 +265,12 @@
       if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
       add("lto", opts.lto || "thin");
       if (opts.sendTelegram) add("send_telegram", "true");
+    } else if (wf === "preflight.yml") {
+      add("device", opts.device || "marble");
+      add("kernel_source", opts.source || "evolutionx");
+      add("susfs", opts.susfs || "latest");
+      if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
+      add("notify_telegram", opts.sendTelegram === false ? "false" : "true");
     }
 
     const args = fields.map(([k, v]) => `-f ${shQuote(`${k}=${v}`)}`);
@@ -1097,18 +1103,19 @@
   function updateComposerVisibility() {
     const wf = document.getElementById("cmp-workflow").value;
     const show = (id, vis) => document.getElementById(id).classList.toggle("hidden", !vis);
+    const isDryOrPre = wf === "dry-run.yml" || wf === "preflight.yml";
     show("wrap-source", wf !== "build-aospa.yml");
-    show("wrap-manager", wf !== "build-pzqqt.yml");
-    show("wrap-nomount", wf !== "build-pzqqt.yml");
-    show("wrap-lto", wf !== "build-pzqqt.yml");
+    show("wrap-manager", wf !== "build-pzqqt.yml" && wf !== "preflight.yml");
+    show("wrap-nomount", wf !== "build-pzqqt.yml" && wf !== "preflight.yml");
+    show("wrap-lto", wf !== "build-pzqqt.yml" && wf !== "preflight.yml");
     show("wrap-scope", wf === "build-aospa.yml" || wf === "build-aosp.yml");
-    show("wrap-kname", wf !== "dry-run.yml");
-    show("wrap-uname-hash", wf !== "dry-run.yml");
-    show("wrap-droidspaces", wf !== "build-pzqqt.yml");
-    show("wrap-boot-img", wf !== "dry-run.yml");
-    show("wrap-post-boot-tweaks", wf !== "dry-run.yml");
-    show("wrap-draft", wf !== "dry-run.yml");
-    show("wrap-send-tg", wf === "dry-run.yml");
+    show("wrap-kname", !isDryOrPre);
+    show("wrap-uname-hash", !isDryOrPre);
+    show("wrap-droidspaces", wf !== "build-pzqqt.yml" && wf !== "preflight.yml");
+    show("wrap-boot-img", !isDryOrPre);
+    show("wrap-post-boot-tweaks", !isDryOrPre);
+    show("wrap-draft", !isDryOrPre);
+    show("wrap-send-tg", isDryOrPre);
     const mgrSel = document.getElementById("cmp-manager");
     const noneOpt = mgrSel.querySelector('option[value="none"]');
     const allowNone = wf === "dry-run.yml";

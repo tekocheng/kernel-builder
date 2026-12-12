@@ -1,0 +1,95 @@
+name: Pre-Flight Conflict Guard
+
+# Fast (~20s) compile-free pre-flight check that validates extra_kconfig syntax,
+# local patches/, triggered optional patches (e.g. ntsync), and SUSFS kernel patch
+# compatibility via blobless sparse git checkout before spending 20-30 minutes compiling.
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: "Target device"
+        type: choice
+        default: marble
+        options:
+          - marble
+      kernel_source:
+        description: "Kernel source preset to pre-flight check"
+        type: choice
+        default: evolutionx
+        options:
+          - aospa-shadedark
+          - crdroid
+          - evolutionx
+          - infinityx
+          - lineage
+          - lunaris
+          - pixelos
+      source_ref:
+        description: "Optional kernel branch, tag, or commit SHA override"
+        type: string
+        default: ""
+      susfs:
+        description: "SUSFS channel to verify against kernel tree"
+        type: choice
+        default: latest
+        options:
+          - none
+          - latest
+          - stable
+      extra_kconfig:
+        description: "Optional Kconfig presets, bundles, or CONFIG_* directives to validate"
+        type: string
+        default: ""
+      notify_telegram:
+        description: "Send pre-flight report to Telegram admin chat"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preflight-${{ inputs.device }}-${{ inputs.kernel_source }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Pre-Flight (${{ inputs.device }} / ${{ inputs.kernel_source }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run pre-flight patch & Kconfig guard
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          IN_DEVICE: ${{ inputs.device }}
+          IN_SOURCE: ${{ inputs.kernel_source }}
+          IN_SOURCE_REF: ${{ inputs.source_ref }}
+          IN_SUSFS: ${{ inputs.susfs }}
+          IN_EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
+          IN_NOTIFY: ${{ inputs.notify_telegram }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          args=(
+            --device "${IN_DEVICE}"
+            --source "${IN_SOURCE}"
+            --susfs "${IN_SUSFS}"
+            --json-out /tmp/preflight-report.json
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+            --run-url "${RUN_URL}"
+          )
+          [[ -n "${IN_SOURCE_REF}" ]] && args+=(--source-ref "${IN_SOURCE_REF}")
+          [[ -n "${IN_EXTRA_KCONFIG}" ]] && args+=(--extra-kconfig "${IN_EXTRA_KCONFIG}")
+          if [[ "${IN_NOTIFY}" == "true" ]]; then
+            args+=(--notify-telegram --notify-always)
+          fi
+          python3 scripts/preflight_check.py "${args[@]}"
