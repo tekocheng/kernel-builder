@@ -74,15 +74,22 @@ def _fetch_upstream_release(repo: str, tag: str, token: str, dest: Path) -> str:
 
 
 def _safe_extract_zip(src_zip: Path, dst_dir: Path) -> None:
+    import stat
+
     dst_real = os.path.realpath(dst_dir)
     with zipfile.ZipFile(src_zip, "r") as zf:
         for info in zf.infolist():
+            mode = (info.external_attr >> 16) & 0o170000
+            if stat.S_ISLNK(mode):
+                raise SystemExit(f"Symlink entry not allowed in upstream ZIP: {info.filename}")
+            if info.filename.startswith(("/", "\\")) or "\\" in info.filename or "\x00" in info.filename:
+                raise SystemExit(f"Unsafe path in upstream ZIP: {info.filename}")
             target = os.path.realpath(os.path.join(dst_real, info.filename))
             if target != dst_real and not target.startswith(dst_real + os.sep):
                 raise SystemExit(f"Unsafe path in upstream ZIP: {info.filename}")
             zf.extract(info, dst_real)
             perm = (info.external_attr >> 16) & 0o777
-            if perm and not info.is_dir():
+            if perm and not info.is_dir() and not os.path.islink(target):
                 os.chmod(target, perm)
 
 

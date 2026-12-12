@@ -547,9 +547,22 @@ export function summarizeRunLogs(run, jobs, annotationsByJobId, repo) {
     }
   }
 
-  let text = lines.join("\n").trim();
-  if (text.length > 3900) {
-    text = `${text.slice(0, 3880)}\n...(truncated)`;
+  const joined = lines.join("\n").trim();
+  let text = joined;
+  if (joined.length > 3900) {
+    const kept = [];
+    let used = 0;
+    for (const ln of lines) {
+      const cost = ln.length + (kept.length > 0 ? 1 : 0);
+      if (used + cost > 3860) break;
+      kept.push(ln);
+      used += cost;
+    }
+    if (kept.length === 0) {
+      kept.push(escapeHtml(String(run.name || "Workflow Run").slice(0, 120)));
+    }
+    kept.push("...(truncated)");
+    text = kept.join("\n");
   }
 
   return {
@@ -1001,29 +1014,7 @@ export function renderMenu(st) {
   }));
 
   if (st.kind === "z") {
-    if (st.kind === "l") {
-    const branch = LKM_BRANCHES[st.br];
-    const variant = LKM_VARIANTS[st.vr];
-    const includeNomount = variant === "NoMount-only" ? "true" : (st.nm ? "true" : "false");
-    const inputs = {
-      source_branch: branch,
-      ksu_variant: variant,
-      include_nomount: includeNomount,
-      ccache: overrides.ccache || "true",
-      debug_mode: overrides.debug_mode || "false",
-      draft_release: st.dr ? "true" : "false",
-    };
-    if (overrides.kernel_ref) inputs.kernel_ref = overrides.kernel_ref;
-    if (overrides.ksu_ref) inputs.ksu_ref = overrides.ksu_ref;
-    if (overrides.nomount_ref) inputs.nomount_ref = overrides.nomount_ref;
-    return {
-      workflow: "build-aospa-lkm.yml",
-      label: `AOSPA LKM (${branch}, ${variant}, nomount=${includeNomount})`,
-      inputs,
-    };
-  }
-
-  const variant = PZQQT_VARIANTS[st.v];
+    const variant = PZQQT_VARIANTS[st.v];
     const text = [
       "Build Kernel Bouquet / Melt",
       `Variant: ${variant} | LTO: thin`,
@@ -2866,7 +2857,7 @@ export async function renderCompatMessage(env, raw) {
   const parsed = parseCompatUname(raw);
   if (parsed.error) return { text: parsed.error };
   const repo = repoFromEnv(env);
-  const res = await ghFetch(env, `/repos/${repo}/releases?per_page=30`);
+  const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=30`);
   if (!res.ok) return { text: `Failed to fetch releases (HTTP ${res.status}).` };
   const rawReleases = await res.json();
   const releases = (Array.isArray(rawReleases) ? rawReleases : []).filter(
@@ -3467,6 +3458,7 @@ async function handleCallback(cb, env) {
           });
           await tgApi(env, "sendMessage", {
             chat_id: msg.chat.id,
+            ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}),
             text: `Promotion started: Promote Release ${tag}\nWorkflow: promote-release.yml`,
             disable_web_page_preview: true,
             reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
@@ -3485,16 +3477,24 @@ async function handleCallback(cb, env) {
 
     if (data.startsWith("compat:lkm:")) {
       const parts = data.split(":");
-      const branch = parts[2] || "calcite";
-      const sha = parts[3] || "";
+      const branch = String(parts[2] || "").trim().toLowerCase();
+      const sha = String(parts[3] || "").trim();
+      if (!LKM_BRANCHES.includes(branch) || (sha && !/^[0-9a-fA-F]{7,40}$/.test(sha))) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: "Invalid LKM branch or commit SHA.",
+          show_alert: true,
+        });
+        return;
+      }
       const dispatched = await dispatchWorkflow(env, {
         workflow: "build-aospa-lkm.yml",
-        label: `AOSPA LKM (${branch} @ ${sha})`,
+        label: `AOSPA LKM (${branch}${sha ? ` @ ${sha}` : ""})`,
         inputs: {
           source_branch: branch,
           ksu_variant: "KernelSU-Official",
           include_nomount: "true",
-          kernel_ref: sha,
+          ...(sha ? { kernel_ref: sha } : {}),
         },
       });
       await tgApi(env, "editMessageText", {

@@ -36,6 +36,10 @@ PROMOTE_ONLY_ENABLED="${PROMOTE_ONLY_ENABLED:-false}"
 if is_true_flag "${TELEGRAM_PROMOTE_ONLY:-false}" || is_true_flag "${DRAFT_RELEASE:-false}"; then
   PROMOTE_ONLY_ENABLED="true"
 fi
+DEFER_PROMOTE_BUTTON_ENABLED="false"
+if is_true_flag "${DEFER_PROMOTE_BUTTON:-false}"; then
+  DEFER_PROMOTE_BUTTON_ENABLED="true"
+fi
 
 # Hold public channel delivery when the pre-publish quality gate failed:
 # route a concise admin-only DM alert instead (or skip cleanly if no admin chat ID is set).
@@ -250,7 +254,7 @@ if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${TELEGRAM_CHAT_ID}" =~ [,[:space:]] ]]; the
       chat_target="${BASH_REMATCH[1]}"
       chat_topic="${BASH_REMATCH[2]}"
     fi
-    NOTIFY_ONE_CHAT=1 NOTIFY_ADMIN_DM="${NOTIFY_ADMIN_DM:-0}" ROUTED_TO_ADMIN="${ROUTED_TO_ADMIN}" PROMOTE_ONLY_ENABLED="${PROMOTE_ONLY_ENABLED}" RELEASE_TAG="${RELEASE_TAG}" TELEGRAM_AUTO_PIN="${TELEGRAM_AUTO_PIN:-true}" ORIGINAL_CHAT_ID="${ORIGINAL_CHAT_ID}" TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
+    NOTIFY_ONE_CHAT=1 NOTIFY_ADMIN_DM="${NOTIFY_ADMIN_DM:-0}" ROUTED_TO_ADMIN="${ROUTED_TO_ADMIN}" PROMOTE_ONLY_ENABLED="${PROMOTE_ONLY_ENABLED}" DEFER_PROMOTE_BUTTON="${DEFER_PROMOTE_BUTTON_ENABLED}" RELEASE_TAG="${RELEASE_TAG}" TELEGRAM_AUTO_PIN="${TELEGRAM_AUTO_PIN:-true}" ORIGINAL_CHAT_ID="${ORIGINAL_CHAT_ID}" TELEGRAM_ADMIN_CHAT_ID="" TELEGRAM_CHAT_ID="${chat_target}" TELEGRAM_TOPIC_ID="${chat_topic}" TELEGRAM_THREAD_ID="" TELEGRAM_TOPIC_MAP="" bash "${BASH_SOURCE[0]}" || true
   done
   maybe_dm_admin_on_success
   exit 0
@@ -518,13 +522,13 @@ PY
 
   hashtag_line=""
   if [[ "${hashtags_enabled}" == "true" ]]; then
-    hashtag_line="$(python3 - "${DEVICE:-}" "${SOURCE:-}" "${MANAGER:-}" "${BUILD_SCOPE:-}" "${has_susfs}" "${has_nomount}" "${has_droidspaces}" "${EXTRA_KCONFIG:-}" 2>/dev/null <<'PY' || true
+    hashtag_line="$(python3 - "${DEVICE:-}" "${SOURCE:-}" "${MANAGER:-}" "${BUILD_SCOPE:-}" "${has_susfs}" "${has_nomount}" "${has_droidspaces}" "${EXTRA_KCONFIG:-}" "${MANAGERS_JSON:-${root}/config/managers.json}" 2>/dev/null <<'PY' || true
 import json
 import re
 import sys
 from pathlib import Path
 
-device, source, manager, scope, has_susfs, has_nomount, has_ds, extra_kc = sys.argv[1:9]
+device, source, manager, scope, has_susfs, has_nomount, has_ds, extra_kc, managers_json_path = sys.argv[1:10]
 
 def clean(tok: str) -> str:
     return re.sub(r"[^a-z0-9_]+", "", tok.lower().replace("-", "_"))
@@ -578,7 +582,7 @@ mgr_map = {
     "sukisu-nova": "sukisu",
     "bakasu": "bakasu",
 }
-mgr_cfg = Path("config/managers.json")
+mgr_cfg = Path(managers_json_path) if managers_json_path else Path("config/managers.json")
 if mgr_cfg.is_file():
     try:
         for k, entry in json.loads(mgr_cfg.read_text(encoding="utf-8")).items():
@@ -626,13 +630,13 @@ fi
 
 reply_markup_json=""
 if [[ "${inline_buttons_enabled}" == "true" && "${allow_private_links}" == "true" ]]; then
-  reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" "${NOTIFY_ADMIN_DM:-0}" "${PROMOTE_ONLY_ENABLED:-false}" "${RELEASE_TAG:-}" "${QUALITY_GATE_PASSED:-true}" 2>/dev/null <<'PY' || true
+  reply_markup_json="$(python3 - "${JOB_STATUS:-unknown}" "${REPO_URL:-}" "${RUN_URL:-}" "${OTA_URL:-}" "${KERNEL_HUB_URL:-}" "${NOTIFY_ADMIN_DM:-0}" "${PROMOTE_ONLY_ENABLED:-false}" "${RELEASE_TAG:-}" "${QUALITY_GATE_PASSED:-true}" "${DEFER_PROMOTE_BUTTON_ENABLED:-false}" 2>/dev/null <<'PY' || true
 import json
 import re
 import sys
 
-status, repo_url, run_url, ota_url, hub_url, admin_dm, promote_only, release_tag, qgate_passed = [
-    s.strip() for s in sys.argv[1:10]
+status, repo_url, run_url, ota_url, hub_url, admin_dm, promote_only, release_tag, qgate_passed, defer_promote = [
+    s.strip() for s in sys.argv[1:11]
 ]
 
 def is_https(u: str) -> bool:
@@ -645,6 +649,7 @@ if status == "success":
     if admin_dm == "1":
         if (
             promote_only == "true"
+            and defer_promote != "true"
             and qgate_passed != "false"
             and release_tag
             and release_tag != "melt-seed"
@@ -887,7 +892,11 @@ send_document() {
 
 if [[ "${NOTIFY_ADMIN_DM:-0}" == "1" ]]; then
   if [[ "${PROMOTE_ONLY_ENABLED}" == "true" && -n "${RELEASE_TAG}" ]]; then
-    text+=$'\n'"Release: <code>$(html_escape "${RELEASE_TAG}")</code> (draft, admin preview)"
+    if [[ "${DEFER_PROMOTE_BUTTON_ENABLED}" == "true" ]]; then
+      text+=$'\n'"Release: <code>$(html_escape "${RELEASE_TAG}")</code> (draft pending — Promote button arrives once release is published)"
+    else
+      text+=$'\n'"Release: <code>$(html_escape "${RELEASE_TAG}")</code> (draft, admin preview)"
+    fi
   fi
   if [[ -s "${release}/regression-guard.txt" ]]; then
     rg_excerpt="$(python3 - "${release}/regression-guard.txt" 2>/dev/null <<'PY' || true

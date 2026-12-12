@@ -87,6 +87,10 @@ inputs:
     description: Release tag created for this run (used for the admin 1-tap Promote to Public button)
     required: false
     default: ""
+  defer_promote_button:
+    description: Defer attaching the 1-tap Promote to Public button until after the downstream release job creates the draft GitHub Release
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -178,5 +182,6 @@ runs:
         DRAFT_RELEASE: ${{ inputs.draft_release }}
         TELEGRAM_PROMOTE_ONLY: ${{ inputs.promote_only }}
         RELEASE_TAG: ${{ inputs.release_tag }}
+        DEFER_PROMOTE_BUTTON: ${{ inputs.defer_promote_button }}
         QUALITY_GATE_PASSED: ${{ steps.qgate.outputs.passed || 'true' }}
       run: bash scripts/notify_telegram.sh

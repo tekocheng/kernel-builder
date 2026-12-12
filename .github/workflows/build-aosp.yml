@@ -294,6 +294,7 @@ jobs:
           draft_release: ${{ inputs.draft_release }}
           promote_only: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'false' }}
           release_tag: ${{ inputs.device }}-r${{ github.run_number }}
+          defer_promote_button: "true"
           telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
           telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
 
@@ -393,13 +394,14 @@ jobs:
           draft_release: ${{ inputs.draft_release }}
           promote_only: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'false' }}
           release_tag: ${{ inputs.device }}-r${{ github.run_number }}
+          defer_promote_button: "true"
           telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
           telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
 
   release:
     name: Draft release
     needs: [build, build_menu]
-    if: ${{ (inputs.draft_release || vars.TELEGRAM_PROMOTE_ONLY == 'true') && !failure() && !cancelled() && (needs.build.result == 'success' || needs.build_menu.result == 'success') }}
+    if: ${{ (inputs.draft_release || vars.TELEGRAM_PROMOTE_ONLY == 'true') && !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure' || needs.build_menu.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -429,3 +431,7 @@ jobs:
           draft: "true"
           run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           gh_token: ${{ github.token }}
+          allow_empty_on_partial: ${{ needs.build.result == 'failure' && 'true' || 'false' }}
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_admin_chat_id: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          notify_promote_ready: "true"

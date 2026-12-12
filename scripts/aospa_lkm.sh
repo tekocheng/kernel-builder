@@ -360,7 +360,7 @@ stage_build() {
   ./build.sh marble --only-lkm 2>&1 | tee "$log_file"
 
   if [[ "$include_ksu" == "true" ]]; then
-    ksu_version="$(grep -m1 -E '^-- .*SU[^:]* version: [0-9]+ *$' "$log_file" | sed -E 's/.* version: ([0-9]+) *$/\1/' || true)"
+    ksu_version="$(grep -m1 -E '^-- .*SU[^:]* version( code)?: [0-9]+' "$log_file" | sed -E 's/.* version( code)?: ([0-9]+).*/\2/' || true)"
     ksu_mgr_pkg="$(grep -m1 -E '^-- .*Manager package name: .+' "$log_file" | sed -E 's/.*Manager package name: *([^ ]+) *$/\1/' || true)"
     ksu_mgr_hash="$(grep -m1 -E '^-- .*Manager signature hash: [0-9a-fA-F]+' "$log_file" | sed -E 's/.*Manager signature hash: *([0-9a-fA-F]+) *$/\1/' || true)"
     append_github_env "KSU_VERSION" "$ksu_version"

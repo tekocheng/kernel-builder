@@ -94,6 +94,39 @@ for label, pat in (
         if val and val.lower() not in {"none", "disabled", "n/a", "-", "false"}:
             extra_lines.append(f"{label}: {val}")
 
+source_key = ""
+m_audit = re.search(r"<!--\s*release-audit:\s*(\{.*?\})\s*-->", body, re.S)
+if m_audit:
+    try:
+        audit_obj = json.loads(m_audit.group(1))
+        if isinstance(audit_obj, dict) and audit_obj.get("source"):
+            source_key = str(audit_obj["source"]).strip().lower()
+    except Exception:
+        pass
+if not source_key:
+    tag_lc = str(meta.get("tagName") or "").strip().lower()
+    if tag_lc.startswith("lkm-"):
+        source_key = "aospa-lkm"
+    else:
+        for cand in (
+            "aospa-shadedark",
+            "aospa-lkm",
+            "evolutionx",
+            "pixelos",
+            "lineage",
+            "crdroid",
+            "infinityx",
+            "lunaris",
+            "bouquet",
+            "melt",
+            "custom",
+        ):
+            if tag_lc == cand or tag_lc.startswith(cand + "-"):
+                source_key = cand
+                break
+        if not source_key and "-" in tag_lc:
+            source_key = tag_lc.split("-", 1)[0]
+
 has_sha256sums = "SHA256SUMS.txt" in asset_names
 sha_sidecars = sorted(n for n in asset_names if n.endswith(".sha256"))
 Path(sys.argv[3]).write_text("\n".join(zips) + "\n", encoding="utf-8")
@@ -107,6 +140,7 @@ out = {
     "SHA_SIDECARS": " ".join(sha_sidecars),
     "UNAME_VAL": uname,
     "EXTRA_META": "\n".join(extra_lines),
+    "SOURCE_KEY": source_key,
 }
 Path(sys.argv[2]).write_text("\n".join(f"{k}={shlex.quote(v)}" for k, v in out.items()) + "\n", encoding="utf-8")
 PY
@@ -119,25 +153,82 @@ HAS_SHA256SUMS="false"
 SHA_SIDECARS=""
 UNAME_VAL=""
 EXTRA_META=""
+SOURCE_KEY=""
 # shellcheck disable=SC1090
 source "${parsed_env}"
+
+trim_ws() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "${s}"
+}
+
+resolve_topic_from_map() {
+  local map_raw="${TELEGRAM_TOPIC_MAP:-}" src_raw="${1:-}"
+  map_raw="${map_raw//$'\r'/}"
+  map_raw="${map_raw//$'\n'/,}"
+  map_raw="${map_raw//$'\t'/,}"
+  [[ -n "${map_raw}" && -n "${src_raw}" ]] || return 0
+  local src_lc pair key val
+  src_lc="$(trim_ws "${src_raw}")"
+  src_lc="${src_lc,,}"
+  local -a candidates=("${src_lc}")
+  if [[ "${src_lc}" == "aospa-shadedark" ]]; then
+    candidates+=("aospa")
+  elif [[ "${src_lc}" == "aospa" ]]; then
+    candidates+=("aospa-shadedark")
+  elif [[ "${src_lc}" == "aospa-lkm" ]]; then
+    candidates+=("lkm" "aospa")
+  fi
+  local cand
+  IFS=',' read -r -a pairs <<< "${map_raw}"
+  for cand in "${candidates[@]}"; do
+    for pair in "${pairs[@]}"; do
+      [[ "${pair}" == *=* ]] || continue
+      key="$(trim_ws "${pair%%=*}")"
+      val="$(trim_ws "${pair#*=}")"
+      if [[ "${key,,}" == "${cand}" && "${val}" =~ ^[0-9]+$ ]]; then
+        printf '%s\n' "${val}"
+        return 0
+      fi
+    done
+  done
+}
+
+send_admin_note() {
+  local msg="$1"
+  [[ -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGRAM_ADMIN_CHAT_ID:-}" ]] || return 0
+  local -a adm_targets=()
+  mapfile -t adm_targets < <(printf '%s\n' "${TELEGRAM_ADMIN_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
+  local raw_adm adm_chat adm_topic
+  for raw_adm in "${adm_targets[@]}"; do
+    adm_chat="${raw_adm}"
+    adm_topic=""
+    if [[ "${raw_adm}" =~ ^([^:]+):([0-9]+)$ ]]; then
+      adm_chat="${BASH_REMATCH[1]}"
+      adm_topic="${BASH_REMATCH[2]}"
+    fi
+    local -a adm_args=(
+      -fsS --max-time 15 --config -
+      --data-urlencode "chat_id=${adm_chat}"
+      --data-urlencode "text=${msg}"
+      --data-urlencode "disable_web_page_preview=true"
+      -o /dev/null
+    )
+    if [[ -n "${adm_topic}" ]]; then
+      adm_args+=(--data-urlencode "message_thread_id=${adm_topic}")
+    fi
+    curl "${adm_args[@]}" <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage\"" || true
+  done
+}
 
 mapfile -t ZIPS < "${zips_list}"
 echo "Release: ${TAG} (${REL_NAME}) | draft=${REL_DRAFT} prerelease=${REL_PRERELEASE} | assets=${ZIPS[*]}"
 
 if [[ "${REL_DRAFT}" == "false" && "${REL_PRERELEASE}" == "false" && "${FORCE_PROMOTE}" != "true" && "${DRY_RUN}" != "true" ]]; then
   echo "Release ${TAG} is already published (not draft/prerelease); skipping duplicate public upload. Use force=true to re-publish."
-  if [[ -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGRAM_ADMIN_CHAT_ID:-}" ]]; then
-    adm_chat="$(printf '%s' "${TELEGRAM_ADMIN_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d' | head -n1)"
-    adm_chat="${adm_chat%%:*}"
-    adm_msg="Skipped promote: ${TAG} is already published (pass force to re-post)."
-    curl -fsS --max-time 15 --config - \
-      --data-urlencode "chat_id=${adm_chat}" \
-      --data-urlencode "text=${adm_msg}" \
-      --data-urlencode "disable_web_page_preview=true" \
-      -o /dev/null \
-      <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage\"" || true
-  fi
+  send_admin_note "Skipped promote: ${TAG} is already published (pass force to re-post)."
   exit 0
 fi
 
@@ -216,56 +307,67 @@ if [[ "${REL_DRAFT}" == "true" || "${REL_PRERELEASE}" == "true" ]]; then
 fi
 
 if [[ "${SEND_PUBLIC}" == "true" && -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGRAM_CHAT_ID:-}" ]]; then
-  target_chat="$(printf '%s' "${TELEGRAM_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d' | head -n1)"
-  chat_id="${target_chat}"
-  topic_id="${TELEGRAM_TOPIC_ID:-}"
-  if [[ "${target_chat}" =~ ^([^:]+):([0-9]+)$ ]]; then
-    chat_id="${BASH_REMATCH[1]}"
-    topic_id="${BASH_REMATCH[2]}"
-  fi
-  topic_args=()
-  if [[ -n "${topic_id}" && "${topic_id}" =~ ^[0-9]+$ ]]; then
-    topic_args=(--form-string "message_thread_id=${topic_id}")
-  fi
-  last_mid=""
-  for zname in "${ZIPS[@]}"; do
-    resp_file="${work_dir}/tg-resp.json"
-    caption="$(build_caption "${zname}" "${ZIP_SHAS[${zname}]}")"
-    curl -fsS --http1.1 -H 'Expect:' --connect-timeout 20 --max-time 420 \
-      --config - \
-      --form-string "chat_id=${chat_id}" \
-      --form-string "parse_mode=HTML" \
-      --form-string "caption=${caption}" \
-      "${topic_args[@]}" \
-      -F "document=@\"${work_dir}/${zname}\"" \
-      -o "${resp_file}" \
-      <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument\""
-    echo "Uploaded ${zname} to public Telegram channel."
-    mid="$(python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read()); print((d.get("result") or {}).get("message_id",""))' "${resp_file}" 2>/dev/null || true)"
-    if [[ -n "${mid}" ]]; then
-      last_mid="${mid}"
+  mapped_topic="$(resolve_topic_from_map "${SOURCE_KEY}")"
+  default_topic="${mapped_topic:-${TELEGRAM_TOPIC_ID:-}}"
+  max_zip_bytes="${MAX_ZIP_BYTES:-51380224}"
+  mapfile -t pub_targets < <(printf '%s\n' "${TELEGRAM_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
+  for target_chat in "${pub_targets[@]}"; do
+    chat_id="${target_chat}"
+    topic_id="${default_topic}"
+    if [[ "${target_chat}" =~ ^([^:]+):([0-9]+)$ ]]; then
+      chat_id="${BASH_REMATCH[1]}"
+      topic_id="${BASH_REMATCH[2]}"
+    fi
+    topic_form_args=()
+    topic_data_args=()
+    if [[ -n "${topic_id}" && "${topic_id}" =~ ^[0-9]+$ ]]; then
+      topic_form_args=(--form-string "message_thread_id=${topic_id}")
+      topic_data_args=(--data-urlencode "message_thread_id=${topic_id}")
+    fi
+    last_mid=""
+    for zname in "${ZIPS[@]}"; do
+      resp_file="${work_dir}/tg-resp.json"
+      caption="$(build_caption "${zname}" "${ZIP_SHAS[${zname}]}")"
+      zip_size="$(stat -c%s "${work_dir}/${zname}")"
+      if (( zip_size <= max_zip_bytes )); then
+        curl -fsS --http1.1 -H 'Expect:' --connect-timeout 20 --max-time 420 \
+          --config - \
+          --form-string "chat_id=${chat_id}" \
+          --form-string "parse_mode=HTML" \
+          --form-string "caption=${caption}" \
+          "${topic_form_args[@]}" \
+          -F "document=@\"${work_dir}/${zname}\"" \
+          -o "${resp_file}" \
+          <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument\""
+        echo "Uploaded ${zname} to public Telegram channel."
+      else
+        fallback_msg="${caption}"$'\n'"The zip is $(( zip_size / 1048576 )) MB, too large for Telegram."
+        curl -fsS --max-time 20 --config - \
+          --data-urlencode "chat_id=${chat_id}" \
+          --data-urlencode "parse_mode=HTML" \
+          --data-urlencode "text=${fallback_msg}" \
+          --data-urlencode "disable_web_page_preview=true" \
+          "${topic_data_args[@]}" \
+          -o "${resp_file}" \
+          <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage\""
+        echo "Sent size-limit text fallback for ${zname} (${zip_size} B) to public Telegram channel."
+      fi
+      mid="$(python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read()); print((d.get("result") or {}).get("message_id",""))' "${resp_file}" 2>/dev/null || true)"
+      if [[ -n "${mid}" ]]; then
+        last_mid="${mid}"
+      fi
+    done
+
+    if [[ -n "${last_mid}" && "${TELEGRAM_AUTO_PIN,,}" != "false" && "${TELEGRAM_AUTO_PIN}" != "0" ]]; then
+      curl -fsS --max-time 15 --config - \
+        --data-urlencode "chat_id=${chat_id}" \
+        --data-urlencode "message_id=${last_mid}" \
+        --data-urlencode "disable_notification=true" \
+        -o /dev/null \
+        <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/pinChatMessage\"" || true
     fi
   done
-
-  if [[ -n "${last_mid}" && "${TELEGRAM_AUTO_PIN,,}" != "false" && "${TELEGRAM_AUTO_PIN}" != "0" ]]; then
-    curl -fsS --max-time 15 --config - \
-      --data-urlencode "chat_id=${chat_id}" \
-      --data-urlencode "message_id=${last_mid}" \
-      --data-urlencode "disable_notification=true" \
-      -o /dev/null \
-      <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/pinChatMessage\"" || true
-  fi
 fi
 
-if [[ -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGRAM_ADMIN_CHAT_ID:-}" ]]; then
-  adm_chat="$(printf '%s' "${TELEGRAM_ADMIN_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d' | head -n1)"
-  adm_chat="${adm_chat%%:*}"
-  adm_msg="Promoted release ${TAG} to stable (${ZIPS[*]})"
-  curl -fsS --max-time 15 --config - \
-    --data-urlencode "chat_id=${adm_chat}" \
-    --data-urlencode "text=${adm_msg}" \
-    --data-urlencode "disable_web_page_preview=true" \
-    -o /dev/null \
-    <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage\"" || true
-fi
+send_admin_note "Promoted release ${TAG} to stable (${ZIPS[*]})"
 exit 0

@@ -343,7 +343,7 @@ jobs:
   release:
     name: Publish AOSPA LKM Release
     needs: [prepare, build]
-    if: ${{ needs.build.result == 'success' }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -361,9 +361,11 @@ jobs:
           merge-multiple: false
 
       - name: Verify downloaded LKM artifacts
+        id: verify_artifacts
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.run_id }}
+          BUILD_RESULT: ${{ needs.build.result }}
         run: |
           set -euo pipefail
           has_lkm_files() {
@@ -381,14 +383,19 @@ jobs:
               echo "Retry ${attempt}/3: LKM artifacts not visible yet..."
             done
           fi
-          if [[ -d artifacts ]]; then
+          if has_lkm_files; then
             find artifacts -maxdepth 3 -ls
+            echo "has_artifacts=true" >> "${GITHUB_OUTPUT}"
+          elif [[ "${BUILD_RESULT}" == "failure" ]]; then
+            echo "::warning::No LKM build artifacts were produced (all build matrix jobs failed); skipping release."
+            echo "has_artifacts=false" >> "${GITHUB_OUTPUT}"
           else
-            echo "::error::artifacts/ directory does not exist after download" >&2
+            echo "::error::No LKM build artifacts found under artifacts/ after download" >&2
             exit 1
           fi
 
       - name: Assemble release assets and notes
+        if: ${{ steps.verify_artifacts.outputs.has_artifacts == 'true' }}
         env:
           SOURCE_BRANCH: ${{ inputs.source_branch }}
           KSU_VARIANT: ${{ inputs.ksu_variant }}
@@ -402,6 +409,7 @@ jobs:
             --meta-out lkm-release-meta.json
 
       - name: Publish GitHub Release
+        if: ${{ steps.verify_artifacts.outputs.has_artifacts == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
@@ -447,7 +455,7 @@ jobs:
           fi
 
       - name: Notify Telegram
-        if: ${{ always() }}
+        if: ${{ always() && steps.verify_artifacts.outputs.has_artifacts != 'false' }}
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

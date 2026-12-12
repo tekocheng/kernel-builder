@@ -31,11 +31,22 @@ fetch_tree() {
     export SRC ROOT RELEASE KERNEL_PATH
     xargs -P "${MANIFEST_FETCH_JOBS}" -I {} bash -c '
       set -euo pipefail
-      IFS=$'"'"'\t'"'"' read -r u r p <<< "$1"
+      row="${1%$'"'"'\r'"'"'}"
+      [[ "${row}" == *$'"'"'\t'"'"'* ]] || exit 0
+      u="${row%%$'"'"'\t'"'"'*}"
+      rest="${row#*$'"'"'\t'"'"'}"
+      r="${rest%%$'"'"'\t'"'"'*}"
+      p="${rest#*$'"'"'\t'"'"'}"
       [[ -n "${u}" ]] || exit 0
       clone_manifest_project_row "${u}" "${r}" "${p}"
     ' _ {} < "${RELEASE}/projects.tsv"
-    while IFS=$'\t' read -r url rev path; do
+    while IFS= read -r _row; do
+      _row="${_row%$'\r'}"
+      [[ "${_row}" == *$'\t'* ]] || continue
+      url="${_row%%$'\t'*}"
+      _rest="${_row#*$'\t'}"
+      rev="${_rest%%$'\t'*}"
+      path="${_rest#*$'\t'}"
       [[ -n "${url}" ]] || continue
       local project_dir
       project_dir="$(safe_join "${SRC}/tree" "${path}")"
@@ -50,7 +61,13 @@ fetch_tree() {
     KERNEL_DIR="$(safe_join "${SRC}/kernel" "${KERNEL_PATH}")"
     record_project_commit "${kernel_url}" "${KERNEL_REF}" "${KERNEL_PATH}" "${SRC}/kernel"
     if [[ -s "${RELEASE}/extra.tsv" ]]; then
-      while IFS=$'\t' read -r repo ref dest; do
+      while IFS= read -r _row; do
+        _row="${_row%$'\r'}"
+        [[ "${_row}" == *$'\t'* ]] || continue
+        repo="${_row%%$'\t'*}"
+        _rest="${_row#*$'\t'}"
+        ref="${_rest%%$'\t'*}"
+        dest="${_rest#*$'\t'}"
         [[ -n "${repo}" ]] || continue
         local abs extra_url
         abs="$(safe_join "${SRC}" "${KERNEL_DIR}/${dest}")"

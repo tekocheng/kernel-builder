@@ -271,7 +271,11 @@ def render_step_summary(results: list[dict[str, object]]) -> str:
 
     if any_update:
         suggested_refs = {
-            str(item["branch"]): (str(item["latest_release_ref"]) or str(item["pinned_ref"]))
+            str(item["branch"]): (
+                str(item.get("recommended_susfs_ref") or "")
+                or str(item["latest_release_ref"])
+                or str(item["pinned_ref"])
+            )
             for item in results
         }
         suggested_ksu_refs = {
@@ -310,7 +314,11 @@ def render_telegram_message(results: list[dict[str, object]], run_url: str = "")
         branch = str(item["branch"])
         status_label = str(item["status_label"])
         pinned = str(item["pinned_ref"])[:12] or "n/a"
-        target_ref = (str(item["latest_release_ref"]) or str(item["latest_tip_ref"]))[:12] or "n/a"
+        target_ref = (
+            str(item.get("recommended_susfs_ref") or "")
+            or str(item["latest_release_ref"])
+            or str(item["latest_tip_ref"])
+        )[:12] or "n/a"
         ksu_ref = str(item["recommended_ksu_ref"])[:12]
         line = f"- {branch}: {status_label} (pinned {pinned} -> {target_ref})"
         if ksu_ref:

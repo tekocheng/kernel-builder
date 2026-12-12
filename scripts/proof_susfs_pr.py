@@ -173,7 +173,11 @@ def proof_official_ksu(
     if "kernel/Kconfig" not in sparse_paths:
         sparse_paths.append("kernel/Kconfig")
 
-    ksu_dir = work_dir / f"ksu-{re.sub(r'[^A-Za-z0-9._-]+', '_', ksu_ref)[:24]}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    safe_repo = re.sub(r"[^A-Za-z0-9._-]+", "_", ksu_repo)[:24]
+    safe_ref = re.sub(r"[^A-Za-z0-9._-]+", "_", ksu_ref or "main")[:16]
+    ksu_parent = Path(tempfile.mkdtemp(prefix=f"ksu-{safe_repo}-{safe_ref}-", dir=work_dir))
+    ksu_dir = ksu_parent / "repo"
     try:
         repo_url = cpc._to_git_url(ksu_repo)
         ok_clone, clone_err = cpc._shallow_clone(repo_url, ksu_ref or "main", ksu_dir, sparse_paths=sparse_paths)
@@ -222,7 +226,7 @@ def proof_official_ksu(
             "detail": first_err[:140],
         }
     finally:
-        shutil.rmtree(ksu_dir, ignore_errors=True)
+        shutil.rmtree(ksu_parent, ignore_errors=True)
 
 
 def run_susfs_proof(

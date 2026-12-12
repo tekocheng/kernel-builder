@@ -277,6 +277,7 @@ jobs:
           draft_release: ${{ inputs.draft_release }}
           promote_only: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'false' }}
           release_tag: marble-${{ inputs.variant }}-r${{ github.run_number }}
+          defer_promote_button: "true"
           telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
           telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
 
@@ -310,3 +311,6 @@ jobs:
           draft: "true"
           run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           gh_token: ${{ github.token }}
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_admin_chat_id: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          notify_promote_ready: "true"

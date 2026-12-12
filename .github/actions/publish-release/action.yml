@@ -30,6 +30,22 @@ inputs:
   gh_token:
     description: GitHub token with contents:write permission
     required: true
+  allow_empty_on_partial:
+    description: Skip release cleanly with a warning if no .zip/.img files exist after a failed matrix build
+    required: false
+    default: "false"
+  telegram_bot_token:
+    description: Optional Telegram bot token for post-release admin Promote button notification
+    required: false
+    default: ""
+  telegram_admin_chat_id:
+    description: Optional Telegram admin chat ID(s) for post-release Promote button notification
+    required: false
+    default: ""
+  notify_promote_ready:
+    description: Send an admin DM with the 1-tap Promote to Public button after a draft GitHub Release is created
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -53,9 +69,24 @@ runs:
         RELEASE_PRERELEASE: ${{ inputs.prerelease }}
         FINGERPRINT: ${{ inputs.fingerprint }}
         RUN_URL: ${{ inputs.run_url }}
+        ALLOW_EMPTY_ON_PARTIAL: ${{ inputs.allow_empty_on_partial }}
+        TELEGRAM_BOT_TOKEN: ${{ inputs.telegram_bot_token }}
+        TELEGRAM_ADMIN_CHAT_ID: ${{ inputs.telegram_admin_chat_id }}
+        NOTIFY_PROMOTE_READY: ${{ inputs.notify_promote_ready }}
       run: |
         set -euo pipefail
         rm -rf ota-out release-diff.md release-notes.md release-title.txt
+
+        mapfile -t pre_files < <(find "${ARTIFACTS_DIR}" -type f \( -name '*.zip' -o -name '*.zip.sha256' -o -name '*.img' -o -name '*.img.sha256' \) 2>/dev/null | sort || true)
+        if (( ${#pre_files[@]} == 0 )); then
+          if [[ "${ALLOW_EMPTY_ON_PARTIAL}" == "true" ]]; then
+            echo "::warning::No release ZIP/IMG files produced under ${ARTIFACTS_DIR} after partial/failed matrix; skipping release."
+            exit 0
+          fi
+          echo "::error::No release files were produced under ${ARTIFACTS_DIR}"
+          exit 1
+        fi
+
         python3 scripts/generate_ota_json.py \
           --artifacts-dir "${ARTIFACTS_DIR}" \
           --output-dir ota-out \
@@ -107,9 +138,7 @@ runs:
         fi
         echo "Release title: ${effective_title}"
 
-        release_flags=()
-        if [[ "${RELEASE_DRAFT}" != "true" ]]; then
-          qgate_failed="$(python3 - "${ARTIFACTS_DIR}" <<'PY'
+        qgate_failed="$(python3 - "${ARTIFACTS_DIR}" <<'PY'
         import json, sys
         from pathlib import Path
         for p in Path(sys.argv[1]).rglob("quality-gate.json"):
@@ -121,11 +150,11 @@ runs:
                 pass
         print("0")
         PY
-          )"
-          if [[ "${qgate_failed}" == "1" ]]; then
-            echo "::warning::Pre-publish quality gate failed for one or more artifacts; forcing Draft GitHub Release."
-            RELEASE_DRAFT="true"
-          fi
+        )"
+        release_flags=()
+        if [[ "${RELEASE_DRAFT}" != "true" && "${qgate_failed}" == "1" ]]; then
+          echo "::warning::Pre-publish quality gate failed for one or more artifacts; forcing Draft GitHub Release."
+          RELEASE_DRAFT="true"
         fi
         if [[ "${RELEASE_DRAFT}" == "true" ]]; then
           release_flags+=(--draft)
@@ -155,3 +184,75 @@ runs:
           fi
         fi
         rm -f "${gh_err}"
+
+        if [[ "${NOTIFY_PROMOTE_READY}" == "true" && "${RELEASE_DRAFT}" == "true" && "${qgate_failed}" != "1" && -n "${TELEGRAM_BOT_TOKEN}" && -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
+          python3 - "${RELEASE_TAG}" "${effective_title}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases" "${RUN_URL}" "${files[@]}" <<'PY' || true
+        import html
+        import json
+        import os
+        import re
+        import sys
+        import urllib.parse
+        import urllib.request
+        from pathlib import Path
+
+        tag, title, releases_url, run_url = sys.argv[1:5]
+        zips = [Path(p).name for p in sys.argv[5:] if p.endswith(".zip") and not Path(p).name.startswith("restore-boot-")]
+        if not tag or tag == "melt-seed" or not re.fullmatch(r"[A-Za-z0-9._-]+", tag):
+            raise SystemExit(0)
+        cb = f"promote:ask:{tag}"
+        if len(cb.encode("utf-8")) > 64:
+            raise SystemExit(0)
+
+        token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+        raw_admins = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+        if not token or not raw_admins:
+            raise SystemExit(0)
+
+        lines = [
+            f"<b>Draft release ready:</b> <code>{html.escape(tag, quote=False)}</code>",
+            html.escape(title, quote=False),
+        ]
+        if zips:
+            lines.append("Assets: " + ", ".join(f"<code>{html.escape(z, quote=False)}</code>" for z in zips[:6]))
+        text = "\n".join(lines)
+
+        rows = [[{"text": "Promote to Public", "callback_data": cb}]]
+        link_row = []
+        if releases_url.startswith("https://"):
+            link_row.append({"text": "Releases", "url": releases_url})
+        if run_url.startswith("https://"):
+            link_row.append({"text": "Run Logs", "url": run_url})
+        if link_row:
+            rows.append(link_row)
+        markup = json.dumps({"inline_keyboard": rows}, separators=(",", ":"))
+
+        for entry in re.split(r"[\s,]+", raw_admins):
+            entry = entry.strip()
+            if not entry:
+                continue
+            chat_id, topic_id = entry, ""
+            m = re.match(r"^([^:]+):([0-9]+)$", entry)
+            if m:
+                chat_id, topic_id = m.group(1), m.group(2)
+            payload = {
+                "chat_id": chat_id,
+                "parse_mode": "HTML",
+                "text": text,
+                "disable_web_page_preview": "true",
+                "reply_markup": markup,
+            }
+            if topic_id:
+                payload["message_thread_id"] = topic_id
+            req = urllib.request.Request(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                data=urllib.parse.urlencode(payload).encode("utf-8"),
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=20):
+                    pass
+            except Exception as exc:
+                print(f"::warning::Post-release Promote button notification failed for {chat_id}: {exc}")
+        PY
+        fi

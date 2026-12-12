@@ -145,9 +145,9 @@ TARGET_CHAT=""
 TARGET_TOPIC=""
 
 parse_target() {
-  local raw="$1"
+  local raw="$1" default_topic="${2:-}"
   TARGET_CHAT="$raw"
-  TARGET_TOPIC="$TELEGRAM_TOPIC_ID"
+  TARGET_TOPIC="$default_topic"
   if [[ "$raw" =~ ^([^:]+):([0-9]+)$ ]]; then
     TARGET_CHAT="${BASH_REMATCH[1]}"
     TARGET_TOPIC="${BASH_REMATCH[2]}"
@@ -192,8 +192,8 @@ if [[ "$JOB_STATUS" != "success" ]]; then
   fi
   mapfile -t adm_ids < <(printf '%s\n' "$TELEGRAM_ADMIN_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
   for raw_id in "${adm_ids[@]}"; do
-    parse_target "$raw_id"
-    tg_send_text "$TARGET_CHAT" "" "$admin_msg"
+    parse_target "$raw_id" ""
+    tg_send_text "$TARGET_CHAT" "$TARGET_TOPIC" "$admin_msg"
   done
   exit 0
 fi
@@ -350,7 +350,7 @@ PY
   mapfile -t adm_ids < <(printf '%s\n' "$TELEGRAM_ADMIN_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
   total_items="${#DELIVERY_ITEMS[@]}"
   for raw_id in "${adm_ids[@]}"; do
-    parse_target "$raw_id"
+    parse_target "$raw_id" ""
     idx=0
     for item in "${DELIVERY_ITEMS[@]}"; do
       idx=$((idx + 1))
@@ -362,9 +362,9 @@ PY
         markup="${promote_markup}"
       fi
       if ! is_false_flag "$SEND_ZIP" && [[ -n "$i_path" && -s "$i_path" ]]; then
-        tg_send_doc "$TARGET_CHAT" "" "$i_path" "$cap" "$markup"
+        tg_send_doc "$TARGET_CHAT" "$TARGET_TOPIC" "$i_path" "$cap" "$markup"
       else
-        tg_send_text "$TARGET_CHAT" "" "$cap" "$markup"
+        tg_send_text "$TARGET_CHAT" "$TARGET_TOPIC" "$cap" "$markup"
       fi
     done
   done
@@ -374,7 +374,7 @@ fi
 if [[ -n "$TELEGRAM_CHAT_ID" ]]; then
   mapfile -t pub_ids < <(printf '%s\n' "$TELEGRAM_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
   for raw_id in "${pub_ids[@]}"; do
-    parse_target "$raw_id"
+    parse_target "$raw_id" "$TELEGRAM_TOPIC_ID"
     LAST_SENT_MSG_ID=""
     for item in "${DELIVERY_ITEMS[@]}"; do
       IFS="$US" read -r i_mode i_var i_ver i_path <<< "$item"
@@ -402,18 +402,21 @@ if [[ -n "$TELEGRAM_ADMIN_CHAT_ID" ]] && ! is_false_flag "${TELEGRAM_ADMIN_NOTIF
   [[ -n "$vermagic_short" ]] && adm_ok+="Vermagic: <code>$(html_escape "$vermagic_short")</code>"$'\n'
   [[ -n "$RUN_URL" ]] && adm_ok+="Run: $(html_escape "$RUN_URL")"
   mapfile -t adm_ids < <(printf '%s\n' "$TELEGRAM_ADMIN_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
-  mapfile -t pub_base_ids < <(printf '%s\n' "$TELEGRAM_CHAT_ID" | tr ',\t\r ' '\n' | sed -E 's/:[0-9]+$//;/^$/d')
+  mapfile -t pub_raw_ids < <(printf '%s\n' "$TELEGRAM_CHAT_ID" | tr ',\t\r ' '\n' | sed '/^$/d')
   for raw_id in "${adm_ids[@]}"; do
-    parse_target "$raw_id"
+    parse_target "$raw_id" ""
+    adm_chat="$TARGET_CHAT"
+    adm_topic="$TARGET_TOPIC"
     dup=0
-    for pub_id in "${pub_base_ids[@]}"; do
-      if [[ "$TARGET_CHAT" == "$pub_id" ]]; then
+    for raw_pub in "${pub_raw_ids[@]}"; do
+      parse_target "$raw_pub" "$TELEGRAM_TOPIC_ID"
+      if [[ "${adm_chat,,}" == "${TARGET_CHAT,,}" && "${adm_topic}" == "${TARGET_TOPIC}" ]]; then
         dup=1
         break
       fi
     done
     if [[ "$dup" == "0" ]]; then
-      tg_send_text "$TARGET_CHAT" "" "$adm_ok"
+      tg_send_text "$adm_chat" "$adm_topic" "$adm_ok"
     fi
   done
 fi

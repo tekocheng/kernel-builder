@@ -339,22 +339,8 @@ def add_or_update_manager(
     touched: list[str] = ["config/managers.json"]
     notes_log: list[str] = []
 
-    # Update config/presets.json (keep all existing presets explicitly false for the new manager checkbox).
-    presets_path = root / "config" / "presets.json"
-    if presets_path.is_file():
-        presets_doc = json.loads(presets_path.read_text(encoding="utf-8"))
-        cb_name = f"build_{key.replace('-', '_')}"
-        changed_presets = False
-        for p in presets_doc.get("presets") or []:
-            if p.get("workflow") in {"build-aospa.yml", "build-aosp.yml"}:
-                inps = p.get("inputs") or {}
-                if cb_name not in inps:
-                    inps[cb_name] = "false"
-                    changed_presets = True
-        if changed_presets:
-            presets_path.write_text(json.dumps(presets_doc, indent=2) + "\n", encoding="utf-8")
-            touched.append("config/presets.json")
-
+    cb_name = f"build_{key.replace('-', '_')}"
+    workflows_with_checkbox: set[str] = set()
     for wf_name in ("build-aospa.yml", "build-aosp.yml", "build-custom.yml"):
         wf_path = root / ".github" / "workflows" / wf_name
         if wf_path.is_file():
@@ -362,6 +348,23 @@ def add_or_update_manager(
             notes_log.append(msg)
             if changed:
                 touched.append(f".github/workflows/{wf_name}")
+            if re.search(rf"(?m)^      {re.escape(cb_name)}:\s*$", wf_path.read_text(encoding="utf-8")):
+                workflows_with_checkbox.add(wf_name)
+
+    # Update config/presets.json only for workflows that actually declare the new manager checkbox.
+    presets_path = root / "config" / "presets.json"
+    if presets_path.is_file() and workflows_with_checkbox:
+        presets_doc = json.loads(presets_path.read_text(encoding="utf-8"))
+        changed_presets = False
+        for p in presets_doc.get("presets") or []:
+            if p.get("workflow") in workflows_with_checkbox:
+                inps = p.get("inputs") or {}
+                if cb_name not in inps:
+                    inps[cb_name] = "false"
+                    changed_presets = True
+        if changed_presets:
+            presets_path.write_text(json.dumps(presets_doc, indent=2) + "\n", encoding="utf-8")
+            touched.append("config/presets.json")
 
     for choice_wf in ("auto-build.yml", "dry-run.yml"):
         wf_path = root / ".github" / "workflows" / choice_wf

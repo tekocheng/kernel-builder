@@ -529,6 +529,14 @@ def build_reproduce_spec(
     else:
         target_wf = "build-aosp.yml"
 
+    wf_path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / target_wf
+    declared_wf_inputs: set[str] | None = None
+    if wf_path.is_file():
+        wf_text = wf_path.read_text(encoding="utf-8", errors="replace")
+        m_disp = re.search(r"(?ms)^  workflow_dispatch:\n    inputs:\n(.*?)(?=^ {0,4}\S|\Z)", wf_text)
+        if m_disp:
+            declared_wf_inputs = set(re.findall(r"(?m)^      ([A-Za-z_][A-Za-z0-9_]*):\s*$", m_disp.group(1)))
+
     pinned_kernel_sha = source["commit"] if re.fullmatch(r"[0-9a-fA-F]{12,40}", source["commit"]) else ""
     repro_inputs: dict[str, str] = {"device": device["key"]}
     if is_custom_source:
@@ -549,6 +557,8 @@ def build_reproduce_spec(
     if pinned_kernel_sha:
         repro_inputs["source_ref"] = pinned_kernel_sha
     for mk, cb_name in mgr_checkbox_map.items():
+        if declared_wf_inputs is not None and cb_name not in declared_wf_inputs:
+            continue
         repro_inputs[cb_name] = "true" if mk in mgr_keys else "false"
     if len(mgr_keys) == 1 and re.fullmatch(r"[0-9a-fA-F]{12,40}", manager["commit"]):
         repro_inputs["manager_ref"] = manager["commit"]
