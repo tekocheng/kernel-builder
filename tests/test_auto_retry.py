@@ -159,6 +159,7 @@ class AutoRetryTests(unittest.TestCase):
         self.assertIn("workflow_run:", wf)
         for name in (
             "Build Kernel AOSPA",
+            "Build AOSPA LKM",
             "Build Kernel AOSP",
             "Build Kernel Custom",
             "Build Kernel Bouquet / Melt",
@@ -295,6 +296,86 @@ class AutoRetryTests(unittest.TestCase):
         self.assertEqual(inp["nomount"], "stable")
         self.assertEqual(inp["droidspaces"], "true")
         self.assertEqual(inp["extra_kconfig"], "ntsync, mglru")
+
+    def test_retries_aospa_lkm_and_transient_network_without_downgrading_lto(self) -> None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "reproduce.json",
+                json.dumps(
+                    {
+                        "workflow": "build-aospa.yml",
+                        "inputs": {"device": "marble", "build_kernelsu": "true", "lto": "full"},
+                    }
+                ),
+            )
+        # 1. Transient GitLab/GitHub 502 on lto=full build must rerun-failed-jobs (never downgrade to lto=thin).
+        responses_net = {
+            "/actions/runs/9006/jobs": {
+                "jobs": [
+                    {
+                        "id": 806,
+                        "name": "Build AOSPA (kernelsu)",
+                        "conclusion": "failure",
+                        "steps": [{"name": "Prepare & Fetch", "status": "completed", "conclusion": "failure"}],
+                    }
+                ]
+            },
+            "/check-runs/806/annotations": [
+                {"message": "fatal: unable to access 'https://gitlab.com/simonpunk/susfs4ksu.git/': HTTP 502 Bad Gateway"}
+            ],
+            "/actions/runs/9006/artifacts": {
+                "artifacts": [{"expired": False, "archive_download_url": "https://example.invalid/art.zip"}]
+            },
+            "example.invalid/art.zip": buf.getvalue(),
+            "/actions/runs/9006": {
+                "id": 9006,
+                "run_number": 72,
+                "name": "Build Kernel AOSPA",
+                "path": ".github/workflows/build-aospa.yml",
+                "conclusion": "failure",
+                "run_attempt": 1,
+                "head_branch": "main",
+            },
+        }
+        posted: list[str] = []
+        rep = arr.evaluate_and_retry(
+            "o/r",
+            "9006",
+            fallback_lto_thin=True,
+            getter=self._make_getter(responses_net),
+            poster=lambda u, **kw: (posted.append(u) or (201, "")),
+        )
+        self.assertEqual(rep["action"], "rerun-failed-jobs")
+        self.assertTrue(posted[0].endswith("/actions/runs/9006/rerun-failed-jobs"))
+
+        # 2. Build AOSPA LKM workflow is watched and retried on runner crash.
+        responses_lkm = {
+            "/actions/runs/9007/jobs": {
+                "jobs": [{"id": 807, "name": "Build LKM (KernelSU-Official)", "conclusion": "failure", "steps": []}]
+            },
+            "/check-runs/807/annotations": [
+                {"message": "The hosted runner lost communication with the server."}
+            ],
+            "/actions/runs/9007": {
+                "id": 9007,
+                "run_number": 5,
+                "name": "Build AOSPA LKM",
+                "path": ".github/workflows/build-aospa-lkm.yml",
+                "conclusion": "failure",
+                "run_attempt": 1,
+                "head_branch": "main",
+            },
+        }
+        posted_lkm: list[str] = []
+        rep_lkm = arr.evaluate_and_retry(
+            "o/r",
+            "9007",
+            getter=self._make_getter(responses_lkm),
+            poster=lambda u, **kw: (posted_lkm.append(u) or (201, "")),
+        )
+        self.assertEqual(rep_lkm["action"], "rerun-failed-jobs")
+        self.assertTrue(posted_lkm[0].endswith("/actions/runs/9007/rerun-failed-jobs"))
 
 
 if __name__ == "__main__":

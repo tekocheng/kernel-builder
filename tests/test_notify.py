@@ -971,6 +971,38 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("Regression guard vs marble-aospa-r10:", adm_calls[0])
             self.assertIn("Feature dropped: CONFIG_NTSYNC (was y)", adm_calls[0])
 
+    def test_autofix_report_sent_only_to_admin_dm_never_public_channel(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            (tmp / "release" / "autofix-report.txt").write_text(
+                "KernelSU auto-sync: switched official KernelSU aaaa11112222 -> bbbb33334444 to match 10_enable_susfs_for_ksu.patch\n"
+                "Kconfig auto-heal: enabled CONFIG_TCP_CONG_ADVANCED=y for dropped CONFIG_TCP_CONG_BBR\n",
+                encoding="utf-8",
+            )
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="@publicchannel",
+                TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+                TELEGRAM_AUTO_PIN="false",
+                RUN_URL="https://github.com/o/r/actions/runs/100",
+            )
+            self.assertEqual(res.returncode, 0)
+            args_text = (tmp / "args.txt").read_text(encoding="utf-8")
+            calls = args_text.split("chat_id=")
+            pub_calls = [c for c in calls if c.startswith("@publicchannel")]
+            adm_calls = [c for c in calls if c.startswith("999ADMIN")]
+            self.assertTrue(pub_calls, args_text)
+            self.assertTrue(adm_calls, args_text)
+            for pc in pub_calls:
+                self.assertNotIn("Auto-fix:", pc)
+                self.assertNotIn("KernelSU auto-sync", pc)
+            self.assertIn("Auto-fix: KernelSU auto-sync:", adm_calls[0])
+            self.assertIn("Auto-fix: Kconfig auto-heal:", adm_calls[0])
+
 
 if __name__ == "__main__":
     unittest.main()

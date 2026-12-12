@@ -149,6 +149,27 @@ fi
 
 make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" olddefconfig
 
+if [ -f "${SCRIPT_DIR}/autofix_build.py" ]; then
+  kc_heal_env="${KDIR}/out/melt-kconfig-heal.env"
+  kc_heal_args=(--kernel-dir "${KDIR}" --config-file "${KDIR}/out/.config" --env-out "${kc_heal_env}")
+  if [ -n "${EXTRA_KCONFIG_RECORD}" ]; then
+    kc_heal_args+=(--report-out "$(dirname "${EXTRA_KCONFIG_RECORD}")/autofix-report.txt")
+  fi
+  if $with_ksu; then kc_heal_args+=(--require "KSU=y|m"); fi
+  if $with_susfs; then kc_heal_args+=(--require "KSU_SUSFS=y"); fi
+  if [ -n "$EXTRA_KCONFIG" ]; then kc_heal_args+=(--extra-kconfig "$EXTRA_KCONFIG"); fi
+  rm -f "${kc_heal_env}"
+  python3 "${SCRIPT_DIR}/autofix_build.py" heal-kconfig "${kc_heal_args[@]}" || true
+  if [ -s "${kc_heal_env}" ]; then
+    KCONFIG_HEALED="false"
+    # shellcheck disable=SC1090
+    source "${kc_heal_env}"
+    if [ "${KCONFIG_HEALED}" = "true" ]; then
+      make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" olddefconfig
+    fi
+  fi
+fi
+
 if [ -n "$EXTRA_KCONFIG" ]; then
   verify_args=(--verify --config-file "${KDIR}/out/.config" --spec "${EXTRA_KCONFIG}")
   if [ -n "$EXTRA_KCONFIG_RECORD" ]; then
@@ -184,11 +205,63 @@ make_prefix=()
 command -v ionice >/dev/null 2>&1 && make_prefix+=(ionice -c 2 -n 7)
 command -v nice >/dev/null 2>&1 && make_prefix+=(nice -n 5)
 
-(
-  echo 500 > /proc/self/oom_score_adj 2>/dev/null || true
-  # shellcheck disable=SC2086
-  exec "${make_prefix[@]}" make "${make_flags[@]}" KCFLAGS="$make_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" -j"${jobs}" $make_target
-)
+melt_make_log="${KDIR}/out/melt-make.log"
+run_melt_make() {
+  local run_jobs="$1" run_kcflags="$2" append_log="${3:-false}"
+  if [ "${append_log}" = "true" ]; then
+    (
+      echo 500 > /proc/self/oom_score_adj 2>/dev/null || true
+      # shellcheck disable=SC2086
+      exec "${make_prefix[@]}" make "${make_flags[@]}" KCFLAGS="$run_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" -j"${run_jobs}" $make_target
+    ) 2>&1 | tee -a "${melt_make_log}"
+  else
+    (
+      echo 500 > /proc/self/oom_score_adj 2>/dev/null || true
+      # shellcheck disable=SC2086
+      exec "${make_prefix[@]}" make "${make_flags[@]}" KCFLAGS="$run_kcflags" KBUILD_LDFLAGS="$make_kbuild_ldflags" -j"${run_jobs}" $make_target
+    ) 2>&1 | tee "${melt_make_log}"
+  fi
+}
+
+if ! run_melt_make "${jobs}" "${make_kcflags}" "false"; then
+  melt_heal_env="${KDIR}/out/melt-compile-heal.env"
+  rm -f "${melt_heal_env}"
+  if [ -f "${SCRIPT_DIR}/autofix_build.py" ]; then
+    melt_diag_args=(diagnose-compile --log "${melt_make_log}" --current-jobs "${jobs}" --env-out "${melt_heal_env}")
+    if [ -n "${EXTRA_KCONFIG_RECORD}" ]; then
+      melt_diag_args+=(--report-out "$(dirname "${EXTRA_KCONFIG_RECORD}")/autofix-report.txt")
+    fi
+    python3 "${SCRIPT_DIR}/autofix_build.py" "${melt_diag_args[@]}" || true
+  fi
+  if [ -s "${melt_heal_env}" ]; then
+    AUTOFIX_SHOULD_RETRY="false"
+    AUTOFIX_KCFLAGS=""
+    AUTOFIX_CLEAR_CACHE="false"
+    AUTOFIX_REDUCE_JOBS="false"
+    AUTOFIX_RETRY_JOBS="${jobs}"
+    AUTOFIX_REASON=""
+    # shellcheck disable=SC1090
+    source "${melt_heal_env}"
+    if [ "${AUTOFIX_SHOULD_RETRY}" = "true" ]; then
+      echo "::warning::Melt compile auto-heal triggered (1x retry): ${AUTOFIX_REASON}"
+      if [ "${AUTOFIX_CLEAR_CACHE}" = "true" ]; then
+        command -v ccache >/dev/null 2>&1 && ccache -C >/dev/null 2>&1 || true
+        rm -rf "${HOME}/.cache/thinlto"
+        find "${KDIR}/out" -name '*.o' -delete 2>/dev/null || true
+      fi
+      retry_jobs="${jobs}"
+      if [ "${AUTOFIX_REDUCE_JOBS}" = "true" ] && [[ "${AUTOFIX_RETRY_JOBS}" =~ ^[0-9]+$ ]] && [ "${AUTOFIX_RETRY_JOBS}" -ge 1 ]; then
+        retry_jobs="${AUTOFIX_RETRY_JOBS}"
+      fi
+      retry_kcflags="${make_kcflags}${AUTOFIX_KCFLAGS:+ ${AUTOFIX_KCFLAGS}}"
+      run_melt_make "${retry_jobs}" "${retry_kcflags}" "true"
+    else
+      exit 1
+    fi
+  else
+    exit 1
+  fi
+fi
 
 IMAGE="${KDIR}/out/arch/arm64/boot/Image"
 if [ -f "$IMAGE" ]; then

@@ -267,6 +267,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path | None)
     ]
     extra_kconfig_status = read_text(release, "extra-kconfig-status.txt", "")
     custom_patches = [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line]
+    autofix_report = [line.strip() for line in read_text(release, "autofix-report.txt", "").splitlines() if line.strip()]
     kernel_changelog = read_changelog(release)
     build_stats = read_json_file(release, "build-stats.json")
     kernel_audit = read_json_file(release, "kernel-audit.json")
@@ -278,6 +279,8 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path | None)
         rows.insert(-1, ("Extra Kconfig", ek_val))
     if custom_patches:
         rows.insert(-1, ("Custom Patches", ", ".join(f"`{p}`" for p in custom_patches)))
+    if autofix_report:
+        rows.insert(-1, ("Auto-Fixes", "; ".join(autofix_report[:4])))
     if kernel_audit.get("summary"):
         rows.insert(-1, ("Kernel Audit", str(kernel_audit["summary"])))
     if build_stats.get("summary"):
@@ -349,6 +352,7 @@ def write_pzqqt_summary(release: Path, zip_name: str, summary_path: Path | None)
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
         "extra_kconfig_status": extra_kconfig_status,
         "custom_patches": custom_patches,
+        "autofix_report": autofix_report,
         "kernel_changelog": kernel_changelog,
         "kernel_audit": kernel_audit,
         "build_stats": build_stats,
@@ -461,6 +465,7 @@ def collect_build_context(release: Path, env: Mapping[str, str], menu_variants: 
         "extra_kconfig": env.get("EXTRA_KCONFIG", ""),
         "extra_kconfig_status": read_text(release, "extra-kconfig-status.txt", ""),
         "custom_patches": [line for line in read_text(release, "custom-patches.txt", "").splitlines() if line],
+        "autofix_report": [line.strip() for line in read_text(release, "autofix-report.txt", "").splitlines() if line.strip()],
         "audit": read_json_file(release, "kernel-audit.json"),
         "stats": read_json_file(release, "build-stats.json"),
         "kmi": read_json_file(release, "kmi-check.json"),
@@ -739,6 +744,8 @@ def write_standard_step_summary(
         rows.insert(-1, ("Build Stats", str(build["stats"]["summary"])))
     if build["kmi"].get("summary"):
         rows.insert(-1, ("KMI Check", str(build["kmi"]["summary"])))
+    if build.get("autofix_report"):
+        rows.insert(-1, ("Auto-Fixes", "; ".join(build["autofix_report"][:4])))
     boot_entry = next((a for a in artifacts if str(a.get("name", "")).endswith(".img")), None)
     if boot_entry is not None:
         rows.append(

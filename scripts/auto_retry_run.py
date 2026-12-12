@@ -40,9 +40,21 @@ RUNNER_CRASH_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"failed to start the runner", re.IGNORECASE),
 )
 
+TRANSIENT_INFRA_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"the remote end hung up unexpectedly", re.IGNORECASE),
+    re.compile(r"RPC failed;\s*HTTP\s+(?:500|502|503|504)\b", re.IGNORECASE),
+    re.compile(r"\bHTTP\s+(?:500|502|503|504)\b", re.IGNORECASE),
+    re.compile(r"\b(?:502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b", re.IGNORECASE),
+    re.compile(r"(?:Failed to connect to|Could not resolve host).*(?:github|gitlab|googlesource)", re.IGNORECASE),
+    re.compile(r"TLS handshake timeout", re.IGNORECASE),
+    re.compile(r"curl:\s*\((?:28|35|52|56)\)", re.IGNORECASE),
+    re.compile(r"unable to access 'https://(?:github|gitlab)\.com/.*':", re.IGNORECASE),
+)
+
 WATCHED_WORKFLOW_FILES = frozenset(
     {
         "build-aospa.yml",
+        "build-aospa-lkm.yml",
         "build-aosp.yml",
         "build-custom.yml",
         "build-pzqqt.yml",
@@ -77,11 +89,18 @@ def is_runner_crash_annotation(message: str) -> bool:
     return any(pat.search(text) for pat in RUNNER_CRASH_PATTERNS)
 
 
+def is_transient_infra_annotation(message: str) -> bool:
+    text = str(message or "")
+    return any(pat.search(text) for pat in TRANSIENT_INFRA_PATTERNS)
+
+
 def detect_runner_crash(
     jobs: list[dict[str, Any]],
     annotations_by_job: dict[int, list[dict[str, Any]]],
+    *,
+    include_transient_network: bool = True,
 ) -> tuple[bool, list[str]]:
-    """Return (is_crash, reasons) from failed job records and their check-run annotations."""
+    """Return (is_retryable_infra_failure, reasons) from failed job records and annotations."""
     reasons: list[str] = []
     for job in jobs:
         if not isinstance(job, dict) or job.get("conclusion") != "failure":
@@ -92,7 +111,9 @@ def detect_runner_crash(
         matched_annotation = False
         for ann in annotations_by_job.get(job_id, []):
             msg = str((ann or {}).get("message") or "").strip()
-            if is_runner_crash_annotation(msg):
+            if is_runner_crash_annotation(msg) or (
+                include_transient_network and is_transient_infra_annotation(msg)
+            ):
                 first_line = msg.splitlines()[0][:180]
                 reasons.append(f"{job_name}: {first_line}")
                 matched_annotation = True
@@ -314,12 +335,14 @@ def evaluate_and_retry(
             annotations_by_job[jid] = []
 
     is_crash, crash_reasons = detect_runner_crash(jobs, annotations_by_job)
+    is_hard_runner_crash, _ = detect_runner_crash(jobs, annotations_by_job, include_transient_network=False)
     base_report["crash_reasons"] = crash_reasons
     if not is_crash:
         base_report["reason"] = "failure does not match a runner-loss / infrastructure crash"
         return base_report
 
     # Optional lto=full -> lto=thin fallback if reproduce.json was uploaded and no other build job succeeded.
+    # Only downgrade LTO on an actual runner-loss/OOM crash, never on a transient git/HTTP 5xx outage.
     # On partial matrix runs (where one manager succeeded and another crashed), rerun-failed-jobs is safer
     # because it retries only the crashed job instead of re-dispatching the already-succeeded variant.
     succeeded_build_jobs = [
@@ -329,7 +352,12 @@ def evaluate_and_retry(
         and j.get("conclusion") == "success"
         and "plan" not in str(j.get("name") or "").lower()
     ]
-    if fallback_lto_thin and not succeeded_build_jobs and wf_file in {"build-aospa.yml", "build-aosp.yml", "build-custom.yml"}:
+    if (
+        fallback_lto_thin
+        and is_hard_runner_crash
+        and not succeeded_build_jobs
+        and wf_file in {"build-aospa.yml", "build-aosp.yml", "build-custom.yml"}
+    ):
         try:
             load_kw: dict[str, Any] = {"token": token}
             if getter is not None:

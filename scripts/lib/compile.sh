@@ -151,6 +151,37 @@ make_kernel() {
       --spec "${EXTRA_KCONFIG}"
   fi
   make -C "${KERNEL_DIR}" "${common[@]}" olddefconfig
+  if [[ -f "${ROOT}/scripts/autofix_build.py" ]]; then
+    local -a kc_heal_args=(
+      --kernel-dir "${KERNEL_DIR}"
+      --config-file "${out}/.config"
+      --env-out "${SRC}/kconfig-heal.env"
+      --report-out "${RELEASE}/autofix-report.txt"
+    )
+    [[ "${MANAGER}" != "none" ]] && kc_heal_args+=(--require "KSU=y|m")
+    [[ "${ENABLE_SUSFS}" == "true" ]] && kc_heal_args+=(--require "KSU_SUSFS=y")
+    [[ "${BUILTIN_NOMOUNT}" != "true" && "${ENABLE_NOMOUNT}" == "true" ]] && kc_heal_args+=(--require "NOMOUNT=y")
+    if [[ "${ENABLE_DROIDSPACES}" == "true" ]]; then
+      kc_heal_args+=(
+        --require "SYSVIPC=y"
+        --require "POSIX_MQUEUE=y"
+        --require "IPC_NS=y"
+        --require "PID_NS=y"
+        --require "DEVTMPFS=y"
+      )
+    fi
+    [[ -n "${EXTRA_KCONFIG:-}" ]] && kc_heal_args+=(--extra-kconfig "${EXTRA_KCONFIG}")
+    rm -f "${SRC}/kconfig-heal.env"
+    python3 "${ROOT}/scripts/autofix_build.py" heal-kconfig "${kc_heal_args[@]}" || true
+    if [[ -s "${SRC}/kconfig-heal.env" ]]; then
+      local KCONFIG_HEALED="false"
+      # shellcheck disable=SC1090,SC1091
+      source "${SRC}/kconfig-heal.env"
+      if [[ "${KCONFIG_HEALED}" == "true" ]]; then
+        make -C "${KERNEL_DIR}" "${common[@]}" olddefconfig
+      fi
+    fi
+  fi
   if [[ -n "${EXTRA_KCONFIG:-}" ]]; then
     python3 "${ROOT}/scripts/apply_extra_kconfig.py" \
       --verify \
@@ -248,10 +279,66 @@ EOF
   command -v ionice >/dev/null 2>&1 && make_prefix+=(ionice -c 2 -n 7)
   command -v nice >/dev/null 2>&1 && make_prefix+=(nice -n 5)
   # The output is also kept in out/make-output.log: the manager prints its version there.
-  (
-    echo 500 > /proc/self/oom_score_adj 2>/dev/null || true
-    exec "${make_prefix[@]}" make -C "${KERNEL_DIR}" -j"${jobs}" "${common[@]}" "${targets[@]}"
-  ) 2>&1 | tee "${out}/make-output.log"
+  run_kernel_make() {
+    local make_jobs="$1" extra_kcflags="${2:-}" append_log="${3:-false}"
+    local -a make_cmd=("${make_prefix[@]}" make -C "${KERNEL_DIR}" -j"${make_jobs}" "${common[@]}")
+    if [[ -n "${extra_kcflags}" ]]; then
+      make_cmd+=("KCFLAGS=${KCFLAGS:+${KCFLAGS} }${extra_kcflags}")
+    fi
+    make_cmd+=("${targets[@]}")
+    if [[ "${append_log}" == "true" ]]; then
+      (
+        echo 500 > /proc/self/oom_score_adj 2>/dev/null || true
+        exec "${make_cmd[@]}"
+      ) 2>&1 | tee -a "${out}/make-output.log"
+    else
+      (
+        echo 500 > /proc/self/oom_score_adj 2>/dev/null || true
+        exec "${make_cmd[@]}"
+      ) 2>&1 | tee "${out}/make-output.log"
+    fi
+  }
+
+  if ! run_kernel_make "${jobs}" "" "false"; then
+    local heal_env="${SRC}/compile-heal.env"
+    rm -f "${heal_env}"
+    if [[ -f "${ROOT}/scripts/autofix_build.py" ]]; then
+      python3 "${ROOT}/scripts/autofix_build.py" diagnose-compile \
+        --log "${out}/make-output.log" \
+        --current-jobs "${jobs}" \
+        --env-out "${heal_env}" \
+        --report-out "${RELEASE}/autofix-report.txt" || true
+    fi
+    if [[ -s "${heal_env}" ]]; then
+      local AUTOFIX_SHOULD_RETRY="false" AUTOFIX_KCFLAGS="" AUTOFIX_CLEAR_CACHE="false" AUTOFIX_REDUCE_JOBS="false" AUTOFIX_RETRY_JOBS="${jobs}" AUTOFIX_REASON=""
+      # shellcheck disable=SC1090
+      source "${heal_env}"
+      if [[ "${AUTOFIX_SHOULD_RETRY}" == "true" ]]; then
+        log "::warning::Compile auto-heal triggered (1x retry): ${AUTOFIX_REASON}"
+        if [[ "${AUTOFIX_CLEAR_CACHE}" == "true" ]]; then
+          if command -v ccache >/dev/null 2>&1; then
+            ccache -C >/dev/null 2>&1 || true
+          fi
+          rm -rf "${HOME}/.cache/thinlto"
+          find "${out}" -name '*.o' -delete 2>/dev/null || true
+        fi
+        local retry_jobs="${jobs}"
+        if [[ "${AUTOFIX_REDUCE_JOBS}" == "true" && "${AUTOFIX_RETRY_JOBS}" =~ ^[0-9]+$ && "${AUTOFIX_RETRY_JOBS}" -ge 1 ]]; then
+          retry_jobs="${AUTOFIX_RETRY_JOBS}"
+          if [[ "${LTO}" == "thin" && -n "${wrapper:-}" && -f "${wrapper}" ]]; then
+            sed -i -E 's/--thinlto-jobs=[0-9]+/--thinlto-jobs=2/g' "${wrapper}" || true
+          elif [[ "${LTO}" == "full" && -n "${full_wrapper:-}" && -f "${full_wrapper}" ]]; then
+            sed -i -E 's/--threads=[0-9]+/--threads=2/g' "${full_wrapper}" || true
+          fi
+        fi
+        run_kernel_make "${retry_jobs}" "${AUTOFIX_KCFLAGS}" "true"
+      else
+        return 1
+      fi
+    else
+      return 1
+    fi
+  fi
 
   local image=""
   for candidate in Image Image.gz Image.gz-dtb; do

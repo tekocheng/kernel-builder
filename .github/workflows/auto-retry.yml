@@ -4,6 +4,7 @@ on:
   workflow_run:
     workflows:
       - "Build Kernel AOSPA"
+      - "Build AOSPA LKM"
       - "Build Kernel AOSP"
       - "Build Kernel Custom"
       - "Build Kernel Bouquet / Melt"

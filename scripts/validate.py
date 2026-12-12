@@ -510,6 +510,7 @@ def validate() -> list[str]:
         "scripts/generate_ota_json.py",
         "scripts/apply_susfs_compat.py",
         "scripts/susfs_autofix.py",
+        "scripts/autofix_build.py",
         "scripts/apply_droidspaces.py",
         "scripts/apply_extra_kconfig.py",
         "scripts/apply_optional_patches.py",
@@ -626,6 +627,21 @@ def validate() -> list[str]:
             require(
                 wf_label in actual_wf_names,
                 f"bot/worker.js {const_name} references unknown workflow name '{wf_label}' (known: {sorted(actual_wf_names)})",
+            )
+
+    # Cross-check auto-retry.yml workflow_run.workflows against actual .github/workflows/*.yml names.
+    auto_retry_wf = ROOT / ".github" / "workflows" / "auto-retry.yml"
+    if auto_retry_wf.is_file():
+        ar_text = auto_retry_wf.read_text(encoding="utf-8")
+        m_ar = re.search(r"(?ms)^  workflow_run:\n    workflows:\n(.*?)(?=^    \S|^  \S|\Z)", ar_text)
+        require(m_ar is not None, "auto-retry.yml must declare workflow_run.workflows")
+        assert m_ar is not None
+        ar_wfs = [m.strip("'\"") for m in re.findall(r"(?m)^      -\s+(.+?)\s*$", m_ar.group(1))]
+        require(bool(ar_wfs), "auto-retry.yml workflow_run.workflows must not be empty")
+        for wf_label in ar_wfs:
+            require(
+                wf_label in actual_wf_names,
+                f"auto-retry.yml workflow_run references unknown workflow name '{wf_label}' (known: {sorted(actual_wf_names)})",
             )
 
     return [

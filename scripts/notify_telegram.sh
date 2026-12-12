@@ -819,6 +819,23 @@ PY
       text+=$'\n'"$(html_escape "${rg_excerpt}")"
     fi
   fi
+  if [[ -s "${release}/autofix-report.txt" ]]; then
+    af_excerpt="$(python3 - "${release}/autofix-report.txt" 2>/dev/null <<'PY' || true
+import sys
+from pathlib import Path
+
+try:
+    lines = [line.strip()[:160] for line in Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+except OSError:
+    sys.exit(0)
+if lines:
+    print("\n".join(f"Auto-fix: {ln}" for ln in lines[:4]))
+PY
+)"
+    if [[ -n "${af_excerpt}" ]]; then
+      text+=$'\n'"$(html_escape "${af_excerpt}")"
+    fi
+  fi
   if [[ "${inline_buttons_enabled}" == "false" && -n "${RUN_URL:-}" ]]; then
     text+=$'\n'"$(html_escape "${RUN_URL}")"
   fi
