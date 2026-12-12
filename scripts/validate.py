@@ -526,6 +526,7 @@ def validate() -> list[str]:
         "scripts/apply_custom_patches.py",
         "scripts/apply_kcfi_full_lto.py",
         "scripts/audit_kernel.py",
+        "scripts/quality_gate.py",
         "scripts/extract_build_error.py",
         "scripts/record_build_stats.py",
         "scripts/validate.py",

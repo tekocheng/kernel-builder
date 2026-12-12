@@ -25,6 +25,19 @@ TELEGRAM_THREAD_ID="$(trim_ws "${TELEGRAM_THREAD_ID:-}")"
 ORIGINAL_CHAT_ID="${TELEGRAM_CHAT_ID}"
 ROUTED_TO_ADMIN="${ROUTED_TO_ADMIN:-0}"
 
+# Hold public channel delivery when the pre-publish quality gate failed:
+# route a concise admin-only DM alert instead (or skip cleanly if no admin chat ID is set).
+if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && "${QUALITY_GATE_PASSED:-true}" == "false" ]]; then
+  if [[ -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
+    echo "::warning::Pre-publish quality gate failed; holding public Telegram channel and alerting admin DM only."
+    TELEGRAM_CHAT_ID=""
+    TELEGRAM_ADMIN_NOTIFY_SUCCESS="true"
+  else
+    echo "::warning::Pre-publish quality gate failed; skipping public Telegram channel upload."
+    exit 0
+  fi
+fi
+
 # Route non-success alerts (started, failure, cancelled) to TELEGRAM_ADMIN_CHAT_ID when set,
 # keeping the public channel (TELEGRAM_CHAT_ID) strictly for finished successful ZIP releases.
 if [[ "${JOB_STATUS:-unknown}" != "success" && -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
@@ -449,8 +462,10 @@ PY
   hashtag_line=""
   if [[ "${hashtags_enabled}" == "true" ]]; then
     hashtag_line="$(python3 - "${DEVICE:-}" "${SOURCE:-}" "${MANAGER:-}" "${BUILD_SCOPE:-}" "${has_susfs}" "${has_nomount}" "${has_droidspaces}" "${EXTRA_KCONFIG:-}" 2>/dev/null <<'PY' || true
+import json
 import re
 import sys
+from pathlib import Path
 
 device, source, manager, scope, has_susfs, has_nomount, has_ds, extra_kc = sys.argv[1:9]
 
@@ -637,8 +652,10 @@ maybe_pin_last_message() {
 truncate_html_text() {
   local raw="$1" limit="$2"
   python3 - "${raw}" "${limit}" <<'PY'
+import json
 import re
 import sys
+from pathlib import Path
 
 text = sys.argv[1]
 limit = int(sys.argv[2])
@@ -701,8 +718,10 @@ send_message() {
 build_safe_caption() {
   local base_text="$1" footer_text="$2" max_len=1020
   python3 - "${base_text}" "${footer_text}" "${max_len}" <<'PY'
+import json
 import re
 import sys
+from pathlib import Path
 
 base_text, footer_text, limit_raw = sys.argv[1], sys.argv[2], int(sys.argv[3])
 
@@ -846,6 +865,23 @@ PY
 )"
     if [[ -n "${af_excerpt}" ]]; then
       text+=$'\n'"$(html_escape "${af_excerpt}")"
+    fi
+  fi
+  if [[ -s "${release}/quality-gate.txt" ]]; then
+    qg_excerpt="$(python3 - "${release}/quality-gate.txt" 2>/dev/null <<'PY' || true
+import sys
+from pathlib import Path
+
+try:
+    lines = [line.strip()[:160] for line in Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+except OSError:
+    sys.exit(0)
+if lines:
+    print("\n".join(lines[:6]))
+PY
+)"
+    if [[ -n "${qg_excerpt}" ]]; then
+      text+=$'\n'"$(html_escape "${qg_excerpt}")"
     fi
   fi
   if [[ "${inline_buttons_enabled}" == "false" && -n "${RUN_URL:-}" ]]; then

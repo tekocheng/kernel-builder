@@ -103,6 +103,25 @@ runs:
         echo "Release title: ${effective_title}"
 
         release_flags=()
+        if [[ "${RELEASE_DRAFT}" != "true" ]]; then
+          qgate_failed="$(python3 - "${ARTIFACTS_DIR}" <<'PY'
+import json, sys
+from pathlib import Path
+for p in Path(sys.argv[1]).rglob("quality-gate.json"):
+    try:
+        if json.loads(p.read_text(encoding="utf-8")).get("passed") is False:
+            print("1")
+            raise SystemExit(0)
+    except Exception:
+        pass
+print("0")
+PY
+)"
+          if [[ "${qgate_failed}" == "1" ]]; then
+            echo "::warning::Pre-publish quality gate failed for one or more artifacts; forcing Draft GitHub Release."
+            RELEASE_DRAFT="true"
+          fi
+        fi
         if [[ "${RELEASE_DRAFT}" == "true" ]]; then
           release_flags+=(--draft)
         fi

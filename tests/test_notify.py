@@ -1003,6 +1003,35 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("Auto-fix: KernelSU auto-sync:", adm_calls[0])
             self.assertIn("Auto-fix: Kconfig auto-heal:", adm_calls[0])
 
+    def test_quality_gate_failure_holds_public_channel_and_alerts_admin_only(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            (tmp / "release" / "quality-gate.txt").write_text(
+                "Quality gate BLOCKED public release (held as draft / admin only):\n"
+                "- FAIL: Kernel Image size 110.00 MiB exceeds hard boot budget (96 MiB)\n",
+                encoding="utf-8",
+            )
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="true",
+                QUALITY_GATE_PASSED="false",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="@publicchannel",
+                TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+                TELEGRAM_AUTO_PIN="false",
+                RUN_URL="https://github.com/o/r/actions/runs/101",
+            )
+            self.assertEqual(res.returncode, 0)
+            args_text = (tmp / "args.txt").read_text(encoding="utf-8")
+            calls = args_text.split("chat_id=")
+            pub_calls = [c for c in calls if c.startswith("@publicchannel")]
+            adm_calls = [c for c in calls if c.startswith("999ADMIN")]
+            self.assertEqual(pub_calls, [], "Public channel MUST NOT receive quality-gate-failed builds")
+            self.assertTrue(adm_calls, args_text)
+            self.assertIn("Quality gate BLOCKED public release", adm_calls[0])
+
 
 if __name__ == "__main__":
     unittest.main()
