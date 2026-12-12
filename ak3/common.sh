@@ -24,7 +24,10 @@ _ak3_extract_kernel_banner() {
   if [ -z "$raw" ]; then
     raw="$(gzip -dc "$target" 2>/dev/null | tr '\0' '\n' 2>/dev/null | grep -a -m1 'Linux version [0-9]')"
   fi
-  [ -n "$raw" ] && printf '%s\n' "$raw"
+  if [ -n "$raw" ]; then
+    printf '%s\n' "$raw"
+  fi
+  return 0
 }
 
 _ak3_is_volatile_mount() {
@@ -561,7 +564,10 @@ extract_kernel_ver() {
   if [ -z "$raw" ]; then
     raw="$(gzip -dc "$target" 2>/dev/null | tr '\0' '\n' 2>/dev/null | sed -n 's/.*Linux version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^ ]*\).*/\1/p' | head -n1)"
   fi
-  [ -n "$raw" ] && printf '%s\n' "$raw"
+  if [ -n "$raw" ]; then
+    printf '%s\n' "$raw"
+  fi
+  return 0
 }
 
 show_flash_info() {
