@@ -522,6 +522,28 @@ class AospaLkmTests(unittest.TestCase):
         self.assertIn("Promote to Public", log)
         self.assertIn("promote:ask:lkm-calcite-r9", log)
 
+    def test_lkm_build_script_get_trees_rev_handles_leading_dash_printf(self) -> None:
+        script = (ROOT / "lkm" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn("printf -- '-%s-m%s-d%s'", script)
+        # Execute the extracted get_trees_rev() against 3 tiny git repos to verify runtime output.
+        for name in ("sm8450", "sm8450-modules", "sm8450-devicetrees"):
+            d = self.dir / "kp" / name
+            d.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=d, check=True)
+            subprocess.run(["git", "config", "user.name", "t"], cwd=d, check=True)
+            (d / "f").write_text(name, encoding="utf-8")
+            subprocess.run(["git", "add", "f"], cwd=d, check=True)
+            subprocess.run(["git", "commit", "-qm", "init"], cwd=d, check=True)
+        cmd = (
+            'MODULES_REPO="sm8450-modules"; DT_REPO="sm8450-devicetrees"; '
+            + "\n".join(script.splitlines()[67:74])
+            + "\nget_trees_rev\n"
+        )
+        res = subprocess.run(["bash", "-euo", "pipefail", "-c", cmd], cwd=self.dir / "kp" / "sm8450", capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertRegex(res.stdout.strip(), r"^-[0-9a-f]{10}-m[0-9a-f]{8}-d[0-9a-f]{8}$")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,12 +27,12 @@ jobs:
 
       - name: Check shell syntax
         run: |
-          for script in scripts/*.sh scripts/lib/*.sh; do
+          for script in scripts/*.sh scripts/lib/*.sh lkm/build.sh; do
             bash -n "$script"
           done
 
       - name: Lint shell scripts with shellcheck
-        run: shellcheck -x -S warning -e SC2154 scripts/*.sh
+        run: shellcheck -x -S warning -e SC2154 scripts/*.sh lkm/build.sh
 
       - name: Check Python syntax
         run: python3 -m compileall -q scripts tests

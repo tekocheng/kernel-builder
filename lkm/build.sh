@@ -70,7 +70,7 @@ get_trees_rev() {
   kernel_rev="$(git rev-parse HEAD | cut -c1-10)"
   modules_rev="$(git -C "../${MODULES_REPO}" rev-parse HEAD | cut -c1-8)"
   dt_rev="$(git -C "../${DT_REPO}" rev-parse HEAD | cut -c1-8)"
-  printf '-%s-m%s-d%s' "$kernel_rev" "$modules_rev" "$dt_rev"
+  printf -- '-%s-m%s-d%s' "$kernel_rev" "$modules_rev" "$dt_rev"
 }
 
 m() {
