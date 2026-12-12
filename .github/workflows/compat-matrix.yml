@@ -43,7 +43,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          python3 scripts/test_susfs_sandbox.py matrix \
+          python3 scripts/susfs_sandbox.py matrix \
             --channel "${IN_CHANNEL}" \
             --jobs 4 \
             --step-summary "${GITHUB_STEP_SUMMARY}" \

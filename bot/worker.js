@@ -2404,6 +2404,9 @@ export function renderCheckCommandMessage() {
     "If you flashed a recent ZIP from this builder (installed automatically):",
     "<pre>su -c 'sh /sdcard/marble-kernel-backup/kb-check.sh'</pre>",
     "",
+    "Safe auto-fix mode (service.d perms, orphan ntsync.sh, /dev/ntsync perms):",
+    "<pre>su -c 'sh /sdcard/marble-kernel-backup/kb-check.sh --doctor'</pre>",
+    "",
     "Quick read-only Termux one-liner (any kernel):",
     `<pre>${escapeHtml(oneliner)}</pre>`,
   ];
@@ -2813,7 +2816,9 @@ function helpText() {
     "- /ops [id] — Trigger maintenance workflows (updates, auto-build, cleanup, digest)",
     "- /health — Status of scheduled workflows and GitHub API rate limit",
     "- /stats [rom] — Build success rate, average durations, Image size & ccache trends",
-    "- /check — On-device Termux kernel health check command (NTSYNC, MGLRU, ZRAM, KMI)",
+    "- /check — On-device Termux kernel health check command (+ --doctor safe auto-fix)",
+    "- /compat <uname> — Match uname -r against compatible kernel & AOSPA LKM releases",
+    "- /promote <tag> [dry] — Promote draft/beta release to stable & publish ZIP to channel",
     "- /logs [run_id] — Inspect failed jobs, steps, and errors (latest failed run if omitted)",
     "- /latest [rom] — Latest public release per ROM with ZIP link and SHA-256",
     "- /releases [rom] — Last 5 releases (per ROM or all) with 1-tap Rebuild buttons",
@@ -2834,6 +2839,122 @@ function helpText() {
     "- /melt [susfs=stable] [kconfig=ntsync] [tweaks] [nohash] [draft]",
     "- /bouquet [susfs=stable] [kconfig=ntsync] [tweaks] [nohash] [draft]",
   ].join("\n");
+}
+
+export function parseCompatUname(raw) {
+  const cleaned = String(raw || "")
+    .replace(/^Linux\s+\S+\s+/i, "")
+    .trim()
+    .split(/\s+/)[0] || "";
+  if (!cleaned) return { error: "Format: /compat <uname -r> (e.g. /compat 5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3)" };
+  const mVer = cleaned.match(/^(\d+\.\d+)\.(\d+)/);
+  if (!mVer) return { error: `Could not parse kernel version from '${cleaned}'. Paste full uname -r output.` };
+  const majorMinor = mVer[1];
+  const mAospa = cleaned.match(/-(calcite|beryl|vauxite)-([0-9a-f]{7,12})(?:-m[0-9a-f]{6,12}-d[0-9a-f]{6,12})?/i);
+  const aospaBranch = mAospa ? mAospa[1].toLowerCase() : "";
+  const aospaSha = mAospa ? mAospa[2].toLowerCase() : "";
+  return {
+    uname: cleaned,
+    majorMinor,
+    aospaBranch,
+    aospaSha,
+    isAospa: Boolean(aospaBranch),
+  };
+}
+
+export async function renderCompatMessage(env, raw) {
+  const parsed = parseCompatUname(raw);
+  if (parsed.error) return { text: parsed.error };
+  const repo = repoFromEnv(env);
+  const res = await ghFetch(env, `/repos/${repo}/releases?per_page=30`);
+  if (!res.ok) return { text: `Failed to fetch releases (HTTP ${res.status}).` };
+  const rawReleases = await res.json();
+  const releases = (Array.isArray(rawReleases) ? rawReleases : []).filter(
+    (r) => r && !r.draft && String(r.tag_name || "").toLowerCase() !== "melt-seed",
+  );
+
+  const lkmMatches = [];
+  const fullMatches = [];
+  for (const rel of releases) {
+    const tag = String(rel.tag_name || "");
+    const body = String(rel.body || "");
+    const hay = `${tag} ${rel.name || ""} ${body}`.toLowerCase();
+    const isLkm = hay.includes("aospa-lkm") || hay.includes("kernelsu.ko") || hay.includes("nomount.ko");
+    if (isLkm) {
+      if (parsed.aospaSha && hay.includes(parsed.aospaSha)) {
+        lkmMatches.push({ tag, exact: true });
+      } else if (parsed.aospaBranch && hay.includes(parsed.aospaBranch)) {
+        lkmMatches.push({ tag, exact: false });
+      }
+      continue;
+    }
+    const verMatch = body.match(/Kernel\s+`uname`[^|]*\|\s*`(\d+\.\d+)\./i);
+    if (verMatch && verMatch[1] === parsed.majorMinor) {
+      if (!parsed.isAospa || hay.includes("aospa") || hay.includes(parsed.aospaBranch)) {
+        fullMatches.push({ tag, rom: classifyReleaseRom(rel) });
+      }
+    }
+  }
+
+  const lines = [
+    `<b>Kernel Compatibility Check</b>`,
+    `Input: <code>${escapeHtml(parsed.uname)}</code>`,
+    `Series: Linux ${escapeHtml(parsed.majorMinor)}${parsed.isAospa ? ` (AOSPA ${escapeHtml(parsed.aospaBranch)} @ ${escapeHtml(parsed.aospaSha)})` : ""}`,
+    "",
+  ];
+  const exactLkm = lkmMatches.filter((m) => m.exact);
+  if (parsed.isAospa) {
+    if (exactLkm.length > 0) {
+      lines.push(`Exact AOSPA LKM match: ${exactLkm.slice(0, 3).map((m) => `<code>${escapeHtml(m.tag)}</code>`).join(", ")}`);
+    } else {
+      lines.push("Exact AOSPA LKM vermagic match: none yet (kernel commit differs).");
+    }
+  }
+  if (fullMatches.length > 0) {
+    lines.push("Compatible full kernel releases:");
+    for (const m of fullMatches.slice(0, 5)) {
+      lines.push(`- ${escapeHtml(m.rom)}: <code>${escapeHtml(m.tag)}</code>`);
+    }
+  } else {
+    lines.push(`No published Linux ${escapeHtml(parsed.majorMinor)} full kernel releases matched.`);
+  }
+  lines.push("", "Warning: never flash a Linux 6.6 kernel on a 5.10 ROM or vice versa.");
+
+  const kb = [];
+  if (parsed.isAospa && exactLkm.length === 0 && parsed.aospaSha) {
+    kb.push([
+      {
+        text: `Build AOSPA LKM (${parsed.aospaBranch} @ ${parsed.aospaSha.slice(0, 8)})`,
+        callback_data: `compat:lkm:${parsed.aospaBranch}:${parsed.aospaSha}`,
+      },
+    ]);
+  }
+  kb.push([{ text: "Menu", callback_data: "menu:root" }]);
+  return { text: lines.join("\n"), parse_mode: "HTML", reply_markup: { inline_keyboard: kb } };
+}
+
+export function parsePromoteCommand(rest) {
+  const tokens = String(rest || "").trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) {
+    return { error: "Format: /promote <tag> [dry] [nopublic]" };
+  }
+  const tag = tokens[0];
+  if (!/^[A-Za-z0-9._-]+$/.test(tag) || tag === "melt-seed") {
+    return { error: `Invalid or protected release tag '${tag}'.` };
+  }
+  let dry_run = "false";
+  let send_public = "true";
+  for (const tok of tokens.slice(1)) {
+    const low = tok.toLowerCase();
+    if (low === "dry" || low === "dry_run") dry_run = "true";
+    else if (low === "nopublic" || low === "no-public") send_public = "false";
+    else return { error: `Unknown /promote option '${tok}'. Use dry or nopublic.` };
+  }
+  return {
+    workflow: "promote-release.yml",
+    label: `Promote Release ${tag}${dry_run === "true" ? " (dry-run)" : ""}`,
+    inputs: { tag, send_public, dry_run },
+  };
 }
 
 function parseTestSusfsCommand(rest) {
@@ -3003,6 +3124,34 @@ async function handleMessage(msg, env) {
         text: view.text,
         parse_mode: view.parse_mode,
         reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
+    if (cmd === "compat") {
+      const view = await renderCompatMessage(env, rest);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
+      });
+      return;
+    }
+
+    if (cmd === "promote") {
+      const parsed = parsePromoteCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: dispatched.ok
+          ? `Promotion started: ${parsed.label}\nWorkflow: promote-release.yml`
+          : `Failed to dispatch promote-release.yml: ${dispatched.error}`,
+        ...(dispatched.ok ? { reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] } } : {}),
       });
       return;
     }
@@ -3239,6 +3388,36 @@ async function handleCallback(cb, env) {
     if (data === "menu:root") {
       const root = renderRootMenu();
       await tgApi(env, "editMessageText", { ...editBase, text: root.text, reply_markup: root.reply_markup });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith("compat:lkm:")) {
+      const parts = data.split(":");
+      const branch = parts[2] || "calcite";
+      const sha = parts[3] || "";
+      const dispatched = await dispatchWorkflow(env, {
+        workflow: "build-aospa-lkm.yml",
+        label: `AOSPA LKM (${branch} @ ${sha})`,
+        inputs: {
+          source_branch: branch,
+          ksu_variant: "KernelSU-Official",
+          build_nomount: "true",
+          kernel_ref: sha,
+        },
+      });
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: dispatched.ok
+          ? `AOSPA LKM build started for ${branch} @ ${sha}\nWorkflow: build-aospa-lkm.yml`
+          : `Failed to dispatch build-aospa-lkm.yml: ${dispatched.error}`,
+        reply_markup: {
+          inline_keyboard: [
+            ...(dispatched.ok ? [[{ text: "Open Actions", url: dispatched.actionsUrl }]] : []),
+            [{ text: "Menu", callback_data: "menu:root" }],
+          ],
+        },
+      });
       await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
       return;
     }

@@ -1,6 +1,6 @@
 // Kernel Hub frontend logic (zero-backend GitHub Pages portal).
 ((root) => {
-  const SOURCES = ["All", "AOSPA", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Lunaris", "Bouquet", "Melt", "Custom"];
+  const SOURCES = ["All", "AOSPA", "AOSPA LKM", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Lunaris", "Bouquet", "Melt", "Custom"];
   const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "Menu"];
   const IGNORED_TAGS = new Set(["melt-seed"]);
 
@@ -90,8 +90,14 @@
 
   function matchSource(haystack, source) {
     if (source === "All") return true;
+    if (source === "AOSPA LKM") {
+      return haystack.includes("aospa-lkm") || haystack.includes("kernelsu.ko") || haystack.includes("nomount.ko") || /\blkm\b/.test(haystack);
+    }
+    if (source === "AOSPA") {
+      if (haystack.includes("aospa-lkm") || haystack.includes("kernelsu.ko")) return false;
+      return haystack.includes("aospa") || haystack.includes("calcite");
+    }
     const map = {
-      "AOSPA": ["aospa", "calcite"],
       "Evolution X": ["evolutionx", "evolution x", "evox"],
       "PixelOS": ["pixelos", "pixel os"],
       "LineageOS": ["lineage"],

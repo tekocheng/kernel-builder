@@ -60,7 +60,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          python3 scripts/test_susfs_sandbox.py sandbox \
+          python3 scripts/susfs_sandbox.py sandbox \
             --source "${IN_SOURCE}" \
             --manager "${IN_MANAGER}" \
             --susfs "${IN_SUSFS}" \

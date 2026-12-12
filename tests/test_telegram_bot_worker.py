@@ -1388,6 +1388,107 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(len(edit_calls), 1)
         self.assertIn("Build Stats — lkm", edit_calls[0]["body"]["text"])
 
+    def test_compat_promote_testsusfs_and_matrix_commands(self) -> None:
+        worker_url = WORKER.resolve().as_uri()
+        out = self.run_node(
+            f"""
+            import worker, {{
+              parseCompatUname,
+              parsePromoteCommand,
+              renderCompatMessage,
+              renderCheckCommandMessage,
+            }} from {json.dumps(worker_url)};
+
+            const cAospa = parseCompatUname('Linux localhost 5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3 #1 SMP');
+            const cBad = parseCompatUname('not-a-kernel');
+            const pOk = parsePromoteCommand('marble-aospa-r40 dry');
+            const pSeed = parsePromoteCommand('melt-seed');
+            const chk = renderCheckCommandMessage();
+
+            const rels = [
+              {{
+                tag_name: 'marble-aospa-r36',
+                name: 'AOSPA r36',
+                draft: false,
+                body: '| Kernel `uname` | `5.10.272-calcite-aaaaaaaaaa-m11111111-d22222222` |',
+              }},
+              {{
+                tag_name: 'marble-evox-r5',
+                name: 'Evolution X r5',
+                draft: false,
+                body: '| Kernel `uname` | `6.6.90-android15-8-g1234567890ab` |',
+              }},
+            ];
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {{
+              const u = String(url);
+              calls.push({{ url: u, method: (init && init.method) || 'GET', body: init && init.body ? JSON.parse(init.body) : null }});
+              if (u.includes('/releases?per_page=30')) return new Response(JSON.stringify(rels), {{ status: 200 }});
+              if (u.includes('/dispatches')) return new Response(null, {{ status: 204 }});
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+            }};
+
+            const compatView = await renderCompatMessage(env, '5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3');
+
+            // Dispatch /testsusfs, /matrix, /promote, and compat:lkm callback
+            for (const cmdText of [
+              '/testsusfs aospa ksu susfs=latest',
+              '/matrix stable',
+              '/promote marble-aospa-r40 dry',
+            ]) {{
+              await worker.fetch(new Request('https://w.example/', {{
+                method: 'POST',
+                headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+                body: JSON.stringify({{ message: {{ from: {{ id: 777 }}, chat: {{ id: 777 }}, text: cmdText }} }}),
+              }}), env);
+            }}
+
+            await worker.fetch(new Request('https://w.example/', {{
+              method: 'POST',
+              headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{
+                callback_query: {{
+                  id: 'cb_lkm',
+                  from: {{ id: 777 }},
+                  message: {{ chat: {{ id: 777 }}, message_id: 88 }},
+                  data: 'compat:lkm:calcite:4512be1ce8',
+                }},
+              }}),
+            }}), env);
+
+            console.log(JSON.stringify({{ cAospa, cBad, pOk, pSeed, chk, compatView, calls }}));
+            """
+        )
+
+        self.assertEqual(out["cAospa"]["majorMinor"], "5.10")
+        self.assertEqual(out["cAospa"]["aospaBranch"], "calcite")
+        self.assertEqual(out["cAospa"]["aospaSha"], "4512be1ce8")
+        self.assertIn("error", out["cBad"])
+        self.assertEqual(out["pOk"]["workflow"], "promote-release.yml")
+        self.assertEqual(out["pOk"]["inputs"]["dry_run"], "true")
+        self.assertIn("error", out["pSeed"])
+        self.assertIn("--doctor", out["chk"]["text"])
+
+        self.assertIn("marble-aospa-r36", out["compatView"]["text"])
+        self.assertNotIn("marble-evox-r5", out["compatView"]["text"])
+        lkm_btn = out["compatView"]["reply_markup"]["inline_keyboard"][0][0]
+        self.assertEqual(lkm_btn["callback_data"], "compat:lkm:calcite:4512be1ce8")
+
+        dispatches = [c for c in out["calls"] if "/dispatches" in c["url"]]
+        urls = [c["url"] for c in dispatches]
+        self.assertTrue(any("test-susfs.yml" in u for u in urls), urls)
+        self.assertTrue(any("compat-matrix.yml" in u for u in urls), urls)
+        self.assertTrue(any("promote-release.yml" in u for u in urls), urls)
+        self.assertTrue(any("build-aospa-lkm.yml" in u for u in urls), urls)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,6 +25,31 @@ TELEGRAM_THREAD_ID="$(trim_ws "${TELEGRAM_THREAD_ID:-}")"
 ORIGINAL_CHAT_ID="${TELEGRAM_CHAT_ID}"
 ROUTED_TO_ADMIN="${ROUTED_TO_ADMIN:-0}"
 
+# Beta channel routing: when RELEASE_CHANNEL=beta, deliver ONLY to TELEGRAM_BETA_CHAT_ID
+# (if set) or TELEGRAM_ADMIN_CHAT_ID so experimental builds never touch the public channel.
+RELEASE_CHANNEL_LC="$(trim_ws "${RELEASE_CHANNEL:-stable}")"
+RELEASE_CHANNEL_LC="${RELEASE_CHANNEL_LC,,}"
+TELEGRAM_BETA_CHAT_ID="$(trim_ws "${TELEGRAM_BETA_CHAT_ID:-}")"
+if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && "${RELEASE_CHANNEL_LC}" == "beta" ]]; then
+  if [[ -n "${TELEGRAM_BETA_CHAT_ID}" ]]; then
+    echo "Beta channel build: routing Telegram upload to TELEGRAM_BETA_CHAT_ID (public channel untouched)."
+    TELEGRAM_CHAT_ID="${TELEGRAM_BETA_CHAT_ID}"
+    TELEGRAM_TOPIC_ID=""
+    TELEGRAM_THREAD_ID=""
+    TELEGRAM_TOPIC_MAP=""
+  elif [[ -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
+    echo "Beta channel build: routing Telegram upload to TELEGRAM_ADMIN_CHAT_ID (public channel untouched)."
+    TELEGRAM_CHAT_ID="${TELEGRAM_ADMIN_CHAT_ID}"
+    TELEGRAM_TOPIC_ID=""
+    TELEGRAM_THREAD_ID=""
+    TELEGRAM_TOPIC_MAP=""
+    ROUTED_TO_ADMIN=1
+  else
+    echo "::warning::Beta channel build skipped Telegram upload: neither TELEGRAM_BETA_CHAT_ID nor TELEGRAM_ADMIN_CHAT_ID is set."
+    exit 0
+  fi
+fi
+
 # Hold public channel delivery when the pre-publish quality gate failed:
 # route a concise admin-only DM alert instead (or skip cleanly if no admin chat ID is set).
 if [[ -z "${NOTIFY_ONE_CHAT:-}" && "${JOB_STATUS:-unknown}" == "success" && "${QUALITY_GATE_PASSED:-true}" == "false" ]]; then

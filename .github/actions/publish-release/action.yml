@@ -16,6 +16,10 @@ inputs:
     description: Create release as draft ('true' or 'false')
     required: false
     default: "true"
+  prerelease:
+    description: Mark release as beta prerelease ('true' or 'false')
+    required: false
+    default: "false"
   fingerprint:
     description: Optional auto-build upstream fingerprint marker
     required: false
@@ -46,6 +50,7 @@ runs:
         RELEASE_TAG: ${{ inputs.tag }}
         RELEASE_TITLE: ${{ inputs.title }}
         RELEASE_DRAFT: ${{ inputs.draft }}
+        RELEASE_PRERELEASE: ${{ inputs.prerelease }}
         FINGERPRINT: ${{ inputs.fingerprint }}
         RUN_URL: ${{ inputs.run_url }}
       run: |
@@ -124,6 +129,9 @@ PY
         fi
         if [[ "${RELEASE_DRAFT}" == "true" ]]; then
           release_flags+=(--draft)
+        fi
+        if [[ "${RELEASE_PRERELEASE:-false}" == "true" ]]; then
+          release_flags+=(--prerelease)
         fi
         gh_err="$(mktemp "${RUNNER_TEMP:-/tmp}/gh-release-err.XXXXXX")"
         if ! gh release create "${RELEASE_TAG}" "${files[@]}" \

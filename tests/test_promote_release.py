@@ -1,0 +1,150 @@
+"""Unit tests for scripts/promote_release.sh and .github/workflows/promote-release.yml."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PROMOTE_SCRIPT = ROOT / "scripts" / "promote_release.sh"
+
+
+class PromoteReleaseTests(unittest.TestCase):
+    def _setup_stubs(self, tmp: Path, *, zip_bytes: bytes, sha_override: str | None = None) -> dict[str, str]:
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        real_sha = hashlib.sha256(zip_bytes).hexdigest()
+        sha_val = sha_override if sha_override is not None else real_sha
+
+        rel_json = {
+            "tagName": "marble-aospa-r40",
+            "name": "AOSPA marble r40",
+            "isDraft": True,
+            "isPrerelease": True,
+            "body": "| Kernel `uname` | `5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3` |\n",
+            "assets": [
+                {"name": "marble-aospa-kernelsu-20261212.zip"},
+                {"name": "marble-aospa-kernelsu-20261212.zip.sha256"},
+            ],
+        }
+        (tmp / "rel.json").write_text(json.dumps(rel_json), encoding="utf-8")
+        (tmp / "payload.zip").write_bytes(zip_bytes)
+        (tmp / "payload.zip.sha256").write_text(f"{sha_val}  marble-aospa-kernelsu-20261212.zip\n", encoding="utf-8")
+
+        gh_stub = bin_dir / "gh"
+        gh_stub.write_text(
+            "#!/usr/bin/env bash\n"
+            f'echo "gh $*" >> "{tmp}/gh.log"\n'
+            'if [[ "$1" == "release" && "$2" == "view" ]]; then\n'
+            f'  cat "{tmp}/rel.json"\n'
+            "  exit 0\n"
+            "fi\n"
+            'if [[ "$1" == "release" && "$2" == "download" ]]; then\n'
+            '  dir="" pat=""\n'
+            "  shift 3\n"
+            "  while [[ $# -gt 0 ]]; do\n"
+            '    case "$1" in --dir) dir="$2"; shift 2;; --pattern) pat="$2"; shift 2;; *) shift;; esac\n'
+            "  done\n"
+            '  if [[ "$pat" == *.sha256 ]]; then\n'
+            f'    cp "{tmp}/payload.zip.sha256" "$dir/$pat"\n'
+            "  else\n"
+            f'    cp "{tmp}/payload.zip" "$dir/$pat"\n'
+            "  fi\n"
+            "  exit 0\n"
+            "fi\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        gh_stub.chmod(gh_stub.stat().st_mode | stat.S_IXUSR)
+
+        curl_stub = bin_dir / "curl"
+        curl_stub.write_text(
+            "#!/usr/bin/env bash\n"
+            "out_file=''\n"
+            'prev=""\n'
+            'for a in "$@"; do\n'
+            f'  printf "%s\\n" "$a" >> "{tmp}/curl.log"\n'
+            '  if [[ "$prev" == "-o" ]]; then out_file="$a"; fi\n'
+            '  prev="$a"\n'
+            "done\n"
+            'cat >/dev/null || true\n'
+            'if [[ -n "$out_file" && "$out_file" != "/dev/null" ]]; then\n'
+            '  printf \'{"ok":true,"result":{"message_id":999}}\\n\' > "$out_file"\n'
+            "fi\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        curl_stub.chmod(curl_stub.stat().st_mode | stat.S_IXUSR)
+
+        env = dict(os.environ)
+        env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+        env["TMPDIR"] = str(tmp)
+        env["RUNNER_TEMP"] = str(tmp)
+        return env
+
+    def test_script_syntax_and_workflow_wiring(self) -> None:
+        subprocess.run(["bash", "-n", str(PROMOTE_SCRIPT)], check=True)
+        wf = (ROOT / ".github" / "workflows" / "promote-release.yml").read_text(encoding="utf-8")
+        self.assertIn("scripts/promote_release.sh", wf)
+        self.assertIn("contents: write", wf)
+
+    def test_refuses_melt_seed_and_invalid_tag(self) -> None:
+        p1 = subprocess.run(["bash", str(PROMOTE_SCRIPT), "melt-seed"], capture_output=True, text=True)
+        self.assertNotEqual(p1.returncode, 0)
+        self.assertIn("melt-seed", p1.stderr)
+        p2 = subprocess.run(["bash", str(PROMOTE_SCRIPT), "../bad tag"], capture_output=True, text=True)
+        self.assertNotEqual(p2.returncode, 0)
+
+    def test_promotes_verifies_sha_and_uploads_clean_public_caption(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04kernel-zip-content")
+            env.update(
+                {
+                    "TELEGRAM_BOT_TOKEN": "123:TOK",
+                    "TELEGRAM_CHAT_ID": "@publicchannel",
+                    "TELEGRAM_ADMIN_CHAT_ID": "999ADMIN",
+                    "TELEGRAM_AUTO_PIN": "true",
+                    "SEND_PUBLIC": "true",
+                }
+            )
+            proc = subprocess.run(
+                ["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            gh_log = (tmp / "gh.log").read_text(encoding="utf-8")
+            self.assertIn("gh release edit marble-aospa-r40 --draft=false --prerelease=false", gh_log)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertIn("chat_id=@publicchannel", curl_log)
+            self.assertIn("5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3", curl_log)
+            self.assertNotIn("github.com", curl_log)
+            self.assertIn("message_id=999", curl_log)
+            self.assertIn("chat_id=999ADMIN", curl_log)
+
+    def test_aborts_on_sha256_mismatch_before_publishing(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"corrupted-zip", sha_override="0" * 64)
+            proc = subprocess.run(
+                ["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("SHA-256 mismatch", proc.stderr)
+            gh_log = (tmp / "gh.log").read_text(encoding="utf-8")
+            self.assertNotIn("release edit", gh_log)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -85,6 +85,8 @@ Open a chat with your bot and try:
 - `/dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...]` — triggers `dry-run.yml` fast patch & config check.
 - `/testsusfs [rom] [manager] [susfs=latest|stable] [susfs_ref=<sha>] [ksu_ref=<sha>]` — dispatches `test-susfs.yml` fast (~60s) zero-compile SUSFS patch sandbox.
 - `/matrix [both|latest|stable]` — dispatches `compat-matrix.yml` fast (~2 min) ROM x Manager x SUSFS compatibility matrix.
+- `/compat <uname>` — matches a pasted `uname -r` against compatible full kernel and AOSPA LKM releases, with a 1-tap button to build matching AOSPA LKM modules.
+- `/promote <tag> [dry] [nopublic]` — dispatches `promote-release.yml` to promote a tested draft/beta release to stable and publish its verified ZIP to the public channel without rebuilding.
 - `/id` — prints your numeric Telegram User ID (ready to paste into `TELEGRAM_ADMIN_CHAT_ID` for personal completion/failure DMs).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` — instant AOSPA dispatch.
 - `/aosp evolutionx ksu-next susfs=stable scope=image-only` — instant AOSP dispatch.

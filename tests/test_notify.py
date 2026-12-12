@@ -1032,6 +1032,29 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertTrue(adm_calls, args_text)
             self.assertIn("Quality gate BLOCKED public release", adm_calls[0])
 
+    def test_beta_channel_routes_only_to_beta_or_admin_never_public_channel(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self.make_release(tmp)
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                RELEASE_CHANNEL="beta",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="@publicchannel",
+                TELEGRAM_BETA_CHAT_ID="@betachannel",
+                TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+                TELEGRAM_AUTO_PIN="false",
+            )
+            self.assertEqual(res.returncode, 0)
+            args_text = (tmp / "args.txt").read_text(encoding="utf-8")
+            calls = args_text.split("chat_id=")
+            pub_calls = [c for c in calls if c.startswith("@publicchannel")]
+            beta_calls = [c for c in calls if c.startswith("@betachannel")]
+            self.assertEqual(pub_calls, [], "Beta build must never upload to public channel")
+            self.assertTrue(beta_calls, args_text)
+
 
 if __name__ == "__main__":
     unittest.main()

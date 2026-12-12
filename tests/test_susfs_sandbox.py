@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-import test_susfs_sandbox as tss  # noqa: E402
+import susfs_sandbox as tss  # noqa: E402
 
 
 class SusfsSandboxTests(unittest.TestCase):
@@ -71,8 +71,8 @@ class SusfsSandboxTests(unittest.TestCase):
     def test_workflows_exist_and_wire_sandbox_script(self) -> None:
         sb_wf = (ROOT / ".github" / "workflows" / "test-susfs.yml").read_text(encoding="utf-8")
         mx_wf = (ROOT / ".github" / "workflows" / "compat-matrix.yml").read_text(encoding="utf-8")
-        self.assertIn("scripts/test_susfs_sandbox.py sandbox", sb_wf)
-        self.assertIn("scripts/test_susfs_sandbox.py matrix", mx_wf)
+        self.assertIn("scripts/susfs_sandbox.py sandbox", sb_wf)
+        self.assertIn("scripts/susfs_sandbox.py matrix", mx_wf)
 
 
 if __name__ == "__main__":
