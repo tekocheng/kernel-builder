@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+import tempfile
+from pathlib import Path, PurePosixPath
 
 SOURCE_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+PATCH_PATH_RE = re.compile(r"^(?:---|\+\+\+)\s+(?:[ab]/)?([^\t\r\n]+)")
 
 
 class CustomPatchError(RuntimeError):
@@ -47,21 +50,75 @@ def discover_patches(patches_dir: Path, source_key: str) -> list[tuple[str, Path
     return discovered
 
 
-def _run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+def _run(cmd: list[str], cwd: Path, *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
+
+
+def _git_env_for_dir(target_dir: Path) -> dict[str, str]:
+    """Isolate git apply so non-git directories inside a parent git repo are never skipped."""
+    env = dict(os.environ)
+    env["GIT_CEILING_DIRECTORIES"] = str(target_dir.resolve().parent)
+    return env
+
+
+def _extract_patch_targets(patch_files: list[Path]) -> list[PurePosixPath]:
+    targets: list[PurePosixPath] = []
+    seen: set[str] = set()
+    for pf in patch_files:
+        for line in pf.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = PATCH_PATH_RE.match(line)
+            if not m:
+                continue
+            raw = m.group(1).strip()
+            if not raw or raw == "/dev/null":
+                continue
+            rel = PurePosixPath(raw)
+            if rel.is_absolute() or ".." in rel.parts or "\\" in raw:
+                continue
+            key = str(rel)
+            if key not in seen:
+                seen.add(key)
+                targets.append(rel)
+    return targets
+
+
+def _stack_already_applied(kernel_dir: Path, patch_files: list[Path]) -> bool:
+    """Return True if reversing patch_files in reverse order succeeds on a scratch copy."""
+    if not patch_files or shutil.which("git") is None:
+        return False
+    targets = _extract_patch_targets(patch_files)
+    if not targets:
+        return False
+    with tempfile.TemporaryDirectory() as tmp_str:
+        scratch = Path(tmp_str) / "tree"
+        scratch.mkdir()
+        for rel in targets:
+            src = kernel_dir / Path(*rel.parts)
+            if src.is_file():
+                dst = scratch / Path(*rel.parts)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+        env = _git_env_for_dir(scratch)
+        for pf in reversed(patch_files):
+            res = _run(["git", "apply", "--reverse", str(pf)], scratch, env=env)
+            if res.returncode != 0:
+                return False
+    return True
 
 
 def apply_single_patch(kernel_dir: Path, patch_file: Path, label: str) -> str:
     """Apply one unified diff to kernel_dir. Returns 'applied' or 'already_applied'."""
-    has_git = shutil.which("git") is not None and (kernel_dir / ".git").exists()
+    has_git_bin = shutil.which("git") is not None
+    has_git_repo = has_git_bin and (kernel_dir / ".git").exists()
     has_patch = shutil.which("patch") is not None
 
-    if has_git:
-        if _run(["git", "apply", "--reverse", "--check", str(patch_file)], kernel_dir).returncode == 0:
+    if has_git_repo or (has_git_bin and not has_patch):
+        git_env = _git_env_for_dir(kernel_dir)
+        if _run(["git", "apply", "--reverse", "--check", str(patch_file)], kernel_dir, env=git_env).returncode == 0:
             return "already_applied"
-        check = _run(["git", "apply", "--check", str(patch_file)], kernel_dir)
+        check = _run(["git", "apply", "--check", str(patch_file)], kernel_dir, env=git_env)
         if check.returncode == 0:
-            applied = _run(["git", "apply", str(patch_file)], kernel_dir)
+            applied = _run(["git", "apply", str(patch_file)], kernel_dir, env=git_env)
             if applied.returncode == 0:
                 return "applied"
             detail = (applied.stderr or applied.stdout).strip()
@@ -101,10 +158,30 @@ def apply_custom_patches(
         return []
 
     applied_labels: list[str] = []
-    for label, patch_path in patches:
-        outcome = apply_single_patch(kernel_dir, patch_path, label)
-        print(f"Custom patch {label}: {outcome}")
-        applied_labels.append(label)
+    idx = 0
+    while idx < len(patches):
+        label, patch_path = patches[idx]
+        try:
+            outcome = apply_single_patch(kernel_dir, patch_path, label)
+            print(f"Custom patch {label}: {outcome}")
+            applied_labels.append(label)
+            idx += 1
+        except CustomPatchError:
+            # Handle overlapping stacked patches on idempotent re-runs: a later patch
+            # may have modified context lines adjacent to this patch.
+            matched_end = -1
+            for end in range(len(patches), idx + 1, -1):
+                slice_paths = [p for _, p in patches[idx:end]]
+                if _stack_already_applied(kernel_dir, slice_paths):
+                    matched_end = end
+                    break
+            if matched_end > idx:
+                for sub_label, _ in patches[idx:matched_end]:
+                    print(f"Custom patch {sub_label}: already_applied")
+                    applied_labels.append(sub_label)
+                idx = matched_end
+            else:
+                raise
 
     if record_file is not None and applied_labels:
         record_file.parent.mkdir(parents=True, exist_ok=True)

@@ -2922,12 +2922,18 @@ export async function renderCompatMessage(env, raw) {
 
   const kb = [];
   if (parsed.isAospa && exactLkm.length === 0 && parsed.aospaSha) {
-    kb.push([
-      {
-        text: `Build AOSPA LKM (${parsed.aospaBranch} @ ${parsed.aospaSha.slice(0, 8)})`,
-        callback_data: `compat:lkm:${parsed.aospaBranch}:${parsed.aospaSha}`,
-      },
-    ]);
+    let cbData = `compat:lkm:${parsed.aospaBranch}:${parsed.aospaSha}`;
+    if (new TextEncoder().encode(cbData).length > 64) {
+      cbData = `compat:lkm:${parsed.aospaBranch}:${parsed.aospaSha.slice(0, 12)}`;
+    }
+    if (new TextEncoder().encode(cbData).length <= 64) {
+      kb.push([
+        {
+          text: `Build AOSPA LKM (${parsed.aospaBranch} @ ${parsed.aospaSha.slice(0, 8)})`,
+          callback_data: cbData,
+        },
+      ]);
+    }
   }
   kb.push([{ text: "Menu", callback_data: "menu:root" }]);
   return { text: lines.join("\n"), parse_mode: "HTML", reply_markup: { inline_keyboard: kb } };

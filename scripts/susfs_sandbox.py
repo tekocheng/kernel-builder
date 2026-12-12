@@ -280,6 +280,10 @@ def run_matrix(
     return {"channels": results}
 
 
+def _md_cell(value: Any) -> str:
+    return str(value or "").replace("|", "\\|")
+
+
 def render_sandbox_markdown(rep: dict[str, Any]) -> str:
     verdict = "PASS" if rep["ok"] else "CONFLICT"
     k = rep["kernel_result"]
@@ -291,8 +295,8 @@ def render_sandbox_markdown(rep: dict[str, Any]) -> str:
         "",
         "| Component | Status | Detail |",
         "| --- | --- | --- |",
-        f"| Kernel patch | **{k['status']}** | {str(k.get('detail', '')).replace('|', '\\|')} |",
-        f"| Manager hook | **{m['status']}** | {str(m.get('detail', '')).replace('|', '\\|')} |",
+        f"| Kernel patch | **{k['status']}** | {_md_cell(k.get('detail', ''))} |",
+        f"| Manager hook | **{m['status']}** | {_md_cell(m.get('detail', ''))} |",
         "",
     ]
     return "\n".join(lines)
@@ -306,11 +310,11 @@ def render_matrix_markdown(data: dict[str, Any]) -> str:
         lines.extend([f"### Channel: `{ch}` ({pins or 'n/a'})", ""])
         lines.extend(["| ROM Source | Status | Detail |", "| --- | --- | --- |"])
         for row in ch_rep["kernel_rows"]:
-            lines.append(f"| `{row['target']}` | **{row['status']}** | {str(row.get('detail', '')).replace('|', '\\|')} |")
+            lines.append(f"| `{row['target']}` | **{row['status']}** | {_md_cell(row.get('detail', ''))} |")
         lines.extend(["", "| Branch | Manager | Status | Detail |", "| --- | --- | --- | --- |"])
         for row in ch_rep["manager_rows"]:
             lines.append(
-                f"| `{row['branch']}` | `{row['manager']}` | **{row['status']}** | {str(row.get('detail', '')).replace('|', '\\|')} |"
+                f"| `{row['branch']}` | `{row['manager']}` | **{row['status']}** | {_md_cell(row.get('detail', ''))} |"
             )
         lines.append("")
     return "\n".join(lines)

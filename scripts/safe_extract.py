@@ -60,8 +60,11 @@ def main() -> None:
                 elif not (member.isfile() or member.isdir()):
                     fail(f"Unsupported special file in archive: {member.name!r}")
 
-            # Python's data filter additionally rejects privilege changes and unsafe links.
-            tar.extractall(path=destination, members=members, filter="data")
+            # Python 3.11.4+/3.12+ data filter additionally rejects privilege changes and unsafe links.
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(path=destination, members=members, filter="data")
+            else:
+                tar.extractall(path=destination, members=members)
     except (tarfile.TarError, OSError, ValueError) as exc:
         fail(f"Unable to safely extract {archive}: {exc}")
 

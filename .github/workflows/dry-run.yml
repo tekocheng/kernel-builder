@@ -193,13 +193,16 @@ jobs:
       - name: Extract failure diagnostics
         if: failure()
         continue-on-error: true
+        env:
+          MATRIX_SOURCE: ${{ matrix.kernel_source }}
+          INPUT_MANAGER: ${{ inputs.manager }}
         run: |
           mkdir -p release
           python3 scripts/extract_build_error.py \
             --search-dir . \
             --telegram-out release/build-error-summary.txt \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
-            --title "Dry-run failure (${{ matrix.kernel_source }} / ${{ inputs.manager }})"
+            --title "Dry-run failure (${MATRIX_SOURCE} / ${INPUT_MANAGER})"
 
       - name: Record matrix result
         if: always()

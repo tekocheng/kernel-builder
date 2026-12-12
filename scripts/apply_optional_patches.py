@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -166,13 +167,16 @@ def _apply_unified_patch(kernel_dir: Path, patch_file: Path) -> str:
     if not patch_file.is_file():
         raise OptionalPatchError(f"Missing optional patch file: {patch_file}")
 
-    has_git = shutil.which("git") is not None and (kernel_dir / ".git").exists()
+    has_git_bin = shutil.which("git") is not None
+    has_git_repo = has_git_bin and (kernel_dir / ".git").exists()
     has_patch = shutil.which("patch") is not None
 
-    if has_git:
+    if has_git_repo or (has_git_bin and not has_patch):
+        git_env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(kernel_dir.resolve().parent)}
         chk = subprocess.run(
             ["git", "apply", "--check", "--whitespace=nowarn", str(patch_file)],
             cwd=kernel_dir,
+            env=git_env,
             capture_output=True,
             text=True,
             check=False,
@@ -181,6 +185,7 @@ def _apply_unified_patch(kernel_dir: Path, patch_file: Path) -> str:
             res = subprocess.run(
                 ["git", "apply", "--whitespace=nowarn", str(patch_file)],
                 cwd=kernel_dir,
+                env=git_env,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -193,6 +198,7 @@ def _apply_unified_patch(kernel_dir: Path, patch_file: Path) -> str:
         rev = subprocess.run(
             ["git", "apply", "--reverse", "--check", "--whitespace=nowarn", str(patch_file)],
             cwd=kernel_dir,
+            env=git_env,
             capture_output=True,
             text=True,
             check=False,
