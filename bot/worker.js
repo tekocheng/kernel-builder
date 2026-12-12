@@ -984,6 +984,10 @@ export function renderRootMenu() {
         ],
         [
           { text: "Workflow Status", callback_data: "status:refresh" },
+          { text: "Queue", callback_data: "queue:refresh" },
+          { text: "Rollback", callback_data: "rb:list:" },
+        ],
+        [
           { text: "Stats", callback_data: "stats:f:" },
           { text: "Latest Releases", callback_data: "latest:refresh" },
         ],
@@ -2746,6 +2750,229 @@ async function renderStatsMessage(env, filterQuery = "") {
   return summarizeBuildStats(runs, rels, repo, filterQuery);
 }
 
+const ACTIVE_RUN_STATUSES = new Set(["queued", "in_progress", "waiting", "pending", "requested"]);
+
+export function findStaleDuplicateRuns(runs) {
+  const active = (Array.isArray(runs) ? runs : []).filter(
+    (r) => r && ACTIVE_RUN_STATUSES.has(String(r.status || "").toLowerCase())
+  );
+  const groups = new Map();
+  for (const run of active) {
+    const wfKey = String(run.workflow_id || run.name || "workflow");
+    const branchKey = String(run.head_branch || "default");
+    const groupKey = `${wfKey}::${branchKey}`;
+    if (!groups.has(groupKey)) groups.set(groupKey, []);
+    groups.get(groupKey).push(run);
+  }
+  const stale = [];
+  for (const list of groups.values()) {
+    if (list.length <= 1) continue;
+    list.sort((a, b) => {
+      const ta = Date.parse(a.created_at || "") || 0;
+      const tb = Date.parse(b.created_at || "") || 0;
+      if (tb !== ta) return tb - ta;
+      return Number(b.run_number || b.id || 0) - Number(a.run_number || a.id || 0);
+    });
+    for (const oldRun of list.slice(1)) {
+      stale.push(oldRun);
+    }
+  }
+  return stale;
+}
+
+export function summarizeQueueRuns(runs, repo, nowMs = Date.now()) {
+  const active = (Array.isArray(runs) ? runs : [])
+    .filter((r) => r && ACTIVE_RUN_STATUSES.has(String(r.status || "").toLowerCase()))
+    .sort((a, b) => (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0));
+  const stale = findStaleDuplicateRuns(active);
+  const staleIds = new Set(stale.map((r) => String(r.id)));
+
+  const lines = [`<b>Active Build Queue</b> — <code>${escapeHtml(repo)}</code>`];
+  const keyboard = [];
+
+  if (active.length === 0) {
+    lines.push("");
+    lines.push("No queued or running workflows right now.");
+  } else {
+    lines.push(`Active: <b>${active.length}</b>${stale.length > 0 ? ` (${stale.length} stale duplicate${stale.length > 1 ? "s" : ""})` : ""}`);
+    lines.push("");
+    for (const run of active.slice(0, 8)) {
+      const st = String(run.status || "").toUpperCase();
+      const startedMs = Date.parse(run.run_started_at || run.created_at || "");
+      const elapsedSec = Number.isFinite(startedMs) && startedMs > 0 ? Math.max(0, Math.round((nowMs - startedMs) / 1000)) : 0;
+      const elapsedStr = elapsedSec > 0 ? fmtDurationSec(elapsedSec) : "just now";
+      const dupMark = staleIds.has(String(run.id)) ? " [STALE DUP]" : "";
+      const wfName = String(run.name || "Workflow");
+      const branch = String(run.head_branch || "main");
+      const runNum = run.run_number ? `#${run.run_number}` : `#${run.id}`;
+      const runUrl = run.html_url || `https://github.com/${repo}/actions/runs/${run.id}`;
+      lines.push(
+        `- [${escapeHtml(st)}] <a href="${escapeHtml(runUrl)}">${escapeHtml(wfName)} ${escapeHtml(runNum)}</a> (${escapeHtml(branch)}, ${escapeHtml(elapsedStr)})${dupMark}`
+      );
+      if (keyboard.length < 5 && run.id) {
+        keyboard.push([
+          { text: `Cancel ${runNum} (${wfName.slice(0, 18)})`, callback_data: `queue:cancel:${run.id}` },
+        ]);
+      }
+    }
+    if (active.length > 8) {
+      lines.push(`... (+${active.length - 8} more active runs)`);
+    }
+    if (stale.length > 0) {
+      keyboard.push([
+        { text: `Cancel Stale Duplicates (${stale.length})`, callback_data: "queue:dedup" },
+      ]);
+    }
+  }
+
+  keyboard.push([
+    { text: "Refresh Queue", callback_data: "queue:refresh" },
+    { text: "Status", callback_data: "status:refresh" },
+    { text: "Menu", callback_data: "menu:root" },
+  ]);
+
+  return {
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  };
+}
+
+async function renderQueueMessage(env) {
+  const repo = repoFromEnv(env);
+  const res = await ghFetch(env, `/repos/${repo}/actions/runs?per_page=30`);
+  if (!res.ok) {
+    return {
+      text: `Failed to fetch workflow queue (HTTP ${res.status}).`,
+      reply_markup: {
+        inline_keyboard: [[{ text: "Retry", callback_data: "queue:refresh" }, { text: "Menu", callback_data: "menu:root" }]],
+      },
+    };
+  }
+  const payload = await res.json().catch(() => ({}));
+  const runs = Array.isArray(payload.workflow_runs) ? payload.workflow_runs : [];
+  return summarizeQueueRuns(runs, repo);
+}
+
+export function isValidRollbackTag(tag) {
+  const clean = String(tag || "").trim();
+  if (!clean || clean.toLowerCase() === "melt-seed") return false;
+  return /^[A-Za-z0-9._-]{1,48}$/.test(clean);
+}
+
+export function summarizeRollbackCandidates(releases, repo, filterQuery = "") {
+  const cleanFilter = String(filterQuery || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 24);
+  const filterRom = cleanFilter ? (SOURCE_KEY_TO_ROM[cleanFilter] || "") : "";
+  const valid = (Array.isArray(releases) ? releases : []).filter((rel) => {
+    if (!rel || rel.draft) return false;
+    const tag = String(rel.tag_name || "").trim();
+    if (!isValidRollbackTag(tag)) return false;
+    if (!cleanFilter) return true;
+    const rom = classifyReleaseRom(rel);
+    if (filterRom && rom.toLowerCase() === filterRom.toLowerCase()) return true;
+    const hay = `${tag} ${rel.name || ""} ${rom}`.toLowerCase();
+    return hay.includes(cleanFilter);
+  });
+
+  const picked = valid.slice(0, 5);
+  const lines = [
+    `<b>Fast Rollback</b> — <code>${escapeHtml(repo)}</code>${cleanFilter ? ` (filter: <code>${escapeHtml(cleanFilter)}</code>)` : ""}`,
+  ];
+  const keyboard = [];
+
+  if (picked.length === 0) {
+    lines.push("");
+    lines.push("No published rollback candidates found for this filter.");
+  } else {
+    lines.push("Select a verified release to re-post to Public or trigger a pinned rebuild:");
+    lines.push("");
+    for (const rel of picked) {
+      const tag = String(rel.tag_name || "").trim();
+      const date = String(rel.published_at || rel.created_at || "").slice(0, 10) || "n/a";
+      const rom = classifyReleaseRom(rel);
+      const body = String(rel.body || "");
+      const auditMatch = body.match(/<!--\s*release-audit:\s*([\s\S]*?)\s*-->/);
+      let kmiTag = "";
+      if (auditMatch) {
+        try {
+          const parsed = JSON.parse(auditMatch[1]);
+          const first = parsed && Array.isArray(parsed.entries) ? parsed.entries[0] : null;
+          if (first && first.kmi && first.kmi.status) {
+            kmiTag = ` | KMI ${String(first.kmi.status).toUpperCase()}`;
+          }
+        } catch {
+          // ignore malformed audit marker
+        }
+      }
+      const zips = (Array.isArray(rel.assets) ? rel.assets : []).filter((a) => a && /\.zip$/i.test(String(a.name || "")));
+      const url = rel.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`;
+      lines.push(
+        `- <a href="${escapeHtml(url)}">${escapeHtml(tag)}</a> (${escapeHtml(rom)}, ${escapeHtml(date)}, ${zips.length} ZIP${zips.length === 1 ? "" : "s"}${escapeHtml(kmiTag)})`
+      );
+      keyboard.push([{ text: `Rollback: ${tag}`, callback_data: `rb:ask:${tag}` }]);
+    }
+  }
+
+  keyboard.push([
+    { text: "All", callback_data: "rb:list:" },
+    { text: "AOSPA", callback_data: "rb:list:aospa" },
+    { text: "EvoX", callback_data: "rb:list:evolutionx" },
+    { text: "Melt", callback_data: "rb:list:melt" },
+  ]);
+  keyboard.push([
+    { text: "Queue", callback_data: "queue:refresh" },
+    { text: "Menu", callback_data: "menu:root" },
+  ]);
+
+  return {
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  };
+}
+
+export function renderRollbackConfirm(tag, repo) {
+  if (!isValidRollbackTag(tag)) return null;
+  const relUrl = `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`;
+  return {
+    text: [
+      `<b>Confirm Rollback: <code>${escapeHtml(tag)}</code></b>`,
+      `Release: <a href="${escapeHtml(relUrl)}">${escapeHtml(tag)}</a>`,
+      "",
+      "- <b>Re-Post to Public</b>: re-publishes this verified release ZIP & checksum to Telegram channel (promote-release.yml, force=true).",
+      "- <b>Pinned Rebuild</b>: re-builds exact pinned commits from this release (reproduce.yml).",
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Re-Post to Public", callback_data: `rb:repost:${tag}` },
+          { text: "Pinned Rebuild", callback_data: `rb:rebuild:${tag}` },
+        ],
+        [
+          { text: "Back to Rollback", callback_data: "rb:list:" },
+          { text: "Menu", callback_data: "menu:root" },
+        ],
+      ],
+    },
+  };
+}
+
+async function renderRollbackMessage(env, filterQuery = "") {
+  const repo = repoFromEnv(env);
+  const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=50`);
+  if (!res.ok) {
+    return {
+      text: `Failed to fetch releases for rollback (HTTP ${res.status}).`,
+      reply_markup: {
+        inline_keyboard: [[{ text: "Retry", callback_data: "rb:list:" }, { text: "Menu", callback_data: "menu:root" }]],
+      },
+    };
+  }
+  const releases = await res.json().catch(() => []);
+  return summarizeRollbackCandidates(releases, repo, filterQuery);
+}
+
 async function renderReleasesMessage(env, filterQuery = "") {
   const repo = repoFromEnv(env);
   const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=100`);
@@ -2959,6 +3186,8 @@ function helpText() {
     "- /releases [rom] — Last 5 releases (per ROM or all) with 1-tap Rebuild buttons",
     "- /diff [rom | tag1 tag2] — Compare 2 releases (commits, Image size, config diff, regression alerts)",
     "- /status — Recent workflow runs with Cancel and Logs buttons",
+    "- /queue — Active build queue with 1-tap cancel and stale duplicate cleanup",
+    "- /rollback [rom] — 2-step fast rollback (re-post verified release or pinned rebuild)",
     "- /cancel <run_id> — Cancel a running workflow",
     "- /rebuild <tag|run_id> [susfs=...] [manager=...] [kconfig=...] [dry] — Rebuild a previous release",
     "- /dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...] — Fast patch & config check",
@@ -3461,6 +3690,28 @@ async function handleMessage(msg, env) {
       return;
     }
 
+    if (cmd === "queue" || cmd === "q") {
+      const view = await renderQueueMessage(env);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
+    if (cmd === "rollback" || cmd === "rb") {
+      const view = await renderRollbackMessage(env, rest);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
     if (cmd === "cancel") {
       if (!/^\d+$/.test(rest)) {
         await tgApi(env, "sendMessage", { ...replyBase, text: "Format: /cancel <run_id> (or use /status and tap Cancel)." });
@@ -3839,6 +4090,156 @@ async function handleCallback(cb, env) {
         reply_markup: view.reply_markup,
       });
       await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Updated" });
+      return;
+    }
+
+    if (data === "queue:refresh") {
+      const view = await renderQueueMessage(env);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Queue updated" });
+      return;
+    }
+
+    if (data.startsWith("queue:cancel:")) {
+      const runId = data.slice("queue:cancel:".length);
+      if (!/^\d+$/.test(runId)) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid run ID", show_alert: true });
+        return;
+      }
+      const res = await cancelWorkflowRun(env, runId);
+      const view = await renderQueueMessage(env);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      await tgApi(env, "answerCallbackQuery", {
+        callback_query_id: cb.id,
+        text: res.ok ? `Cancel requested for #${runId}` : `Failed: ${res.error}`,
+        show_alert: !res.ok,
+      });
+      return;
+    }
+
+    if (data === "queue:dedup") {
+      const repo = repoFromEnv(env);
+      const runsRes = await ghFetch(env, `/repos/${repo}/actions/runs?per_page=30`);
+      if (!runsRes.ok) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Failed to fetch runs (HTTP ${runsRes.status})`,
+          show_alert: true,
+        });
+        return;
+      }
+      const payload = await runsRes.json().catch(() => ({}));
+      const runs = Array.isArray(payload.workflow_runs) ? payload.workflow_runs : [];
+      const stale = findStaleDuplicateRuns(runs);
+      let cancelled = 0;
+      for (const r of stale) {
+        const res = await cancelWorkflowRun(env, r.id);
+        if (res.ok) cancelled += 1;
+      }
+      const view = await renderQueueMessage(env);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      await tgApi(env, "answerCallbackQuery", {
+        callback_query_id: cb.id,
+        text: stale.length === 0 ? "No stale duplicates found" : `Cancelled ${cancelled}/${stale.length} stale duplicate(s)`,
+      });
+      return;
+    }
+
+    if (data.startsWith("rb:list:")) {
+      const filterQ = data.slice("rb:list:".length);
+      const view = await renderRollbackMessage(env, filterQ);
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        reply_markup: view.reply_markup,
+      });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Updated" });
+      return;
+    }
+
+    if (data.startsWith("rb:ask:")) {
+      const tag = data.slice("rb:ask:".length);
+      const view = renderRollbackConfirm(tag, repoFromEnv(env));
+      if (!view) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: "Invalid or protected release tag.",
+          show_alert: true,
+        });
+        return;
+      }
+      await tgApi(env, "editMessageText", {
+        ...editBase,
+        text: view.text,
+        parse_mode: view.parse_mode,
+        reply_markup: view.reply_markup,
+      });
+      await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith("rb:repost:") || data.startsWith("rb:rebuild:")) {
+      const isRepost = data.startsWith("rb:repost:");
+      const tag = data.slice(isRepost ? "rb:repost:".length : "rb:rebuild:".length);
+      if (!isValidRollbackTag(tag)) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: "Invalid or protected release tag.",
+          show_alert: true,
+        });
+        return;
+      }
+      const dispatchSpec = isRepost
+        ? {
+            workflow: "promote-release.yml",
+            label: `Rollback Re-Post (${tag})`,
+            inputs: { tag, send_public: "true", dry_run: "false", force: "true" },
+          }
+        : {
+            workflow: "reproduce.yml",
+            label: `Rollback Pinned Rebuild (${tag})`,
+            inputs: { release_tag: tag, dry_run: "false" },
+          };
+      const dispatched = await dispatchWorkflow(env, dispatchSpec);
+      if (dispatched.ok) {
+        await tgApi(env, "sendMessage", {
+          chat_id: msg.chat.id,
+          ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}),
+          text: `Rollback started: ${dispatchSpec.label}\nWorkflow: ${dispatchSpec.workflow}`,
+          disable_web_page_preview: true,
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "Open Actions", url: dispatched.actionsUrl },
+                { text: "Queue", callback_data: "queue:refresh" },
+              ],
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Dispatched ${dispatchSpec.workflow}` });
+      } else {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+          show_alert: true,
+        });
+      }
       return;
     }
 
