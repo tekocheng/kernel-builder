@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import urllib.error
@@ -182,8 +183,9 @@ def repack_nomount(
                     rel = os.path.relpath(full, mod_dir).replace(os.sep, "/")
                     st = os.stat(full)
                     zi = zipfile.ZipInfo(rel)
+                    zi.create_system = 3
                     zi.compress_type = zipfile.ZIP_DEFLATED
-                    zi.external_attr = (st.st_mode & 0o777) << 16
+                    zi.external_attr = (stat.S_IFREG | (st.st_mode & 0o777)) << 16
                     with open(full, "rb") as fh:
                         zf.writestr(zi, fh.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
@@ -234,7 +236,8 @@ def main(argv: list[str] | None = None) -> int:
 
     out_zip = args.out_zip
     if out_zip is None:
-        label = args.nomount_tag.strip() or (f"g{args.nomount_ref[:8]}" if args.nomount_ref else "local")
+        raw_label = args.nomount_tag.strip() or (f"g{args.nomount_ref[:8]}" if args.nomount_ref else "local")
+        label = re.sub(r"[^A-Za-z0-9._-]+", "-", raw_label).strip("-") or "local"
         out_zip = Path(f"NoMount-marble-{args.source_branch}-{label}.zip")
 
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""

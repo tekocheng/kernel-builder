@@ -33,6 +33,7 @@ USER_AGENT = "kernel-builder-release-retention"
 DEFAULT_PROTECTED_TAGS = frozenset({"melt-seed"})
 
 _SOURCE_HEURISTICS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("aospa-lkm", ("aospa-lkm", "kernelsu-lkm", "lkm-calcite", "lkm-beryl", "lkm-vauxite")),
     ("aospa-shadedark", ("aospa-shadedark", "aospa", "calcite")),
     ("evolutionx", ("evolutionx", "evolution-x", "evox")),
     ("pixelos", ("pixelos", "pixel-os")),

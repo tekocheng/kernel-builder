@@ -294,7 +294,7 @@
   }
 
   function parseAuditMarker(body) {
-    const m = String(body || "").match(/<!--\s*release-audit:(\{.*?\})\s*-->/);
+    const m = String(body || "").match(/<!--\s*release-audit:\s*(\{.*?\})\s*-->/);
     if (!m) return null;
     try {
       const parsed = JSON.parse(m[1]);
@@ -307,6 +307,7 @@
   const SOURCE_KEY_TO_LABEL = {
     "aospa-shadedark": "AOSPA",
     aospa: "AOSPA",
+    "aospa-lkm": "AOSPA LKM",
     evolutionx: "Evolution X",
     pixelos: "PixelOS",
     lineage: "LineageOS",

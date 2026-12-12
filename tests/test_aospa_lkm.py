@@ -219,7 +219,8 @@ class AospaLkmTests(unittest.TestCase):
         self.assertIn("kernelsu-lkm-KernelSU-Next-calcite-r42.zip", assets)
         self.assertTrue((rel_dir / "SHA256SUMS.txt").is_file())
         notes_txt = notes.read_text(encoding="utf-8")
-        self.assertIn('<!-- release-audit: {"source":"aospa-lkm"', notes_txt)
+        self.assertIn("<!-- release-audit:{", notes_txt)
+        self.assertIn('"source":"aospa-lkm"', notes_txt)
         self.assertIn("`32400`", notes_txt)
         self.assertIn("`33100`", notes_txt)
 
@@ -397,6 +398,76 @@ class AospaLkmTests(unittest.TestCase):
         a3, s3 = run_notify(DRAFT_RELEASE="true")
         self.assertNotIn("pinChatMessage", s3)
         self.assertNotIn("message_id=4242", a3)
+
+        # 4. NOMOUNT_RELEASE_TAG fallback when NOMOUNT_TAG is empty
+        nm_zip = self.dir / "nm-fb.zip"
+        nm_zip.write_bytes(b"zip2")
+        a4, _ = run_notify(
+            INCLUDE_KSU="false",
+            INCLUDE_NOMOUNT="true",
+            NOMOUNT_TAG="",
+            NOMOUNT_RELEASE_TAG="v2.5",
+            NOMOUNT_ZIP_PATH=str(nm_zip),
+        )
+        self.assertIn("v2.5", a4)
+
+    def test_lkm_audit_marker_prune_group_and_unix_zip_attrs(self) -> None:
+        import stat
+        from scripts import diff_release_audit, prune_releases
+
+        art = self.dir / "art_audit"
+        (art / "lkm-KernelSU-Official").mkdir(parents=True)
+        (art / "lkm-KernelSU-Official" / "kernelsu.ko").write_bytes(b"\x7fELFdata")
+        (art / "lkm-KernelSU-Official" / "build-info.txt").write_text(
+            "KernelSU variant: KernelSU-Official\nKernelSU version: 32400\nKernel: 4512be1ce87f1234567890\n",
+            encoding="utf-8",
+        )
+        notes = self.dir / "notes_audit.md"
+        lkm_release.prepare_lkm_release(
+            artifacts_dir=art,
+            release_dir=self.dir / "rel_audit",
+            notes_file=notes,
+            source_branch="calcite",
+            run_number="12",
+        )
+        body = notes.read_text(encoding="utf-8")
+        parsed = diff_release_audit.parse_audit_marker(body)
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(parsed["source"], "aospa-lkm")
+        self.assertEqual(parsed["device"], "marble")
+        self.assertEqual(parsed["kernel_commit"], "4512be1ce87f1234567890")
+        grp = prune_releases.classify_release_group({"tag_name": "lkm-calcite-r12", "body": body, "assets": []})
+        self.assertEqual(grp, "marble/aospa-lkm")
+
+        # Legacy LKM release without marker also classifies as marble/aospa-lkm (never marble/aospa-shadedark)
+        grp_legacy = prune_releases.classify_release_group({"tag_name": "lkm-calcite-r9", "body": "", "assets": []})
+        self.assertEqual(grp_legacy, "marble/aospa-lkm")
+
+        # Repacked NoMount ZIP sets Unix create_system=3 and S_IFREG mode bits
+        upstream = self.dir / "up_unix.zip"
+        with zipfile.ZipFile(upstream, "w") as zf:
+            zf.writestr("module.prop", "id=nomount\nversion=v2.0\n")
+            zi = zipfile.ZipInfo("customize.sh")
+            zi.create_system = 3
+            zi.external_attr = (stat.S_IFREG | 0o755) << 16
+            zf.writestr(zi, "#!/system/bin/sh\n")
+        ko = self.dir / "nm_unix.ko"
+        ko.write_bytes(b"\x7fELFdata")
+        out_zip = self.dir / "out_unix.zip"
+        lkm_repack_nomount.repack_nomount(
+            nomount_ko=ko,
+            out_zip=out_zip,
+            source_branch="calcite",
+            upstream_zip=upstream,
+            config_file=CONFIG_FILE,
+        )
+        with zipfile.ZipFile(out_zip, "r") as zf:
+            info = zf.getinfo("customize.sh")
+            self.assertEqual(info.create_system, 3)
+            mode = info.external_attr >> 16
+            self.assertTrue(stat.S_ISREG(mode))
+            self.assertEqual(mode & 0o777, 0o755)
 
 
 if __name__ == "__main__":

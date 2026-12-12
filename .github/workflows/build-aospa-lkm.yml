@@ -115,7 +115,7 @@ jobs:
           telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
           telegram_admin_chat_id: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
-          telegram_topic_id: ${{ vars.TELEGRAM_TOPIC_ID }}
+          telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
           telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
 
   build:
@@ -332,7 +332,7 @@ jobs:
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
           TELEGRAM_ADMIN_NOTIFY_SUCCESS: ${{ vars.TELEGRAM_ADMIN_NOTIFY_SUCCESS }}
           TELEGRAM_AUTO_PIN: ${{ vars.TELEGRAM_AUTO_PIN }}
-          TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
           DRAFT_RELEASE: ${{ inputs.draft_release }}
           JOB_STATUS: ${{ job.status }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
@@ -344,6 +344,7 @@ jobs:
           KSU_VERSION: ${{ env.KSU_VERSION }}
           LKM_VERMAGIC: ${{ env.LKM_VERMAGIC }}
           NOMOUNT_TAG: ${{ env.NOMOUNT_TAG }}
+          NOMOUNT_RELEASE_TAG: ${{ env.NOMOUNT_RELEASE_TAG }}
           NOMOUNT_KO_PATH: ${{ env.NOMOUNT_KO_PATH }}
           KSU_BUNDLE_ZIP: ${{ env.KSU_BUNDLE_ZIP }}
           NOMOUNT_ZIP_PATH: ${{ env.NOMOUNT_MODULE_ZIP }}
@@ -402,5 +403,26 @@ jobs:
           else
             extra=()
             [[ "$DRAFT_RELEASE" == "true" ]] && extra+=(--draft)
-            gh release create "$tag" "${assets[@]}" --title "$title" --notes-file release-notes.md "${extra[@]}"
+            gh_err="$(mktemp "${RUNNER_TEMP:-/tmp}/gh-lkm-rel-err.XXXXXX")"
+            if ! gh release create "$tag" "${assets[@]}" \
+              --target "${GITHUB_SHA}" \
+              --title "$title" \
+              --notes-file release-notes.md \
+              "${extra[@]}" 2>"${gh_err}"; then
+              cat "${gh_err}" >&2
+              fallback_target="${GITHUB_REF_NAME:-main}"
+              if [[ "${fallback_target}" != "${GITHUB_SHA}" ]] && grep -qiE 'Resource not accessible by integration|HTTP 403' "${gh_err}"; then
+                echo "::warning::gh release create returned HTTP 403 for --target ${GITHUB_SHA}; retrying with --target ${fallback_target}"
+                rm -f "${gh_err}"
+                gh release create "$tag" "${assets[@]}" \
+                  --target "${fallback_target}" \
+                  --title "$title" \
+                  --notes-file release-notes.md \
+                  "${extra[@]}"
+              else
+                rm -f "${gh_err}"
+                exit 1
+              fi
+            fi
+            rm -f "${gh_err}"
           fi

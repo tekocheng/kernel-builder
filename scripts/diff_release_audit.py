@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover - direct script invocation
     sys.path.insert(0, str(ROOT))
     from scripts.gh_http import GITHUB_REPO_RE, github_headers, http_get_text
 
-AUDIT_MARKER_RE = re.compile(r"<!--\s*release-audit:(\{.*?\})\s*-->")
+AUDIT_MARKER_RE = re.compile(r"<!--\s*release-audit:\s*(\{.*?\})\s*-->")
 REPRO_MARKER_RE = re.compile(r"<!--\s*release-reproduce:(\{.*?\})\s*-->")
 KERNEL_SOURCE_ROW_RE = re.compile(
     r"\|\s*\*?\*?Kernel Source\*?\*?\s*\|\s*`([^`@|]+)@[^`|]*`\s*\(`([0-9a-fA-F]{7,40})`\)"

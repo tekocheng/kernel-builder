@@ -103,7 +103,17 @@ def prepare_lkm_release(
     checksums = [f"{sha256_file(release_dir / name)}  {name}" for name in assets]
     (release_dir / "SHA256SUMS.txt").write_text("\n".join(checksums) + "\n", encoding="utf-8")
 
-    audit_meta = json.dumps({"source": "aospa-lkm", "branch": source_branch, "entries": [{"source": "aospa-lkm"}]}, separators=(",", ":"))
+    audit_payload: dict[str, object] = {
+        "v": 1,
+        "device": "marble",
+        "source": "aospa-lkm",
+        "branch": source_branch,
+        "kernel_repo": "aospa-shadedark/android_kernel_xiaomi_sm8450",
+        "entries": [{"source": "aospa-lkm"}],
+    }
+    if common_kernel_rev and common_kernel_rev != "unavailable":
+        audit_payload["kernel_commit"] = common_kernel_rev
+    audit_meta = json.dumps(audit_payload, separators=(",", ":"), sort_keys=True).replace("--", "\\u002d\\u002d")
     lines = [
         f"## AOSPA Marble LKM ({source_branch} | r{run_number})",
         "",
@@ -149,7 +159,7 @@ def prepare_lkm_release(
         *checksums,
         "```",
         "",
-        f"<!-- release-audit: {audit_meta} -->",
+        f"<!-- release-audit:{audit_meta} -->",
         "",
     ])
 
