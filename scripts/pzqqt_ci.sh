@@ -78,56 +78,24 @@ configure_bouquet_defconfig() {
 
 stage_resolve() {
   local variant="${INPUT_VARIANT}"
-  local melt_release_zip_url melt_ak3_mode="" default_kernel_ref ak3_repo default_ak3_ref variant_label melt_choice var_melt_url var_melt_lc
-  melt_release_zip_url="$(trim_ws "${INPUT_MELT_RELEASE_ZIP_URL:-}")"
-  var_melt_url="$(trim_ws "${VAR_MELT_RELEASE_ZIP_URL:-}")"
-  var_melt_lc="${var_melt_url,,}"
+  local melt_release_zip_url="" melt_ak3_mode="" default_kernel_ref ak3_repo="Pzqqt/AnyKernel3" default_ak3_ref variant_label
 
   case "${variant}" in
     bouquet)
       default_kernel_ref="bouquet_ci"
-      ak3_repo="Pzqqt/AnyKernel3"
       default_ak3_ref="Marble-Bouquet"
       variant_label="Bouquet"
-      melt_choice="${melt_release_zip_url,,}"
-      if [[ -n "${melt_release_zip_url}" && "${melt_choice}" != "auto" && "${melt_choice}" != "none" && "${melt_choice}" != "off" && "${melt_choice}" != "osm0sis" ]]; then
-        echo "::warning::melt_release_zip_url is only used when variant=melt; ignoring it for bouquet."
-      fi
-      melt_release_zip_url=""
       ;;
     melt)
       default_kernel_ref="melt-rebase-4LazyGoogle"
+      default_ak3_ref="Marble-Melt"
       variant_label="Melt"
-      melt_choice="${melt_release_zip_url,,}"
-      if [[ "${melt_choice}" == "none" || "${melt_choice}" == "off" || "${melt_choice}" == "osm0sis" ]]; then
-        melt_release_zip_url=""
-      elif [[ -z "${melt_release_zip_url}" || "${melt_choice}" == "auto" ]]; then
-        if [[ -n "${var_melt_url}" && "${var_melt_lc}" != "auto" ]]; then
-          if [[ "${var_melt_lc}" == "none" || "${var_melt_lc}" == "off" || "${var_melt_lc}" == "osm0sis" ]]; then
-            melt_release_zip_url=""
-          else
-            melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py --resolve-url "${var_melt_url}")"
-          fi
-        else
-          melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py \
-            --resolve-url auto \
-            --repo "${GITHUB_REPOSITORY}" \
-            --repo "Pzqqt/android_kernel_xiaomi_marble" \
-            --seed-tag melt-seed \
-            --allow-missing)"
-        fi
-      else
-        melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py --resolve-url "${melt_release_zip_url}")"
-      fi
-      if [[ -n "${melt_release_zip_url}" ]]; then
-        ak3_repo="Pzqqt/AnyKernel3"
-        default_ak3_ref="Marble-Melt"
-        melt_ak3_mode="marble-melt"
-      else
-        ak3_repo="osm0sis/AnyKernel3"
-        default_ak3_ref="master"
-        melt_ak3_mode="osm0sis-menu"
-      fi
+      melt_ak3_mode="marble-melt"
+      melt_release_zip_url="$(python3 scripts/prepare_marble_melt.py \
+        --resolve-url auto \
+        --repo "${GITHUB_REPOSITORY}" \
+        --seed-tag melt-seed \
+        --seed-only)"
       ;;
     *)
       echo "::error::Unsupported variant '${variant}' (expected bouquet or melt)" >&2
@@ -531,20 +499,6 @@ stage_record_stats() {
   python3 scripts/audit_kernel.py "${audit_args[@]}" || true
 }
 
-make_melt_diff() {
-  local name="$1" target="$2" want="$3"
-  local out="pzqqt-ak3/bs_patches/${name}.p"
-  local check="${RUNNER_TEMP:-/tmp}/melt-diff-check.bin"
-  hdiffz -m-1 -SD -c-zstd-21-24 -d -f "${DIST_DIR}/Image" "${target}" "${out}" >/dev/null
-  hpatchz -f "${DIST_DIR}/Image" "${out}" "${check}" >/dev/null
-  [[ "$(sha1sum "${check}" | awk '{print $1}')" == "${want}" ]] || {
-    echo "::error::${name}.p failed hpatchz round-trip SHA-1 verification" >&2
-    exit 1
-  }
-  rm -f "${check}"
-  echo "Packed ${name}.p ($(stat -c%s "${out}") bytes)"
-}
-
 stage_package() {
   git -C pzqqt-ak3 rev-parse HEAD > release/anykernel-commit.txt 2>/dev/null || true
   gzip -cdf "${DIST_DIR}/Image" 2>/dev/null | grep -a -m1 -o 'Linux version [0-9][[:print:]]*' > release/proc-version.txt || true
@@ -575,12 +529,21 @@ stage_package() {
       mv -f "pzqqt-ak3/Bouquet-Kernel-${build_ver}-multi.zip" "pzqqt-ak3/${zip_name}"
     fi
     python3 scripts/verify_ak3_zip.py "pzqqt-ak3/${zip_name}" --kind pzqqt-7z
-  elif [[ "${MELT_AK3_MODE:-osm0sis-menu}" == "marble-melt" ]]; then
+  else
     zip_name="Glow-Kernel-${build_ver}.zip"
     local release_seed="${RUNNER_TEMP:-/tmp}/melt-release-seed.zip"
-    rm -f "${release_seed}"
-    curl -fL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors \
-      -o "${release_seed}" "${MELT_RELEASE_ZIP_URL}"
+    local seed_dl_dir="${RUNNER_TEMP:-/tmp}/melt-seed-dl"
+    rm -rf "${release_seed}" "${seed_dl_dir}"
+    if ! curl -fL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors \
+      -o "${release_seed}" "${MELT_RELEASE_ZIP_URL}"; then
+      mkdir -p "${seed_dl_dir}"
+      gh release download melt-seed --dir "${seed_dl_dir}" --pattern '*.zip'
+      local dl_zip
+      dl_zip="$(find "${seed_dl_dir}" -maxdepth 1 -type f -name '*.zip' | sort | head -n 1)"
+      [[ -n "${dl_zip}" && -s "${dl_zip}" ]] || { echo "::error::Failed to download melt-seed ZIP asset" >&2; exit 1; }
+      mv -f "${dl_zip}" "${release_seed}"
+      rm -rf "${seed_dl_dir}"
+    fi
     python3 scripts/prepare_marble_melt.py \
       --release-zip "${release_seed}" \
       --ak3-dir pzqqt-ak3 \
@@ -622,105 +585,6 @@ stage_package() {
       melt_verify+=(--require-entry bs_patches/susfs.p)
     fi
     python3 scripts/verify_ak3_zip.py "${melt_verify[@]}"
-  else
-    zip_name="Glow-Kernel-${build_ver}.zip"
-    local susfs_ver ak_string sha_stock sha_ksu sha_susfs="-"
-    susfs_ver="$(tr -d '\n' < release/susfs-version.txt 2>/dev/null || true)"
-    susfs_ver="$(printf '%s' "${susfs_ver}" | sed -E 's/^#define[[:space:]]+SUSFS_VERSION[[:space:]]+"?([^"]+)"?$/\1/')"
-    ak_string="marble Melt"
-    [[ -n "${CUSTOM_LOCALVERSION:-}" ]] && ak_string="${ak_string} (${CUSTOM_LOCALVERSION#-})"
-    ak_string="${ak_string} menu: KernelSU"
-    if [[ -s "${DIST_DIR}/Image_susfs" ]]; then
-      ak_string="${ak_string} + susfs"
-      [[ -n "${susfs_ver}" ]] && ak_string="${ak_string} ${susfs_ver}"
-    fi
-
-    AK_KERNEL_STRING="${ak_string}" \
-    AK_DEVICE_NAME_1="marble" \
-    AK_DEVICE_NAME_2="marblein" \
-      python3 scripts/render_ak3.py ak3/anykernel-patch.sh pzqqt-ak3/anykernel.sh
-
-    cp -f "${DIST_DIR}/Image" pzqqt-ak3/Image
-    mkdir -p pzqqt-ak3/bs_patches
-    sha_stock="$(sha1sum "${DIST_DIR}/Image" | awk '{print $1}')"
-    sha_ksu="$(sha1sum "${DIST_DIR}/Image_ksu" | awk '{print $1}')"
-    [[ "${sha_ksu}" != "${sha_stock}" ]] || { echo "::error::KernelSU image is identical to Stock image" >&2; exit 1; }
-    printf 'SHA1_STOCK="%s"\n' "${sha_stock}" > pzqqt-ak3/bs_patches/sha1.env
-
-    make_melt_diff "ksu" "${DIST_DIR}/Image_ksu" "${sha_ksu}"
-    if [[ -s "${DIST_DIR}/Image_susfs" ]]; then
-      sha_susfs="$(sha1sum "${DIST_DIR}/Image_susfs" | awk '{print $1}')"
-      [[ "${sha_susfs}" != "${sha_stock}" ]] || { echo "::error::SUSFS image is identical to Stock image" >&2; exit 1; }
-      make_melt_diff "ksu-susfs" "${DIST_DIR}/Image_susfs" "${sha_susfs}"
-    fi
-    printf 'ksu;KernelSU;%s;%s\n' "${sha_ksu}" "${sha_susfs}" > pzqqt-ak3/bs_patches/managers.txt
-
-    cp -f ak3/tools-extra/hpatchz ak3/tools-extra/keycheck pzqqt-ak3/tools/
-    chmod 755 pzqqt-ak3/tools/hpatchz pzqqt-ak3/tools/keycheck
-    if [[ -f pzqqt-kernel/out/.config && -f ak3/extras/ntsync.sh ]] && grep -Eq '^CONFIG_NTSYNC=y$' pzqqt-kernel/out/.config; then
-      mkdir -p pzqqt-ak3/extras
-      cp -f ak3/extras/ntsync.sh pzqqt-ak3/extras/ntsync.sh
-      chmod 755 pzqqt-ak3/extras/ntsync.sh
-    fi
-    if [[ "${ENABLE_POST_BOOT_TWEAKS:-false}" == "true" && -f pzqqt-kernel/out/.config ]]; then
-      local has_mglru=0 has_bbr=0 has_zstd=0 has_lz4=0
-      grep -Eq '^CONFIG_LRU_GEN=y$' pzqqt-kernel/out/.config && has_mglru=1
-      grep -Eq '^CONFIG_TCP_CONG_BBR=y$' pzqqt-kernel/out/.config && has_bbr=1
-      if grep -Eq '^CONFIG_ZRAM=(y|m)$' pzqqt-kernel/out/.config; then
-        grep -Eq '^CONFIG_(CRYPTO_ZSTD|ZRAM_DEF_COMP_ZSTD)=(y|m)$' pzqqt-kernel/out/.config && has_zstd=1
-        grep -Eq '^CONFIG_(CRYPTO_LZ4|ZRAM_DEF_COMP_LZ4)=(y|m)$' pzqqt-kernel/out/.config && has_lz4=1
-      fi
-      if (( has_mglru + has_bbr + has_zstd + has_lz4 > 0 )); then
-        mkdir -p pzqqt-ak3/extras
-        printf 'HAS_MGLRU=%s\nHAS_BBR=%s\nHAS_ZSTD=%s\nHAS_LZ4=%s\n' \
-          "${has_mglru}" "${has_bbr}" "${has_zstd}" "${has_lz4}" > pzqqt-ak3/extras/tweaks.env
-      fi
-    fi
-    if [[ -f ak3/restore-boot.sh && -f pzqqt-ak3/META-INF/com/google/android/update-binary && -f pzqqt-ak3/META-INF/com/google/android/updater-script ]]; then
-      mkdir -p pzqqt-ak3/extras/restore/META-INF/com/google/android
-      cp -f pzqqt-ak3/META-INF/com/google/android/update-binary pzqqt-ak3/extras/restore/META-INF/com/google/android/update-binary
-      cp -f pzqqt-ak3/META-INF/com/google/android/updater-script pzqqt-ak3/extras/restore/META-INF/com/google/android/updater-script
-      chmod 755 pzqqt-ak3/extras/restore/META-INF/com/google/android/update-binary
-      AK_KERNEL_STRING="Restore Original Kernel (marble)" \
-      AK_DEVICE_NAME_1="marble" \
-      AK_DEVICE_NAME_2="marblein" \
-        python3 scripts/render_ak3.py ak3/restore-boot.sh pzqqt-ak3/extras/restore/anykernel.sh
-      chmod 755 pzqqt-ak3/extras/restore/anykernel.sh
-      local pzqqt_user_lc="${KBUILD_BUILD_USER:-}"
-      pzqqt_user_lc="${pzqqt_user_lc,,}"
-      if [[ -n "${KBUILD_BUILD_USER:-}" && -n "${KBUILD_BUILD_HOST:-}" && "${pzqqt_user_lc}" != "kleaf" && "${pzqqt_user_lc}" != "android-build" && "${pzqqt_user_lc}" != "build-user" && "${pzqqt_user_lc}" != "root" ]]; then
-        printf '%s@%s\n' "${KBUILD_BUILD_USER}" "${KBUILD_BUILD_HOST}" > pzqqt-ak3/extras/restore/builder-identity.txt
-      fi
-    fi
-    if [[ -f ak3/extras/kb-check.sh ]]; then
-      mkdir -p pzqqt-ak3/extras
-      cp -f ak3/extras/kb-check.sh pzqqt-ak3/extras/kb-check.sh
-      chmod 755 pzqqt-ak3/extras/kb-check.sh
-    fi
-    rm -rf pzqqt-ak3/.git pzqqt-ak3/README.md "pzqqt-ak3/"*.placeholder
-    (
-      cd pzqqt-ak3
-      zip -r9 "${zip_name}" . -x '.git/*'
-    )
-    unzip -tq "pzqqt-ak3/${zip_name}" >/dev/null
-    listing="$(unzip -Z1 "pzqqt-ak3/${zip_name}")"
-    for required in anykernel.sh META-INF/com/google/android/update-binary \
-      META-INF/com/google/android/updater-script tools/ak3-core.sh tools/busybox \
-      tools/magiskboot tools/hpatchz tools/keycheck Image \
-      bs_patches/sha1.env bs_patches/managers.txt bs_patches/ksu.p; do
-      grep -Fxq "${required}" <<< "${listing}" || { echo "::error::ZIP missing ${required}" >&2; exit 1; }
-    done
-    if [[ "${sha_susfs}" != "-" ]]; then
-      grep -Fxq "bs_patches/ksu-susfs.p" <<< "${listing}" || { echo "::error::ZIP missing bs_patches/ksu-susfs.p" >&2; exit 1; }
-    fi
-    local -a osm_verify=(
-      "pzqqt-ak3/${zip_name}"
-      --kind menu
-      --post-boot-tweaks "${ENABLE_POST_BOOT_TWEAKS:-false}"
-    )
-    [[ -f ak3/restore-boot.sh ]] && osm_verify+=(--expect-restore)
-    [[ -f pzqqt-kernel/out/.config ]] && osm_verify+=(--config-file pzqqt-kernel/out/.config)
-    python3 scripts/verify_ak3_zip.py "${osm_verify[@]}"
   fi
 
   [[ -s "pzqqt-ak3/${zip_name}" ]] || { echo "::error::Missing ${zip_name}" >&2; exit 1; }
@@ -734,7 +598,7 @@ stage_package() {
         [[ -d "${mdir}" ]] && audit_refresh+=(--modules-dir "${mdir}")
       done
       [[ -d "${DIST_DIR}/devicetree" ]] && audit_refresh+=(--dtbs-dir "${DIST_DIR}/devicetree")
-    elif [[ "${MELT_AK3_MODE:-}" == "marble-melt" ]]; then
+    else
       [[ -d pzqqt-ak3/_modules_hyperos ]] && audit_refresh+=(--modules-dir pzqqt-ak3/_modules_hyperos)
       [[ -d pzqqt-ak3/_dtb ]] && audit_refresh+=(--dtbs-dir pzqqt-ak3/_dtb)
     fi

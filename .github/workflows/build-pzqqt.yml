@@ -1,12 +1,10 @@
 name: Build Kernel Bouquet / Melt
 
 # Unified workflow for Pzqqt/android_kernel_xiaomi_marble (Bouquet & Melt).
-# Bouquet is packed with Pzqqt/AnyKernel3 (Marble-Bouquet: modules + DTB via
-# make_package.py). Melt defaults to osm0sis/AnyKernel3 + ak3/anykernel-patch.sh
-# (safe boot-image HDiffPatch menu) because Pzqqt/AnyKernel3@Marble-Melt only
-# tracks 11-byte placeholder files; when melt_release_zip_url is provided, Melt
-# switches to Pzqqt/AnyKernel3@Marble-Melt and seeds real HyperOS modules + DTB
-# from that release ZIP via scripts/prepare_marble_melt.py.
+# Bouquet is packed with Pzqqt/AnyKernel3@Marble-Bouquet (modules + DTB via
+# make_package.py). Melt is packed with Pzqqt/AnyKernel3@Marble-Melt and seeds
+# real HyperOS modules + DTB from the ZIP uploaded to this repository's
+# 'melt-seed' GitHub Release via scripts/prepare_marble_melt.py.
 
 on:
   workflow_dispatch:
@@ -23,13 +21,9 @@ on:
         type: string
         default: ""
       ak3_ref:
-        description: "AnyKernel3 branch, tag, or commit (blank: Marble-Bouquet for bouquet, Marble-Melt for melt with release ZIP URL, or master on osm0sis/AnyKernel3)"
+        description: "AnyKernel3 branch, tag, or commit (blank: Marble-Bouquet for bouquet, Marble-Melt for melt)"
         type: string
         default: ""
-      melt_release_zip_url:
-        description: "Melt only: 'auto' (searches this repo's Releases tag 'melt-seed' / Melt|Glow ZIP, then Pzqqt; falls back to osm0sis menu), 'none' (force osm0sis menu), or an HTTPS ZIP URL"
-        type: string
-        default: "auto"
       kernel_name:
         description: "Optional custom uname localversion (e.g. -MyKernel; leave blank for default -Bouquet or -Melt)"
         type: string
@@ -89,7 +83,7 @@ on:
         type: boolean
         default: false
       post_boot_tweaks:
-        description: "Bundle optional AnyKernel3 Vol+/Vol- post-boot tweaks prompt (MGLRU, TCP BBR, ZRAM; Melt osm0sis fallback only — ignored by native Melt/Bouquet AK3)"
+        description: "Reserved compatibility flag for Telegram/preset dispatch (ignored by native Pzqqt AnyKernel3)"
         type: boolean
         default: false
       draft_release:
@@ -135,8 +129,6 @@ jobs:
           INPUT_VARIANT: ${{ inputs.variant }}
           INPUT_KERNEL_REF: ${{ inputs.kernel_ref }}
           INPUT_AK3_REF: ${{ inputs.ak3_ref }}
-          INPUT_MELT_RELEASE_ZIP_URL: ${{ inputs.melt_release_zip_url }}
-          VAR_MELT_RELEASE_ZIP_URL: ${{ vars.MELT_RELEASE_ZIP_URL }}
           INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
           INPUT_EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
           INPUT_TOOLCHAIN: ${{ inputs.toolchain || 'llvm-slim-23.1.7' }}
@@ -256,6 +248,7 @@ jobs:
 
       - name: Package AnyKernel3 ZIP
         env:
+          GH_TOKEN: ${{ github.token }}
           INPUT_KSU_REF: ${{ inputs.ksu_ref }}
         run: bash scripts/pzqqt_ci.sh package
 

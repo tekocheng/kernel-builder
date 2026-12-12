@@ -29,7 +29,7 @@ Configure optional features in **Settings → Secrets and variables → Actions*
 2. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (supports comma-separated targets and `chat_id:topic_id` for forum supergroups).
 3. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
 4. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
-5. *(Optional — Full HyperOS Melt Flasher)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a Release tagged `melt-seed` (auto-discovered by `build-pzqqt.yml`).
+5. *(Required for HyperOS Melt)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a published Release tagged `melt-seed` in your repository (`build-pzqqt.yml` pulls it automatically).
 6. Open **Actions**, choose a workflow below, and click **Run workflow**.
 
 ---
@@ -74,7 +74,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 ### Pzqqt `Bouquet / Melt` (`build-pzqqt.yml`)
 1. Resolves variant defaults, `susfs` channel (`latest`, `stable`, or `none`) from `config/patch.json`, selected `toolchain` (default `llvm-slim-23.1.7`), and HDiffPatch from `config/runner.json`.
 2. Compiles Stock + modules, plain KernelSU (`ksu_ref`), and optional KernelSU + SUSFS (auto-pinning official `tiann/KernelSU` when `susfs=stable` and `ksu_ref=main`, re-applying `patches/` cleanly across variants, and verifying `CONFIG_KSU` / `CONFIG_KSU_SUSFS` post-`olddefconfig`).
-3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Glow-Kernel-*.zip` — with `melt_release_zip_url=auto` by default, searching your repository's Releases (preferring tag `melt-seed` and matching `Melt*.zip` / `Glow*.zip`, or `vars.MELT_RELEASE_ZIP_URL`) before falling back to `Pzqqt/android_kernel_xiaomi_marble` or `osm0sis/AnyKernel3` boot-image menu mode.
+3. Packages `Bouquet-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Bouquet`) or `Glow-Kernel-*.zip` (`Pzqqt/AnyKernel3@Marble-Melt`, seeded strictly from the `.zip` uploaded to your repository's `melt-seed` Release).
 
 ---
 
@@ -97,7 +97,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 | Variant | Repository / Branch | Packaging | Target ROM | Toolchain |
 | --- | --- | --- | --- | --- |
 | `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | `Pzqqt/AnyKernel3` (`Marble-Bouquet`, DTB + modules) | AOSP | `llvm-slim-23.1.7` |
-| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | `Pzqqt/AnyKernel3` (`Marble-Melt`, modules + DTB) via `melt-seed`, falling back to `osm0sis/AnyKernel3` | HyperOS | `llvm-slim-23.1.7` |
+| `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | `Pzqqt/AnyKernel3` (`Marble-Melt`, modules + DTB) via `melt-seed` | HyperOS | `llvm-slim-23.1.7` |
 
 > **Match your ROM:** Flash AOSP/LOS kernels (including `bouquet`) only on AOSP/LOS-based ROMs, and `melt` only on HyperOS.
 

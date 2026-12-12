@@ -47,7 +47,7 @@ except ImportError:  # pragma: no cover - direct script invocation
 DEFAULT_MELT_RELEASES_REPO = "Pzqqt/android_kernel_xiaomi_marble"
 DEFAULT_MELT_SEED_TAG = "melt-seed"
 MELT_ASSET_RE = re.compile(r"^(?:Melt|Glow).*\.zip$", re.IGNORECASE)
-MELT_DISABLE_VALUES = frozenset({"none", "off", "osm0sis"})
+MELT_DISABLE_VALUES = frozenset({"none", "off"})
 
 REQUIRED_NESTED_ARCHIVES = ("_modules_hyperos.7z", "_dtb.7z")
 REQUIRED_LOAD_FILES = (
@@ -127,11 +127,17 @@ def fetch_github_release_by_tag(repo: str, tag: str) -> dict | None:
         raise PrepareError(f"Failed to query GitHub release tag {clean_tag!r} for {repo}: {exc}") from exc
 
 
-def _pick_melt_asset_url(releases: list[dict], *, seed_tag: str = DEFAULT_MELT_SEED_TAG) -> str:
+def _pick_melt_asset_url(
+    releases: list[dict],
+    *,
+    seed_tag: str = DEFAULT_MELT_SEED_TAG,
+    seed_only: bool = False,
+) -> str:
     """Pick a Melt/Glow flasher ZIP URL from non-draft GitHub releases.
 
     Pass 1 prefers a dedicated `seed_tag` release (e.g. `melt-seed`) and accepts any `.zip`
-    asset uploaded there. Pass 2 scans all non-draft releases for `Melt*.zip` or `Glow*.zip`.
+    asset uploaded there. Unless `seed_only=True`, Pass 2 scans all non-draft releases for
+    `Melt*.zip` or `Glow*.zip`.
     """
     non_drafts = [rel for rel in releases if isinstance(rel, dict) and not rel.get("draft")]
     clean_tag = seed_tag.strip().lower()
@@ -147,10 +153,11 @@ def _pick_melt_asset_url(releases: list[dict], *, seed_tag: str = DEFAULT_MELT_S
                 if name.lower().endswith(".zip") and dl_url:
                     return validate_release_zip_url(dl_url)
 
+    if seed_only:
+        return ""
+
     for release in non_drafts:
         body = str(release.get("body") or "")
-        # Skip fallback osm0sis-menu Melt releases in Pass 2 so a repo without melt-seed
-        # does not self-poison future auto-discovery runs.
         if "(boot-image menu)" in body or "osm0sis/AnyKernel3" in body:
             continue
         for asset in release.get("assets") or []:
@@ -168,11 +175,12 @@ def resolve_latest_melt_release_zip_url(
     *,
     repos: list[str] | tuple[str, ...] | None = None,
     seed_tag: str = DEFAULT_MELT_SEED_TAG,
+    seed_only: bool = False,
     allow_missing: bool = False,
     fetcher: Callable[[str], list[dict]] = fetch_github_releases,
     tag_fetcher: Callable[[str, str], dict | None] | None = None,
 ) -> str:
-    """Resolve the newest non-draft Melt/Glow flasher ZIP asset URL from GitHub Releases."""
+    """Resolve the Melt/Glow flasher ZIP asset URL from GitHub Releases."""
     raw_repos = list(repos) if repos else [repo]
     candidates: list[str] = []
     for item in raw_repos:
@@ -199,9 +207,11 @@ def resolve_latest_melt_release_zip_url(
                 print(f"::warning::{exc}", file=sys.stderr)
                 seed_release = None
             if seed_release is not None:
-                matched = _pick_melt_asset_url([seed_release], seed_tag=seed_tag)
+                matched = _pick_melt_asset_url([seed_release], seed_tag=seed_tag, seed_only=True)
                 if matched:
                     return matched
+            if seed_only:
+                continue
 
         try:
             releases = fetcher(candidate)
@@ -211,17 +221,20 @@ def resolve_latest_melt_release_zip_url(
                 print(f"::warning::{exc}", file=sys.stderr)
                 continue
             raise
-        matched = _pick_melt_asset_url(releases, seed_tag=seed_tag)
+        matched = _pick_melt_asset_url(releases, seed_tag=seed_tag, seed_only=seed_only)
         if matched:
             return matched
 
     searched = ", ".join(candidates)
-    detail = f"No Melt/Glow flasher ZIP asset found in GitHub releases of {searched}"
-    if allow_missing:
-        print(
-            f"::warning::{detail}; falling back to osm0sis/AnyKernel3 boot-image menu mode.",
-            file=sys.stderr,
+    if seed_only and clean_seed_tag:
+        detail = (
+            f"No .zip asset found in published GitHub release tag '{clean_seed_tag}' of {searched}. "
+            f"Upload a Melt/Glow flasher ZIP to a published release tagged '{clean_seed_tag}' first."
         )
+    else:
+        detail = f"No Melt/Glow flasher ZIP asset found in GitHub releases of {searched}"
+    if allow_missing:
+        print(f"::warning::{detail}", file=sys.stderr)
         return ""
     if errors:
         detail = f"{detail} ({'; '.join(errors)})"
@@ -234,11 +247,12 @@ def resolve_release_zip_url(
     repo: str = DEFAULT_MELT_RELEASES_REPO,
     repos: list[str] | tuple[str, ...] | None = None,
     seed_tag: str = DEFAULT_MELT_SEED_TAG,
+    seed_only: bool = False,
     allow_missing: bool = False,
     fetcher: Callable[[str], list[dict]] = fetch_github_releases,
     tag_fetcher: Callable[[str, str], dict | None] | None = None,
 ) -> str:
-    """Resolve 'auto' to the latest Melt/Glow release ZIP URL, or validate an explicit HTTPS URL."""
+    """Resolve 'auto' to the Melt/Glow seed release ZIP URL, or validate an explicit HTTPS URL."""
     val = raw_value.strip()
     if not val or val.lower() in MELT_DISABLE_VALUES:
         return ""
@@ -247,6 +261,7 @@ def resolve_release_zip_url(
             repo=repo,
             repos=repos,
             seed_tag=seed_tag,
+            seed_only=seed_only,
             allow_missing=allow_missing,
             fetcher=fetcher,
             tag_fetcher=tag_fetcher,
@@ -562,7 +577,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--seed-tag",
         default=DEFAULT_MELT_SEED_TAG,
-        help="Preferred release tag (e.g. melt-seed) whose .zip asset is picked first",
+        help="Release tag (e.g. melt-seed) whose .zip asset is used as the Melt seed",
+    )
+    parser.add_argument(
+        "--seed-only",
+        action="store_true",
+        help="Require a published release matching --seed-tag with a .zip asset (do not scan other releases)",
     )
     parser.add_argument(
         "--allow-missing",
@@ -587,6 +607,7 @@ def main(argv: list[str] | None = None) -> int:
                     repo=args.releases_repo,
                     repos=args.repos,
                     seed_tag=args.seed_tag,
+                    seed_only=args.seed_only,
                     allow_missing=args.allow_missing,
                 )
             )

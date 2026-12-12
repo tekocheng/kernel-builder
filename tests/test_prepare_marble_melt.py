@@ -366,8 +366,10 @@ class PrepareMarbleMeltTests(unittest.TestCase):
         self.assertEqual(prep.resolve_release_zip_url("AUTO", fetcher=fake_fetch), expected)
         self.assertEqual(prep.resolve_release_zip_url(expected, fetcher=fake_fetch), expected)
         self.assertEqual(prep.resolve_release_zip_url("", fetcher=fake_fetch), "")
-        for off_val in ("none", "OFF", "osm0sis"):
+        for off_val in ("none", "OFF"):
             self.assertEqual(prep.resolve_release_zip_url(off_val, fetcher=fake_fetch), "")
+        with self.assertRaises(prep.PrepareError):
+            prep.resolve_release_zip_url("osm0sis", fetcher=fake_fetch)
 
         with self.assertRaises(prep.PrepareError):
             prep.resolve_release_zip_url("auto", fetcher=lambda _repo: [{"draft": False, "assets": []}])
@@ -476,6 +478,79 @@ class PrepareMarbleMeltTests(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertEqual(found["tag_name"], "melt-seed")
         self.assertIsNone(gh_http.fetch_github_release_by_tag("tekocheng/kernel-builder", "missing-tag", getter=mock_getter))
+
+    def test_resolve_release_zip_url_seed_only_requires_melt_seed_tag(self) -> None:
+        seed_url = "https://github.com/tekocheng/kernel-builder/releases/download/melt-seed/any-uploaded-seed.zip"
+        other_url = "https://github.com/tekocheng/kernel-builder/releases/download/marble-melt-r1/Glow-Kernel-r1.zip"
+
+        # Succeeds via direct tag lookup when melt-seed has any .zip asset
+        resolved_direct = prep.resolve_release_zip_url(
+            "auto",
+            repos=["tekocheng/kernel-builder"],
+            seed_tag="melt-seed",
+            seed_only=True,
+            fetcher=lambda _repo: [],
+            tag_fetcher=lambda repo, tag: (
+                {
+                    "tag_name": "melt-seed",
+                    "draft": False,
+                    "assets": [{"name": "any-uploaded-seed.zip", "browser_download_url": seed_url}],
+                }
+                if repo == "tekocheng/kernel-builder" and tag == "melt-seed"
+                else None
+            ),
+        )
+        self.assertEqual(resolved_direct, seed_url)
+
+        # Succeeds via paginated list scan when using list fetcher directly
+        resolved_list = prep.resolve_release_zip_url(
+            "auto",
+            repos=["tekocheng/kernel-builder"],
+            seed_tag="melt-seed",
+            seed_only=True,
+            fetcher=lambda _repo: [
+                {
+                    "tag_name": "marble-melt-r1",
+                    "draft": False,
+                    "assets": [{"name": "Glow-Kernel-r1.zip", "browser_download_url": other_url}],
+                },
+                {
+                    "tag_name": "melt-seed",
+                    "draft": False,
+                    "assets": [{"name": "any-uploaded-seed.zip", "browser_download_url": seed_url}],
+                },
+            ],
+        )
+        self.assertEqual(resolved_list, seed_url)
+
+        # Direct tag miss skips paginated list scan and fails fast in seed_only mode
+        list_calls: list[str] = []
+        with self.assertRaisesRegex(prep.PrepareError, "melt-seed"):
+            prep.resolve_release_zip_url(
+                "auto",
+                repos=["tekocheng/kernel-builder"],
+                seed_tag="melt-seed",
+                seed_only=True,
+                fetcher=lambda repo: (list_calls.append(repo), [])[1],
+                tag_fetcher=lambda _repo, _tag: None,
+            )
+        self.assertEqual(list_calls, [])
+
+        # Ignores non-melt-seed releases even when they contain Melt/Glow ZIPs and fails fast
+        with self.assertRaisesRegex(prep.PrepareError, "melt-seed"):
+            prep.resolve_release_zip_url(
+                "auto",
+                repos=["tekocheng/kernel-builder"],
+                seed_tag="melt-seed",
+                seed_only=True,
+                fetcher=lambda _repo: [
+                    {
+                        "tag_name": "marble-melt-r1",
+                        "draft": False,
+                        "assets": [{"name": "Glow-Kernel-r1.zip", "browser_download_url": other_url}],
+                    }
+                ],
+            )
 
 
 if __name__ == "__main__":
