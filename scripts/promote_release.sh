@@ -65,7 +65,8 @@ if not zips:
     raise SystemExit("No flashable .zip asset found on release")
 
 def strip_urls(val: str) -> str:
-    # Remove markdown links [label](url) -> label and bare https:// URLs
+    # Drop GitHub links cleanly; keep non-GitHub labels clean without trailing "APK:" debris.
+    val = re.sub(r"·?\s*APK:\s*\[[^\]]+\]\(https?://[^)]+\)", "", val, flags=re.I)
     val = re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", val)
     val = re.sub(r"https?://\S+", "", val)
     val = re.sub(r"\s+", " ", val).strip(" ·|-")
@@ -82,6 +83,7 @@ extra_lines: list[str] = []
 for label, pat in (
     ("Manager", r"\|\s*\*?\*?(?:Root\s+manager|Manager)\*?\*?\s*\|\s*([^|\n]+)\|"),
     ("SUSFS", r"\|\s*\*?\*?SUSFS\*?\*?\s*\|\s*([^|\n]+)\|"),
+    ("Extra Patches", r"\|\s*\*?\*?Extra\s+Patches\*?\*?\s*\|\s*([^|\n]+)\|"),
     ("NoMount", r"\|\s*\*?\*?NoMount\*?\*?\s*\|\s*([^|\n]+)\|"),
     ("Droidspaces", r"\|\s*\*?\*?Droidspaces\*?\*?\s*\|\s*([^|\n]+)\|"),
     ("Extra Kconfig", r"\|\s*\*?\*?Extra\s+Kconfig\*?\*?\s*\|\s*([^|\n]+)\|"),
