@@ -7,6 +7,9 @@
   <meta name="description" content="Automated Android kernel releases with SHA-256, FKM OTA JSON, QR &amp; SLSA provenance" />
   <meta property="og:title" content="Kernel Hub — Automated Android Kernel Releases" />
   <meta property="og:description" content="Automated Android kernel releases with SHA-256, FKM OTA JSON, QR &amp; SLSA provenance" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -25,6 +28,8 @@
 
     <nav class="tabs" aria-label="Hub sections">
       <button id="tab-releases" class="tab-btn active" type="button">Releases</button>
+      <button id="tab-wizard" class="tab-btn" type="button">Install Wizard</button>
+      <button id="tab-compare" class="tab-btn" type="button">Compare Releases</button>
       <button id="tab-stats" class="tab-btn" type="button">Build Stats</button>
       <button id="tab-composer" class="tab-btn" type="button">Build Composer</button>
       <button id="tab-catalog" class="tab-btn" type="button">Trees &amp; Presets</button>
@@ -51,6 +56,95 @@
       </div>
 
       <main id="releases-grid" class="grid"></main>
+    </div>
+
+    <div id="panel-wizard" class="hidden">
+      <section class="card wizard-card" aria-label="Guided Install Wizard">
+        <div class="card-top">
+          <div>
+            <h2 class="card-title">Guided Install Wizard</h2>
+            <p class="composer-sub">Match your device, ROM, root manager, and optional <code>uname -r</code> output to get the exact compatible release, SHA-256 verification command, and flashing steps.</p>
+          </div>
+          <div class="asset-actions">
+            <button id="wiz-reset" class="btn" type="button">Reset</button>
+          </div>
+        </div>
+
+        <div class="wizard-form-grid">
+          <label class="field">
+            <span class="field-label">Target Device</span>
+            <select id="wiz-device" class="input-ctrl">
+              <option value="marble">marble</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="field-label">ROM / Kernel Family</span>
+            <select id="wiz-rom" class="input-ctrl">
+              <option value="AOSPA">AOSPA (Paranoid Android)</option>
+              <option value="AOSPA LKM">AOSPA LKM (Stock Kernel Module)</option>
+              <option value="Evolution X">Evolution X</option>
+              <option value="PixelOS">PixelOS</option>
+              <option value="LineageOS">LineageOS</option>
+              <option value="crDroid">crDroid</option>
+              <option value="InfinityX">InfinityX</option>
+              <option value="Lunaris">Lunaris</option>
+              <option value="Bouquet">Bouquet (Pzqqt AOSP)</option>
+              <option value="Melt">Melt (Pzqqt HyperOS)</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Root Manager</span>
+            <select id="wiz-manager" class="input-ctrl">
+              <option value="Any">Any available manager</option>
+              <option value="KernelSU-Next">KernelSU-Next</option>
+              <option value="KernelSU">KernelSU</option>
+              <option value="SukiSU">SukiSU</option>
+              <option value="BakaSU">BakaSU</option>
+              <option value="Menu">Menu (Vol+/Vol- selector)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="wiz-uname-bar">
+          <label class="field">
+            <span class="field-label">Optional current kernel (<code>uname -r</code>)</span>
+            <input id="wiz-uname" class="input-ctrl mono-input" type="text" placeholder="e.g. 5.10.226-calcite-g1a2b3c4d5e6f or 5.10.233-android12-9" maxlength="140" />
+          </label>
+          <div id="wiz-uname-status" class="meta-line">Tip: Run <code>uname -r</code> in Termux to auto-match exact AOSPA LKM commits or verify kernel series compatibility.</div>
+        </div>
+
+        <div id="wiz-result" class="wiz-result"></div>
+      </section>
+    </div>
+
+    <div id="panel-compare" class="hidden">
+      <section class="card compare-card" aria-label="Side-by-Side Release Comparison">
+        <div class="card-top">
+          <div>
+            <h2 class="card-title">Side-by-Side Release Comparison</h2>
+            <p class="composer-sub">Compare kernel image size deltas, ZIP size shifts, KMI symbol ABI status, and enabled feature flags between any two releases.</p>
+          </div>
+          <div class="asset-actions">
+            <button id="cmp-swap-btn" class="btn" type="button">Swap A &harr; B</button>
+            <button id="cmp-share-btn" class="btn btn-primary" type="button">Copy Compare Link</button>
+          </div>
+        </div>
+
+        <div class="compare-toolbar">
+          <label class="field">
+            <span class="field-label">Baseline (Release A)</span>
+            <select id="cmp-rel-a" class="input-ctrl"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">Target (Release B)</span>
+            <select id="cmp-rel-b" class="input-ctrl"></select>
+          </label>
+        </div>
+
+        <div id="compare-result" class="compare-result"></div>
+      </section>
     </div>
 
     <div id="panel-stats" class="hidden">
