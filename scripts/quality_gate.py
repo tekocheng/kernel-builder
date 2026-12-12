@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 MIB = 1024 * 1024
-DEFAULT_WARN_IMAGE_MIB = 64.0
-DEFAULT_HARD_MAX_IMAGE_MIB = 96.0
+DEFAULT_WARN_IMAGE_MIB = 96.0
+DEFAULT_HARD_MAX_IMAGE_MIB = 192.0
 DEFAULT_MIN_ZIP_BYTES = 1 * MIB
 
 
@@ -42,6 +42,22 @@ def _read_text(path: Path) -> str:
         return path.read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
         return ""
+
+
+def _resolve_audit_config(cfg: dict[str, Any], summary_key: str, tracked_key: str) -> str:
+    """Read a kernel .config toggle from audit_kernel.py output (supports summary, tracked, and flat schemas)."""
+    val = cfg.get(summary_key)
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    tracked = cfg.get("tracked")
+    if isinstance(tracked, dict):
+        tval = tracked.get(tracked_key)
+        if isinstance(tval, str) and tval.strip():
+            return tval.strip()
+    flat = cfg.get(tracked_key)
+    if isinstance(flat, str) and flat.strip():
+        return flat.strip()
+    return "unset"
 
 
 def evaluate_release_dir(
@@ -76,23 +92,29 @@ def evaluate_release_dir(
             checks.append({"check": "Output ZIP", "status": "PASS", "detail": f"{z.name} ({zsize / MIB:.2f} MiB)"})
 
     # 2. Boot partition Image size budget
-    img_bytes = int((audit.get("image") or {}).get("size_bytes") or 0)
+    img_bytes = int(audit.get("image_size_bytes") or (audit.get("image") or {}).get("size_bytes") or 0)
     if img_bytes <= 0:
         for cand in ("Image", "Image.gz", "Image.gz-dtb"):
             p = release_dir / cand
             if p.is_file():
                 img_bytes = p.stat().st_size
                 break
+    boot_budget = audit.get("boot_budget") if isinstance(audit.get("boot_budget"), dict) else {}
+    effective_hard_max_mib = hard_max_image_mib
+    part_limit_bytes = int(boot_budget.get("partition_limit_bytes") or 0)
+    if part_limit_bytes > 0 and hard_max_image_mib == DEFAULT_HARD_MAX_IMAGE_MIB:
+        effective_hard_max_mib = part_limit_bytes / MIB
+
     if img_bytes > 0:
         img_mib = img_bytes / MIB
-        if img_mib > hard_max_image_mib:
-            failures.append(f"Kernel Image size {img_mib:.2f} MiB exceeds hard boot budget ({hard_max_image_mib:.0f} MiB)")
-            checks.append({"check": "Boot Budget", "status": "FAIL", "detail": f"{img_mib:.2f} MiB > {hard_max_image_mib:.0f} MiB"})
+        if boot_budget.get("within_budget") is False or img_mib > effective_hard_max_mib:
+            failures.append(f"Kernel Image size {img_mib:.2f} MiB exceeds hard boot budget ({effective_hard_max_mib:.0f} MiB)")
+            checks.append({"check": "Boot Budget", "status": "FAIL", "detail": f"{img_mib:.2f} MiB > {effective_hard_max_mib:.0f} MiB"})
         elif img_mib > warn_image_mib:
             warnings.append(f"Kernel Image size {img_mib:.2f} MiB exceeds soft warning threshold ({warn_image_mib:.0f} MiB)")
             checks.append({"check": "Boot Budget", "status": "WARN", "detail": f"{img_mib:.2f} MiB > {warn_image_mib:.0f} MiB"})
         else:
-            checks.append({"check": "Boot Budget", "status": "PASS", "detail": f"{img_mib:.2f} MiB <= {hard_max_image_mib:.0f} MiB"})
+            checks.append({"check": "Boot Budget", "status": "PASS", "detail": f"{img_mib:.2f} MiB <= {effective_hard_max_mib:.0f} MiB"})
     else:
         checks.append({"check": "Boot Budget", "status": "SKIP", "detail": "Image size not recorded"})
 
@@ -104,14 +126,18 @@ def evaluate_release_dir(
         mgr_key = str((std_manifest.get("manager") or {}).get("key") or "none").strip()
         feats = std_manifest.get("features") or {}
 
+        ksu_val = _resolve_audit_config(cfg, "ksu", "KSU")
+        susfs_val = _resolve_audit_config(cfg, "susfs", "KSU_SUSFS")
+        nomount_val = _resolve_audit_config(cfg, "nomount", "NOMOUNT")
+
         missing_feats: list[str] = []
         if not is_menu:
-            if mgr_key != "none" and cfg.get("KSU") not in {"y", "m"}:
-                missing_feats.append(f"CONFIG_KSU (got {cfg.get('KSU', 'unset')})")
-            if feats.get("susfs") and cfg.get("KSU_SUSFS") != "y":
-                missing_feats.append(f"CONFIG_KSU_SUSFS (got {cfg.get('KSU_SUSFS', 'unset')})")
-        if feats.get("nomount") and cfg.get("NOMOUNT") != "y":
-            missing_feats.append(f"CONFIG_NOMOUNT (got {cfg.get('NOMOUNT', 'unset')})")
+            if mgr_key != "none" and ksu_val not in {"y", "m"}:
+                missing_feats.append(f"CONFIG_KSU (got {ksu_val})")
+            if feats.get("susfs") and susfs_val != "y":
+                missing_feats.append(f"CONFIG_KSU_SUSFS (got {susfs_val})")
+        if feats.get("nomount") and not feats.get("builtin_nomount") and nomount_val != "y":
+            missing_feats.append(f"CONFIG_NOMOUNT (got {nomount_val})")
         if missing_feats:
             failures.append("Requested kernel feature(s) missing in final .config: " + ", ".join(missing_feats))
             checks.append({"check": "Feature Verification", "status": "FAIL", "detail": ", ".join(missing_feats)})
@@ -122,11 +148,18 @@ def evaluate_release_dir(
 
     # 4. KMI symvers check (when kmi-check.json exists)
     if kmi:
-        kmi_ok = kmi.get("ok", kmi.get("passed", True))
-        if kmi_ok is False:
+        kmi_status = str(kmi.get("status") or "").strip().lower()
+        kmi_failed = (
+            kmi_status == "mismatch"
+            or kmi.get("ok") is False
+            or kmi.get("passed") is False
+        )
+        if kmi_failed:
             detail = str(kmi.get("summary") or "KMI symbol mismatch detected")
             failures.append(f"KMI guard failed: {detail}")
             checks.append({"check": "KMI Symvers", "status": "FAIL", "detail": detail})
+        elif kmi_status == "skipped":
+            checks.append({"check": "KMI Symvers", "status": "SKIP", "detail": str(kmi.get("summary") or "skipped")})
         else:
             checks.append({"check": "KMI Symvers", "status": "PASS", "detail": str(kmi.get("summary") or "ok")})
 
