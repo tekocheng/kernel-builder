@@ -2822,6 +2822,8 @@ function helpText() {
     "- /cancel <run_id> — Cancel a running workflow",
     "- /rebuild <tag|run_id> [susfs=...] [manager=...] [kconfig=...] [dry] — Rebuild a previous release",
     "- /dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...] — Fast patch & config check",
+    "- /testsusfs [rom] [manager] [susfs=latest|stable] [susfs_ref=<sha>] [ksu_ref=<sha>] — Fast ~60s SUSFS patch sandbox",
+    "- /matrix [both|latest|stable] — Fast ROM x Manager x SUSFS compatibility matrix",
     "- /id — Show your numeric Telegram User ID (for TELEGRAM_ADMIN_CHAT_ID)",
     "",
     "Quick dispatch:",
@@ -2832,6 +2834,79 @@ function helpText() {
     "- /melt [susfs=stable] [kconfig=ntsync] [tweaks] [nohash] [draft]",
     "- /bouquet [susfs=stable] [kconfig=ntsync] [tweaks] [nohash] [draft]",
   ].join("\n");
+}
+
+function parseTestSusfsCommand(rest) {
+  const tokens = String(rest || "").trim().split(/\s+/).filter(Boolean);
+  let kernel_source = "aospa-shadedark";
+  let manager = "kernelsu";
+  let susfs = "latest";
+  let susfs_ref = "";
+  let ksu_ref = "";
+
+  const srcAliases = {
+    aospa: "aospa-shadedark",
+    los: "lineage",
+    evox: "evolutionx",
+    "evolution-x": "evolutionx",
+    "pixel-os": "pixelos",
+  };
+  const mgrAliases = {
+    ksu: "kernelsu",
+    kernelsu: "kernelsu",
+    "ksu-next": "kernelsu-next",
+    ksunext: "kernelsu-next",
+    next: "kernelsu-next",
+    "kernelsu-next": "kernelsu-next",
+    sukisu: "sukisu-nova",
+    suki: "sukisu-nova",
+    nova: "sukisu-nova",
+    "sukisu-nova": "sukisu-nova",
+    baka: "bakasu",
+    bakasu: "bakasu",
+  };
+  const validSources = new Set(["aospa-shadedark", ...AOSP_SOURCES, "bouquet", "melt"]);
+
+  for (const tok of tokens) {
+    const low = tok.toLowerCase();
+    if (low.startsWith("susfs=")) {
+      const v = low.slice(6);
+      if (v !== "latest" && v !== "stable") return { error: `Invalid susfs channel '${v}'. Use latest or stable.` };
+      susfs = v;
+    } else if (low.startsWith("susfs_ref=") || low.startsWith("ref=")) {
+      const v = tok.slice(tok.indexOf("=") + 1).trim();
+      if (!/^[A-Za-z0-9_./+-]{4,64}$/.test(v)) return { error: `Invalid susfs_ref '${v}'.` };
+      susfs_ref = v;
+    } else if (low.startsWith("ksu_ref=") || low.startsWith("ksu=")) {
+      const v = tok.slice(tok.indexOf("=") + 1).trim();
+      if (!/^[A-Za-z0-9_./+-]{2,64}$/.test(v)) return { error: `Invalid ksu_ref '${v}'.` };
+      ksu_ref = v;
+    } else if (mgrAliases[low]) {
+      manager = mgrAliases[low];
+    } else if (srcAliases[low] || validSources.has(low)) {
+      kernel_source = srcAliases[low] || low;
+    } else {
+      return { error: `Unknown /testsusfs token '${tok}'. Example: /testsusfs aospa ksu susfs=latest` };
+    }
+  }
+
+  return {
+    workflow: "test-susfs.yml",
+    label: `SUSFS Sandbox (${kernel_source} / ${manager} / ${susfs}${susfs_ref ? ` @ ${susfs_ref.slice(0, 12)}` : ""})`,
+    inputs: { kernel_source, manager, susfs, susfs_ref, ksu_ref },
+  };
+}
+
+function parseMatrixCommand(rest) {
+  const tok = String(rest || "").trim().toLowerCase() || "both";
+  if (tok !== "both" && tok !== "latest" && tok !== "stable") {
+    return { error: `Invalid /matrix channel '${tok}'. Use both, latest, or stable.` };
+  }
+  return {
+    workflow: "compat-matrix.yml",
+    label: `SUSFS Compatibility Matrix (${tok})`,
+    inputs: { channel: tok },
+  };
 }
 
 async function handleMessage(msg, env) {
@@ -3039,6 +3114,40 @@ async function handleMessage(msg, env) {
           text: `Failed to dispatch dry-run.yml: ${dispatched.error}`,
         });
       }
+      return;
+    }
+
+    if (cmd === "testsusfs" || cmd === "test_susfs") {
+      const parsed = parseTestSusfsCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: dispatched.ok
+          ? `Sandbox started: ${parsed.label}\nResult will be sent to Admin DM (~60s).`
+          : `Failed to dispatch test-susfs.yml: ${dispatched.error}`,
+        ...(dispatched.ok ? { reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] } } : {}),
+      });
+      return;
+    }
+
+    if (cmd === "matrix") {
+      const parsed = parseMatrixCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: dispatched.ok
+          ? `Matrix started: ${parsed.label}\nSummary will be sent to Admin DM (~2 min).`
+          : `Failed to dispatch compat-matrix.yml: ${dispatched.error}`,
+        ...(dispatched.ok ? { reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] } } : {}),
+      });
       return;
     }
 

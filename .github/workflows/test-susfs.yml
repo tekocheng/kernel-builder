@@ -1,0 +1,71 @@
+name: Test SUSFS Sandbox
+
+# Fast zero-compile sandbox (~60s) to test any ROM + root manager + SUSFS commit/channel
+# using blobless sparse checkouts and apply_susfs_compat.py v2.
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_source:
+        description: "Kernel source key (e.g. aospa-shadedark, lineage, evolutionx, pixelos, bouquet, melt)"
+        type: string
+        default: "aospa-shadedark"
+      manager:
+        description: "Root manager key (kernelsu, kernelsu-next, sukisu-nova, bakasu)"
+        type: string
+        default: "kernelsu"
+      susfs:
+        description: "SUSFS channel (latest or stable)"
+        type: choice
+        default: latest
+        options:
+          - latest
+          - stable
+      susfs_ref:
+        description: "Optional explicit SUSFS commit SHA to test"
+        type: string
+        default: ""
+      ksu_ref:
+        description: "Optional explicit manager commit/branch override to test"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-susfs-${{ inputs.kernel_source }}-${{ inputs.manager }}
+  cancel-in-progress: true
+
+jobs:
+  sandbox:
+    name: Sandbox (${{ inputs.kernel_source }} / ${{ inputs.manager }} / ${{ inputs.susfs }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run fast SUSFS patch sandbox
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          IN_SOURCE: ${{ inputs.kernel_source }}
+          IN_MANAGER: ${{ inputs.manager }}
+          IN_SUSFS: ${{ inputs.susfs }}
+          IN_SUSFS_REF: ${{ inputs.susfs_ref }}
+          IN_KSU_REF: ${{ inputs.ksu_ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/test_susfs_sandbox.py sandbox \
+            --source "${IN_SOURCE}" \
+            --manager "${IN_MANAGER}" \
+            --susfs "${IN_SUSFS}" \
+            --susfs-ref "${IN_SUSFS_REF}" \
+            --ksu-ref "${IN_KSU_REF}" \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --send-telegram \
+            --run-url "${RUN_URL}"

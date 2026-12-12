@@ -383,7 +383,7 @@ def validate() -> list[str]:
         )
         require("llvm-slim-23.1.7" in toolchains, "config/toolchains.json must define llvm-slim-23.1.7 for build-pzqqt.yml")
 
-    for aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml", "add-manager.yml", "add-source.yml"):
+    for aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml", "add-manager.yml", "add-source.yml", "test-susfs.yml", "compat-matrix.yml"):
         aux_wf_path = ROOT / ".github" / "workflows" / aux_wf_name
         if aux_wf_path.is_file():
             aux_text = aux_wf_path.read_text(encoding="utf-8")
@@ -416,7 +416,7 @@ def validate() -> list[str]:
                     actual_tc == expected_tc,
                     f"update-toolchain.yml choice 'toolchain' mismatch. Expected {expected_tc}, found {actual_tc}",
                 )
-            if aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml", "add-manager.yml", "add-source.yml"):
+            if aux_wf_name in ("check-updates.yml", "cleanup.yml", "auto-build.yml", "auto-retry.yml", "dry-run.yml", "reproduce.yml", "update-toolchain.yml", "weekly-digest.yml", "add-manager.yml", "add-source.yml", "test-susfs.yml", "compat-matrix.yml"):
                 jobs_match = re.search(r"(?ms)^jobs:\n(.*)$", aux_text)
                 require(jobs_match is not None, f"{aux_wf_name} must define a jobs: section")
                 jobs_no_comments = "\n".join(line for line in jobs_match.group(1).splitlines() if not line.lstrip().startswith("#"))
@@ -501,6 +501,7 @@ def validate() -> list[str]:
         "scripts/prepare_marble_melt.py",
         "scripts/check_susfs_updates.py",
         "scripts/proof_susfs_pr.py",
+        "scripts/test_susfs_sandbox.py",
         "scripts/check_nomount_and_managers.py",
         "scripts/check_upstream_updates.py",
         "scripts/check_patch_conflicts.py",

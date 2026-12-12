@@ -83,6 +83,8 @@ Open a chat with your bot and try:
 - `/status` — shows the 6 most recent workflow runs with one-tap **Cancel** buttons for active runs and **Logs** buttons for failed runs.
 - `/rebuild <tag|run_id> [susfs=stable] [manager=ksu] [kconfig=...] [dry]` — triggers `reproduce.yml` to rebuild an older release/run.
 - `/dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...]` — triggers `dry-run.yml` fast patch & config check.
+- `/testsusfs [rom] [manager] [susfs=latest|stable] [susfs_ref=<sha>] [ksu_ref=<sha>]` — dispatches `test-susfs.yml` fast (~60s) zero-compile SUSFS patch sandbox.
+- `/matrix [both|latest|stable]` — dispatches `compat-matrix.yml` fast (~2 min) ROM x Manager x SUSFS compatibility matrix.
 - `/id` — prints your numeric Telegram User ID (ready to paste into `TELEGRAM_ADMIN_CHAT_ID` for personal completion/failure DMs).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` — instant AOSPA dispatch.
 - `/aosp evolutionx ksu-next susfs=stable scope=image-only` — instant AOSP dispatch.

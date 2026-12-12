@@ -1,0 +1,51 @@
+name: SUSFS Compatibility Matrix
+
+# Fast zero-compile compatibility matrix (~2 min) verifying ROM x Manager x SUSFS
+# patch compatibility across 5.10 and 6.6 trees.
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "SUSFS channel(s) to test"
+        type: choice
+        default: both
+        options:
+          - both
+          - latest
+          - stable
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-matrix
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    name: Compatibility Matrix (${{ inputs.channel || 'both' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run ROM x Manager x SUSFS matrix
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          IN_CHANNEL: ${{ inputs.channel || 'both' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/test_susfs_sandbox.py matrix \
+            --channel "${IN_CHANNEL}" \
+            --jobs 4 \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --send-telegram \
+            --run-url "${RUN_URL}"

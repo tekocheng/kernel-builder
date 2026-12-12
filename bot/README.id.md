@@ -84,6 +84,8 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/status` → lihat 6 run terbaru + tombol **Cancel** untuk build aktif dan tombol **Logs** untuk build yang gagal.
 - `/rebuild <tag|run_id> [susfs=stable] [manager=ksu] [kconfig=...] [dry]` → jalankan `reproduce.yml` untuk build ulang rilis/run lama.
 - `/dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...]` → jalankan `dry-run.yml` uji cepat patch & config.
+- `/testsusfs [rom] [manager] [susfs=latest|stable] [susfs_ref=<sha>] [ksu_ref=<sha>]` → jalankan `test-susfs.yml` sandbox uji cepat (~60 detik) patch SUSFS tanpa compile penuh.
+- `/matrix [both|latest|stable]` → jalankan `compat-matrix.yml` matriks kompatibilitas ROM x Manager x SUSFS (~2 menit).
 - `/id` → tampilkan Telegram User ID kamu (tinggal tempel ke `TELEGRAM_ADMIN_CHAT_ID` agar dapat DM pribadi saat build selesai/gagal).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` → langsung jalan tanpa menu.
 - `/aosp evolutionx ksu-next susfs=stable scope=image-only` → langsung build AOSP.
