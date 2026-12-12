@@ -143,14 +143,6 @@ if [[ "${HAS_SHA256SUMS}" == "true" ]]; then
   gh release download "${TAG}" --dir "${work_dir}" --pattern "SHA256SUMS.txt" || true
 fi
 
-html_escape() {
-  local s="$1"
-  s="${s//&/\&amp;}"
-  s="${s//</\&lt;}"
-  s="${s//>/\&gt;}"
-  printf '%s' "${s}"
-}
-
 declare -A ZIP_SHAS=()
 for zname in "${ZIPS[@]}"; do
   gh release download "${TAG}" --dir "${work_dir}" --pattern "${zname}"
@@ -169,22 +161,44 @@ for zname in "${ZIPS[@]}"; do
 done
 
 build_caption() {
-  local zname="$1" sha="$2" cap=""
-  cap="<b>$(html_escape "${REL_NAME}")</b>"
-  if [[ -n "${UNAME_VAL}" ]]; then
-    cap+=$'\n'"uname: <code>$(html_escape "${UNAME_VAL}")</code>"
-  fi
-  if [[ -n "${EXTRA_META}" ]]; then
-    local line
-    while IFS= read -r line; do
-      [[ -n "${line}" ]] && cap+=$'\n'"$(html_escape "${line}")"
-    done <<< "${EXTRA_META}"
-  fi
-  if (( ${#ZIPS[@]} > 1 )); then
-    cap+=$'\n'"File: <code>$(html_escape "${zname}")</code>"
-  fi
-  cap+=$'\n'"sha256: <code>${sha}</code>"
-  printf '%s' "${cap}"
+  local zname="$1" sha="$2"
+  python3 - "${REL_NAME}" "${UNAME_VAL}" "${EXTRA_META}" "${zname}" "${sha}" "${#ZIPS[@]}" <<'PY'
+import html
+import sys
+
+rel_name, uname_val, extra_meta, zname, sha, zip_count = sys.argv[1:7]
+multi = int(zip_count) > 1
+limit = 1020
+
+def u16len(s: str) -> int:
+    return len(s.encode("utf-16-le")) // 2
+
+head = [f"<b>{html.escape(rel_name, quote=False)}</b>"]
+if uname_val:
+    head.append(f"uname: <code>{html.escape(uname_val, quote=False)}</code>")
+tail = []
+if multi:
+    tail.append(f"File: <code>{html.escape(zname, quote=False)}</code>")
+tail.append(f"sha256: <code>{html.escape(sha, quote=False)}</code>")
+
+kept = list(head)
+tail_text = "\n".join(tail)
+budget = limit - u16len(tail_text) - 1
+for raw in extra_meta.splitlines():
+    line = raw.strip()
+    if not line:
+        continue
+    cand = "\n".join([*kept, html.escape(line, quote=False)])
+    if u16len(cand) <= budget:
+        kept.append(html.escape(line, quote=False))
+    else:
+        break
+
+out = "\n".join([*kept, *tail])
+if u16len(out) > limit:
+    out = "\n".join([head[0], *tail])
+sys.stdout.write(out)
+PY
 }
 
 if [[ "${DRY_RUN}" == "true" ]]; then
