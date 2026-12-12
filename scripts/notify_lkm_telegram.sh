@@ -4,34 +4,8 @@
 # - Admin chat (TELEGRAM_ADMIN_CHAT_ID): receives failures, cancellations, and concise success DMs with run URL.
 set -uo pipefail
 
-trim_ws() {
-  local s="$1"
-  s="${s#"${s%%[![:space:]]*}"}"
-  s="${s%"${s##*[![:space:]]}"}"
-  printf '%s' "$s"
-}
-
-is_false_flag() {
-  local v
-  v="$(trim_ws "${1:-}")"
-  v="${v,,}"
-  [[ "$v" == "false" || "$v" == "0" || "$v" == "no" ]]
-}
-
-is_true_flag() {
-  local v
-  v="$(trim_ws "${1:-}")"
-  v="${v,,}"
-  [[ "$v" == "true" || "$v" == "1" || "$v" == "yes" ]]
-}
-
-html_escape() {
-  local s="$1"
-  s="${s//&/&amp;}"
-  s="${s//</&lt;}"
-  s="${s//>/&gt;}"
-  printf '%s' "$s"
-}
+# shellcheck source=scripts/lib/telegram.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/telegram.sh"
 
 TELEGRAM_BOT_TOKEN="$(trim_ws "${TELEGRAM_BOT_TOKEN:-}")"
 TELEGRAM_CHAT_ID="$(trim_ws "${TELEGRAM_CHAT_ID:-}")"
@@ -55,40 +29,14 @@ fi
 resp_file="$(mktemp)"
 trap 'rm -f "${resp_file}"' EXIT
 
-api() {
-  printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"
-}
-
 extract_message_id() {
-  [[ -s "${resp_file}" ]] || return 0
-  python3 - "${resp_file}" 2>/dev/null <<'PY' || true
-import json
-import sys
-
-try:
-    data = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    sys.exit(0)
-if isinstance(data, dict) and data.get("ok") is True:
-    res = data.get("result")
-    if isinstance(res, dict) and isinstance(res.get("message_id"), int):
-        print(res["message_id"])
-PY
+  tg_extract_message_id "${resp_file}"
 }
 
 tg_pin_message() {
   local chat_id="$1" msg_id="$2"
   [[ "${JOB_STATUS}" == "success" && "${auto_pin_enabled}" == "true" ]] || return 0
-  [[ -n "${msg_id}" && "${msg_id}" =~ ^[0-9]+$ ]] || return 0
-  if curl -fsS --max-time 15 --config - \
-    --data-urlencode "chat_id=${chat_id}" \
-    --data-urlencode "message_id=${msg_id}" \
-    --data-urlencode "disable_notification=true" \
-    <<< "$(api pinChatMessage)" >/dev/null; then
-    echo "Telegram message pinned (${msg_id})"
-  else
-    echo "::warning::Telegram auto-pin failed (ensure bot has 'Pin Messages' permission)"
-  fi
+  tg_pin_chat_message "${chat_id}" "${msg_id}"
 }
 
 LAST_SENT_MSG_ID=""
@@ -141,18 +89,7 @@ tg_send_doc() {
   fi
 }
 
-TARGET_CHAT=""
-TARGET_TOPIC=""
-
-parse_target() {
-  local raw="$1" default_topic="${2:-}"
-  TARGET_CHAT="$raw"
-  TARGET_TOPIC="$default_topic"
-  if [[ "$raw" =~ ^([^:]+):([0-9]+)$ ]]; then
-    TARGET_CHAT="${BASH_REMATCH[1]}"
-    TARGET_TOPIC="${BASH_REMATCH[2]}"
-  fi
-}
+# parse_target / TARGET_CHAT / TARGET_TOPIC provided by scripts/lib/telegram.sh
 
 SOURCE_BRANCH="${SOURCE_BRANCH:-calcite}"
 KSU_VARIANT="${KSU_VARIANT:-KernelSU-Official}"

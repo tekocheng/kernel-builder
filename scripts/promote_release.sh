@@ -3,6 +3,9 @@
 # flashable ZIP(s) to the public Telegram channel (minimalist English, zero emojis, zero GitHub links).
 set -euo pipefail
 
+# shellcheck source=scripts/lib/telegram.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/telegram.sh"
+
 TAG="${1:-${PROMOTE_TAG:-}}"
 SEND_PUBLIC="${SEND_PUBLIC:-true}"
 TELEGRAM_AUTO_PIN="${TELEGRAM_AUTO_PIN:-true}"
@@ -157,69 +160,29 @@ SOURCE_KEY=""
 # shellcheck disable=SC1090
 source "${parsed_env}"
 
-trim_ws() {
-  local s="$1"
-  s="${s#"${s%%[![:space:]]*}"}"
-  s="${s%"${s##*[![:space:]]}"}"
-  printf '%s' "${s}"
-}
-
 resolve_topic_from_map() {
-  local map_raw="${TELEGRAM_TOPIC_MAP:-}" src_raw="${1:-}"
-  map_raw="${map_raw//$'\r'/}"
-  map_raw="${map_raw//$'\n'/,}"
-  map_raw="${map_raw//$'\t'/,}"
-  [[ -n "${map_raw}" && -n "${src_raw}" ]] || return 0
-  local src_lc pair key val
-  src_lc="$(trim_ws "${src_raw}")"
-  src_lc="${src_lc,,}"
-  local -a candidates=("${src_lc}")
-  if [[ "${src_lc}" == "aospa-shadedark" ]]; then
-    candidates+=("aospa")
-  elif [[ "${src_lc}" == "aospa" ]]; then
-    candidates+=("aospa-shadedark")
-  elif [[ "${src_lc}" == "aospa-lkm" ]]; then
-    candidates+=("lkm" "aospa")
-  fi
-  local cand
-  IFS=',' read -r -a pairs <<< "${map_raw}"
-  for cand in "${candidates[@]}"; do
-    for pair in "${pairs[@]}"; do
-      [[ "${pair}" == *=* ]] || continue
-      key="$(trim_ws "${pair%%=*}")"
-      val="$(trim_ws "${pair#*=}")"
-      if [[ "${key,,}" == "${cand}" && "${val}" =~ ^[0-9]+$ ]]; then
-        printf '%s\n' "${val}"
-        return 0
-      fi
-    done
-  done
+  tg_resolve_topic_from_map "${TELEGRAM_TOPIC_MAP:-}" "${1:-}"
 }
 
 send_admin_note() {
   local msg="$1"
   [[ -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGRAM_ADMIN_CHAT_ID:-}" ]] || return 0
   local -a adm_targets=()
-  mapfile -t adm_targets < <(printf '%s\n' "${TELEGRAM_ADMIN_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
-  local raw_adm adm_chat adm_topic
+  mapfile -t adm_targets < <(tg_split_targets "${TELEGRAM_ADMIN_CHAT_ID}")
+  local raw_adm
   for raw_adm in "${adm_targets[@]}"; do
-    adm_chat="${raw_adm}"
-    adm_topic=""
-    if [[ "${raw_adm}" =~ ^([^:]+):([0-9]+)$ ]]; then
-      adm_chat="${BASH_REMATCH[1]}"
-      adm_topic="${BASH_REMATCH[2]}"
-    fi
+    tg_parse_target "${raw_adm}" ""
     local -a adm_args=(
       -fsS --max-time 15 --config -
-      --data-urlencode "chat_id=${adm_chat}"
+      --data-urlencode "chat_id=${TG_TARGET_CHAT}"
       --data-urlencode "text=${msg}"
       --data-urlencode "disable_web_page_preview=true"
       -o /dev/null
     )
-    if [[ -n "${adm_topic}" ]]; then
-      adm_args+=(--data-urlencode "message_thread_id=${adm_topic}")
+    if [[ -n "${TG_TARGET_TOPIC}" ]]; then
+      adm_args+=(--data-urlencode "message_thread_id=${TG_TARGET_TOPIC}")
     fi
-    curl "${adm_args[@]}" <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage\"" || true
+    curl "${adm_args[@]}" <<< "$(tg_api_config sendMessage)" || true
   done
 }
 
@@ -310,17 +273,14 @@ if [[ "${SEND_PUBLIC}" == "true" && -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGR
   mapped_topic="$(resolve_topic_from_map "${SOURCE_KEY}")"
   default_topic="${mapped_topic:-${TELEGRAM_TOPIC_ID:-}}"
   max_zip_bytes="${MAX_ZIP_BYTES:-51380224}"
-  mapfile -t pub_targets < <(printf '%s\n' "${TELEGRAM_CHAT_ID}" | tr ',\t\r ' '\n' | sed '/^$/d')
+  mapfile -t pub_targets < <(tg_split_targets "${TELEGRAM_CHAT_ID}")
   for target_chat in "${pub_targets[@]}"; do
-    chat_id="${target_chat}"
-    topic_id="${default_topic}"
-    if [[ "${target_chat}" =~ ^([^:]+):([0-9]+)$ ]]; then
-      chat_id="${BASH_REMATCH[1]}"
-      topic_id="${BASH_REMATCH[2]}"
-    fi
+    tg_parse_target "${target_chat}" "${default_topic}"
+    chat_id="${TG_TARGET_CHAT}"
+    topic_id="${TG_TARGET_TOPIC}"
     topic_form_args=()
     topic_data_args=()
-    if [[ -n "${topic_id}" && "${topic_id}" =~ ^[0-9]+$ ]]; then
+    if [[ -n "${topic_id}" ]]; then
       topic_form_args=(--form-string "message_thread_id=${topic_id}")
       topic_data_args=(--data-urlencode "message_thread_id=${topic_id}")
     fi
@@ -338,7 +298,7 @@ if [[ "${SEND_PUBLIC}" == "true" && -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGR
           "${topic_form_args[@]}" \
           -F "document=@\"${work_dir}/${zname}\"" \
           -o "${resp_file}" \
-          <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument\""
+          <<< "$(tg_api_config sendDocument)"
         echo "Uploaded ${zname} to public Telegram channel."
       else
         fallback_msg="${caption}"$'\n'"The zip is $(( zip_size / 1048576 )) MB, too large for Telegram."
@@ -349,22 +309,17 @@ if [[ "${SEND_PUBLIC}" == "true" && -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGR
           --data-urlencode "disable_web_page_preview=true" \
           "${topic_data_args[@]}" \
           -o "${resp_file}" \
-          <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage\""
+          <<< "$(tg_api_config sendMessage)"
         echo "Sent size-limit text fallback for ${zname} (${zip_size} B) to public Telegram channel."
       fi
-      mid="$(python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read()); print((d.get("result") or {}).get("message_id",""))' "${resp_file}" 2>/dev/null || true)"
+      mid="$(tg_extract_message_id "${resp_file}")"
       if [[ -n "${mid}" ]]; then
         last_mid="${mid}"
       fi
     done
 
-    if [[ -n "${last_mid}" && "${TELEGRAM_AUTO_PIN,,}" != "false" && "${TELEGRAM_AUTO_PIN}" != "0" ]]; then
-      curl -fsS --max-time 15 --config - \
-        --data-urlencode "chat_id=${chat_id}" \
-        --data-urlencode "message_id=${last_mid}" \
-        --data-urlencode "disable_notification=true" \
-        -o /dev/null \
-        <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/pinChatMessage\"" || true
+    if [[ -n "${last_mid}" ]] && ! tg_is_false_flag "${TELEGRAM_AUTO_PIN:-true}"; then
+      tg_pin_chat_message "${chat_id}" "${last_mid}" || true
     fi
   done
 fi

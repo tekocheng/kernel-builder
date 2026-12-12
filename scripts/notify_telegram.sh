@@ -3,26 +3,8 @@
 # Does nothing when the bot secrets are not set, and never fails the job.
 set -uo pipefail
 
-trim_ws() {
-  local s="$1"
-  s="${s#"${s%%[![:space:]]*}"}"
-  s="${s%"${s##*[![:space:]]}"}"
-  printf '%s' "${s}"
-}
-
-is_false_flag() {
-  local v
-  v="$(trim_ws "${1:-}")"
-  v="${v,,}"
-  [[ "${v}" == "false" || "${v}" == "0" || "${v}" == "no" ]]
-}
-
-is_true_flag() {
-  local v
-  v="$(trim_ws "${1:-}")"
-  v="${v,,}"
-  [[ "${v}" == "true" || "${v}" == "1" || "${v}" == "yes" ]]
-}
+# shellcheck source=scripts/lib/telegram.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/telegram.sh"
 
 TELEGRAM_BOT_TOKEN="$(trim_ws "${TELEGRAM_BOT_TOKEN:-}")"
 TELEGRAM_CHAT_ID="$(trim_ws "${TELEGRAM_CHAT_ID:-}")"
@@ -154,39 +136,7 @@ fi
 # TELEGRAM_TOPIC_MAP maps source keys to topic ids, e.g. "aospa-shadedark=12,evolutionx=34,melt=56".
 # Ids are never printed, because the job log can be public.
 resolve_topic_from_map() {
-  local map_raw="${TELEGRAM_TOPIC_MAP:-}" src_raw="${SOURCE:-}"
-  map_raw="${map_raw//$'\r'/}"
-  map_raw="${map_raw//$'\n'/,}"
-  map_raw="${map_raw//$'\t'/,}"
-  [[ -n "${map_raw}" && -n "${src_raw}" ]] || return 0
-  local src_lc pair key val
-  src_lc="$(trim_ws "${src_raw}")"
-  src_lc="${src_lc,,}"
-  IFS=',' read -r -a pairs <<< "${map_raw}"
-  for pair in "${pairs[@]}"; do
-    [[ "${pair}" == *=* ]] || continue
-    key="$(trim_ws "${pair%%=*}")"
-    val="$(trim_ws "${pair#*=}")"
-    if [[ "${key,,}" == "${src_lc}" && "${val}" =~ ^[0-9]+$ ]]; then
-      printf '%s\n' "${val}"
-      return 0
-    fi
-  done
-}
-
-html_escape() {
-  local s="$1"
-  s="${s//&/\&amp;}"
-  s="${s//</\&lt;}"
-  s="${s//>/\&gt;}"
-  printf '%s' "${s}"
-}
-
-single_line() {
-  local s="$1"
-  s="${s//$'\r'/ }"
-  s="${s//$'\n'/ }"
-  printf '%s' "${s}"
+  tg_resolve_topic_from_map "${TELEGRAM_TOPIC_MAP:-}" "${SOURCE:-}"
 }
 
 inline_buttons_enabled="true"
@@ -685,26 +635,8 @@ fi
 resp_file="$(mktemp)"
 trap 'rm -f "${resp_file}"' EXIT
 
-# The token goes through curl's config on stdin so it never appears in the process list.
-api() {
-  printf 'url = "https://api.telegram.org/bot%s/%s"\n' "${TELEGRAM_BOT_TOKEN}" "$1"
-}
-
 extract_message_id() {
-  [[ -s "${resp_file}" ]] || return 0
-  python3 - "${resp_file}" 2>/dev/null <<'PY' || true
-import json
-import sys
-
-try:
-    data = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    sys.exit(0)
-if isinstance(data, dict) and data.get("ok") is True:
-    res = data.get("result")
-    if isinstance(res, dict) and isinstance(res.get("message_id"), int):
-        print(res["message_id"])
-PY
+  tg_extract_message_id "${resp_file}"
 }
 
 maybe_pin_last_message() {
@@ -714,16 +646,7 @@ maybe_pin_last_message() {
   fi
   local msg_id
   msg_id="$(extract_message_id)"
-  [[ -n "${msg_id}" && "${msg_id}" =~ ^[0-9]+$ ]] || return 0
-  if curl -fsS --max-time 15 --config - \
-    --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-    --data-urlencode "message_id=${msg_id}" \
-    --data-urlencode "disable_notification=true" \
-    <<< "$(api pinChatMessage)" > /dev/null; then
-    echo "Telegram message pinned (${msg_id})"
-  else
-    echo "::warning::Telegram auto-pin failed (ensure bot has 'Pin Messages' permission)"
-  fi
+  tg_pin_chat_message "${TELEGRAM_CHAT_ID}" "${msg_id}"
 }
 
 truncate_html_text() {
