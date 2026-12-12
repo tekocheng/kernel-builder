@@ -664,6 +664,11 @@ stage_package() {
         printf '%s@%s\n' "${KBUILD_BUILD_USER}" "${KBUILD_BUILD_HOST}" > pzqqt-ak3/extras/restore/builder-identity.txt
       fi
     fi
+    if [[ -f ak3/extras/kb-check.sh ]]; then
+      mkdir -p pzqqt-ak3/extras
+      cp -f ak3/extras/kb-check.sh pzqqt-ak3/extras/kb-check.sh
+      chmod 755 pzqqt-ak3/extras/kb-check.sh
+    fi
     rm -rf pzqqt-ak3/.git pzqqt-ak3/README.md "pzqqt-ak3/"*.placeholder
     (
       cd pzqqt-ak3

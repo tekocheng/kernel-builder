@@ -478,6 +478,7 @@ def validate() -> list[str]:
     for tool in ("hpatchz", "keycheck"):
         require((ROOT / "ak3" / "tools-extra" / tool).is_file(), f"Missing ak3/tools-extra/{tool}")
     require((ROOT / "ak3" / "extras" / "ntsync.sh").is_file(), "Missing ak3/extras/ntsync.sh")
+    require((ROOT / "ak3" / "extras" / "kb-check.sh").is_file(), "Missing ak3/extras/kb-check.sh")
 
     for script in (
         "scripts/plan.py",

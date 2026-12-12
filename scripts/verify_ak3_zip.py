@@ -311,6 +311,14 @@ def verify_zip(
                 restore_text = zf.read("extras/restore/anykernel.sh").decode("utf-8", errors="replace")
                 _check_template_text("extras/restore/anykernel.sh", restore_text, errors, require_ak3_fields=True)
 
+        if "extras/kb-check.sh" in info_map:
+            if info_map["extras/kb-check.sh"].file_size == 0:
+                errors.append("extras/kb-check.sh is empty")
+            else:
+                check_text = zf.read("extras/kb-check.sh").decode("utf-8", errors="replace")
+                if "# managed-by: kernel-builder-check" not in check_text:
+                    errors.append("extras/kb-check.sh is missing '# managed-by: kernel-builder-check' header")
+
         if config_file is not None and config_file.is_file():
             flags = _parse_config_flags(config_file)
             has_ntsync_entry = "extras/ntsync.sh" in info_map

@@ -357,7 +357,8 @@ _ak3_cleanup_backup_dir() {
     "${backup_dir}/restore-kernel-"*.zip.tmp \
     "${backup_dir}/boot-"*.img.tmp \
     "${backup_dir}/last-flash.log.tmp" \
-    "${backup_dir}/last-flash.log.sha.tmp"; do
+    "${backup_dir}/last-flash.log.sha.tmp" \
+    "${backup_dir}/kb-check.sh.tmp"; do
     if [ -e "$f" ]; then
       rm -f "$f" 2>/dev/null || true
     fi
@@ -1160,6 +1161,15 @@ write_flash_log() {
     ui_print "Flash log saved: $log_file";
   else
     rm -f "$tmp_log" 2>/dev/null || true
+  fi
+  if [ -s "${AKHOME:-.}/extras/kb-check.sh" ]; then
+    if cp -f "${AKHOME:-.}/extras/kb-check.sh" "${backup_dir}/kb-check.sh.tmp" 2>/dev/null && \
+       mv -f "${backup_dir}/kb-check.sh.tmp" "${backup_dir}/kb-check.sh" 2>/dev/null; then
+      chmod 0755 "${backup_dir}/kb-check.sh" 2>/dev/null || true
+      ui_print "Health check: su -c 'sh ${backup_dir}/kb-check.sh'";
+    else
+      rm -f "${backup_dir}/kb-check.sh.tmp" 2>/dev/null || true
+    fi
   fi
   return 0
 }

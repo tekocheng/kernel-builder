@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Unit tests for on-device kernel health check script (ak3/extras/kb-check.sh)."""
+
+from __future__ import annotations
+
+import gzip
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts import render_ak3, verify_ak3_zip
+
+ROOT = Path(__file__).resolve().parent.parent
+KB_CHECK = ROOT / "ak3" / "extras" / "kb-check.sh"
+PLAIN_TPL = ROOT / "ak3" / "anykernel.sh"
+
+
+class KbCheckTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def test_script_syntax_header_and_zero_emojis(self) -> None:
+        self.assertTrue(KB_CHECK.is_file())
+        text = KB_CHECK.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("#!/system/bin/sh\n"))
+        self.assertIn("# managed-by: kernel-builder-check", text)
+        emoji_re = re.compile(r"[\U0001F000-\U0001FAFF\u2139\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]")
+        self.assertIsNone(emoji_re.search(text), "kb-check.sh must contain zero emojis")
+        subprocess.run(["sh", "-n", str(KB_CHECK)], check=True)
+
+    def test_healthy_mocked_device_report(self) -> None:
+        cfg_gz = self.dir / "config.gz"
+        cfg_gz.write_bytes(
+            gzip.compress(
+                b"CONFIG_KSU=y\n"
+                b"CONFIG_KSU_SUSFS=y\n"
+                b"# CONFIG_NOMOUNT is not set\n"
+                b"CONFIG_NTSYNC=y\n"
+                b"CONFIG_LRU_GEN=y\n"
+            )
+        )
+        ntsync_dev = self.dir / "ntsync"
+        ntsync_dev.write_bytes(b"")
+        ntsync_dev.chmod(0o666)
+        proc_misc = self.dir / "misc"
+        proc_misc.write_text("127 ntsync\n", encoding="utf-8")
+        proc_mods = self.dir / "modules"
+        proc_mods.write_text("kernelsu 12345 0 - Live 0x0\nnomount 4567 0 - Live 0x0\n", encoding="utf-8")
+
+        lru_dir = self.dir / "lru_gen"
+        lru_dir.mkdir()
+        (lru_dir / "enabled").write_text("0x0003\n", encoding="utf-8")
+        (lru_dir / "min_ttl_ms").write_text("1000\n", encoding="utf-8")
+
+        tcp_cc = self.dir / "tcp_cc"
+        tcp_cc.write_text("bbr\n", encoding="utf-8")
+        tcp_avail = self.dir / "tcp_avail"
+        tcp_avail.write_text("cubic bbr\n", encoding="utf-8")
+
+        zram_dir = self.dir / "zram0"
+        zram_dir.mkdir()
+        (zram_dir / "comp_algorithm").write_text("lzo lz4 [zstd]\n", encoding="utf-8")
+        (zram_dir / "disksize").write_text(str(4096 * 1024 * 1024) + "\n", encoding="utf-8")
+
+        adb_dir = self.dir / "adb"
+        (adb_dir / "service.d").mkdir(parents=True)
+        ksud = adb_dir / "ksud"
+        ksud.write_text("#!/bin/sh\necho 'ksud 32400'\n", encoding="utf-8")
+        ksud.chmod(0o755)
+        (adb_dir / "service.d" / "ntsync.sh").write_text("#!/system/bin/sh\n", encoding="utf-8")
+
+        dmesg_file = self.dir / "dmesg.txt"
+        dmesg_file.write_text("[ 1.000] Booting Linux on physical CPU 0x0\n", encoding="utf-8")
+
+        bdir = self.dir / "marble-kernel-backup"
+        bdir.mkdir()
+        (bdir / "restore-kernel-marble_a-20261212-010000.zip").write_bytes(b"PK")
+        (bdir / "last-flash.log").write_text(
+            "device=marble\nslot=_a\nflashed_kernel=5.10.272-calcite\nflashed_sha1_a=deadbeef\n",
+            encoding="utf-8",
+        )
+
+        env = dict(os.environ)
+        env.update(
+            {
+                "KB_UNAME_TEXT": "Linux localhost 5.10.272-calcite #1 SMP PREEMPT aarch64",
+                "KB_PROC_CONFIG": str(cfg_gz),
+                "KB_DEV_NTSYNC": str(ntsync_dev),
+                "KB_PROC_MISC": str(proc_misc),
+                "KB_PROC_MODULES": str(proc_mods),
+                "KB_SYS_LRU_DIR": str(lru_dir),
+                "KB_PROC_TCP_CC": str(tcp_cc),
+                "KB_PROC_TCP_AVAIL": str(tcp_avail),
+                "KB_SYS_ZRAM_DIR": str(zram_dir),
+                "KB_ADB_DIR": str(adb_dir),
+                "KB_DMESG_FILE": str(dmesg_file),
+                "KB_BACKUP_DIR": str(bdir),
+            }
+        )
+        res = subprocess.run(["sh", str(KB_CHECK)], capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        out = res.stdout
+        self.assertIn("uname: Linux localhost 5.10.272-calcite", out)
+        self.assertIn("ksud: ksud 32400", out)
+        self.assertIn("config: KSU=y | SUSFS=y | NOMOUNT=n", out)
+        self.assertIn("lkm loaded: kernelsu nomount", out)
+        self.assertIn("service.d scripts: ntsync.sh", out)
+        self.assertIn("device: OK (", out)
+        self.assertIn("misc: 127 ntsync", out)
+        self.assertIn("CONFIG_NTSYNC: y", out)
+        self.assertIn("mglru: enabled=0x0003 | min_ttl_ms=1000 | CONFIG_LRU_GEN=y", out)
+        self.assertIn("tcp_cong: bbr (available: cubic bbr)", out)
+        self.assertIn("zram: lzo lz4 [zstd] | disksize=4096 MiB", out)
+        self.assertIn("none detected", out)
+        self.assertIn("1 restore file(s)", out)
+        self.assertIn("flashed_kernel=5.10.272-calcite", out)
+        self.assertNotIn("flashed_sha1_a=deadbeef", out)
+
+    def test_restricted_ntsync_and_kmi_dmesg_error_detection(self) -> None:
+        ntsync_dev = self.dir / "ntsync_0600"
+        ntsync_dev.write_bytes(b"")
+        ntsync_dev.chmod(0o600)
+        dmesg_err = self.dir / "dmesg_err.txt"
+        dmesg_err.write_text(
+            "[ 4.12] foo: disagrees about version of symbol module_layout\n"
+            "[ 4.15] bar: Unknown symbol ksu_handle (err -2)\n",
+            encoding="utf-8",
+        )
+        env = dict(os.environ)
+        env.update(
+            {
+                "KB_UNAME_TEXT": "Linux localhost 5.10.272-test",
+                "KB_PROC_CONFIG": str(self.dir / "missing.gz"),
+                "KB_DEV_NTSYNC": str(ntsync_dev),
+                "KB_PROC_MISC": str(self.dir / "missing_misc"),
+                "KB_PROC_MODULES": str(self.dir / "missing_mods"),
+                "KB_SYS_LRU_DIR": str(self.dir / "missing_lru"),
+                "KB_PROC_TCP_CC": str(self.dir / "missing_cc"),
+                "KB_SYS_ZRAM_DIR": str(self.dir / "missing_zram"),
+                "KB_ADB_DIR": str(self.dir / "missing_adb"),
+                "KB_DMESG_FILE": str(dmesg_err),
+                "KB_BACKUP_DIR": str(self.dir / "missing_backup"),
+            }
+        )
+        res = subprocess.run(["sh", str(KB_CHECK)], capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("device: WARN (restricted perms:", res.stdout)
+        self.assertIn("disagrees about version of symbol module_layout", res.stdout)
+        self.assertIn("Unknown symbol ksu_handle", res.stdout)
+        self.assertIn("backup_dir: not found", res.stdout)
+
+    def test_write_flash_log_installs_kb_check_script(self) -> None:
+        rendered = render_ak3.render_template(
+            PLAIN_TPL,
+            {"__KERNEL_STRING__": "test", "__DEVICE_NAME_1__": "marble", "__DEVICE_NAME_2__": "marblein"},
+        )
+        log_m = re.search(r"(?ms)^write_flash_log\(\) \{.*?^\}", rendered)
+        self.assertIsNotNone(log_m)
+        ak_home = self.dir / "ak"
+        (ak_home / "extras").mkdir(parents=True)
+        (ak_home / "anykernel.sh").write_text("device.name1=marble\nkernel.string=test\n", encoding="utf-8")
+        shutil.copy2(KB_CHECK, ak_home / "extras" / "kb-check.sh")
+        backup_base = self.dir / "sdcard"
+        backup_base.mkdir()
+
+        script = (
+            'ui_print() { echo "$1"; }\n'
+            f'AKHOME="{ak_home}"\n'
+            f'BACKUP_BASE_DIR="{backup_base}"\n'
+            'SLOT="_a"\n'
+            f"{log_m.group(0)}\n"
+            "write_flash_log\n"
+        )
+        proc = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
+        installed = backup_base / "marble-kernel-backup" / "kb-check.sh"
+        self.assertTrue(installed.is_file())
+        self.assertIn("# managed-by: kernel-builder-check", installed.read_text(encoding="utf-8"))
+        self.assertIn("Health check: su -c 'sh ", proc.stdout)
+
+    def test_verify_ak3_zip_validates_kb_check_header(self) -> None:
+        import zipfile
+
+        img = bytes((i * 73 + 19) & 0xFF for i in range(8192))
+        img = img[:0x38] + b"ARMd" + img[0x3C:]
+        zpath = self.dir / "bad_check.zip"
+        with zipfile.ZipFile(zpath, "w") as zf:
+            zf.writestr("META-INF/com/google/android/update-binary", "#!/sbin/sh\n")
+            zf.writestr("META-INF/com/google/android/updater-script", "#MAGISK\n")
+            zf.writestr("tools/ak3-core.sh", "# core\n")
+            zf.writestr("anykernel.sh", "kernel.string=test\ndevice.name1=marble\n")
+            zf.writestr("Image", img)
+            zf.writestr("extras/kb-check.sh", "#!/system/bin/sh\necho bad\n")
+        errs = verify_ak3_zip.verify_zip(zpath, kind="plain", expect_restore=False)
+        self.assertTrue(any("extras/kb-check.sh" in e for e in errs), errs)
+
+        zpath_ok = self.dir / "ok_check.zip"
+        with zipfile.ZipFile(zpath_ok, "w") as zf:
+            zf.writestr("META-INF/com/google/android/update-binary", "#!/sbin/sh\n")
+            zf.writestr("META-INF/com/google/android/updater-script", "#MAGISK\n")
+            zf.writestr("tools/ak3-core.sh", "# core\n")
+            zf.writestr("tools/busybox", b"ELF-busybox")
+            zf.writestr("tools/magiskboot", b"ELF-magiskboot")
+            zf.writestr("anykernel.sh", "kernel.string=test\ndevice.name1=marble\nBLOCK=boot;\n")
+            zf.writestr("Image", img)
+            zf.writestr("extras/kb-check.sh", KB_CHECK.read_text(encoding="utf-8"))
+        self.assertEqual(verify_ak3_zip.verify_zip(zpath_ok, kind="plain", expect_restore=False), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

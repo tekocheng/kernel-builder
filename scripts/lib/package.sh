@@ -129,6 +129,16 @@ bundle_restore_extra() {
   log "Bundled on-device first-install restore ZIP template (extras/restore/)"
 }
 
+bundle_check_extra() {
+  local ak_dir="$1"
+  if [[ -f "${ROOT}/ak3/extras/kb-check.sh" ]]; then
+    mkdir -p "${ak_dir}/extras"
+    cp -f "${ROOT}/ak3/extras/kb-check.sh" "${ak_dir}/extras/kb-check.sh"
+    chmod 755 "${ak_dir}/extras/kb-check.sh"
+    log "Bundled on-device health check script (extras/kb-check.sh)"
+  fi
+}
+
 package_zip() {
   local ak="${ROOT}/ak3-work"
   rm -rf "${ak}"
@@ -168,6 +178,7 @@ package_zip() {
   bundle_ntsync_extra "${ak}" "${KERNEL_DIR}/out/.config"
   bundle_tweaks_extra "${ak}" "${KERNEL_DIR}/out/.config"
   bundle_restore_extra "${ak}"
+  bundle_check_extra "${ak}"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
   local name="${DEVICE}-${SOURCE_KEY}-${MANAGER}-${BUILD_DATE}.zip"
   (

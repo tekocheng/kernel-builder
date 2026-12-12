@@ -254,6 +254,7 @@ package_patch_zip() {
   bundle_ntsync_extra "${ak}" "${KERNEL_DIR}/out/.config"
   bundle_tweaks_extra "${ak}" "${KERNEL_DIR}/out/.config"
   bundle_restore_extra "${ak}"
+  bundle_check_extra "${ak}"
   rm -rf "${ak}/.git" "${ak}/README.md" "${ak}/"*.placeholder
   local name="${DEVICE}-${SOURCE_KEY}-multi-${BUILD_DATE}.zip"
   (
