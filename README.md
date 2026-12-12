@@ -39,6 +39,7 @@ Configure optional features in **Settings → Secrets and variables → Actions*
 | Goal | Workflow | File | Highlights |
 | --- | --- | --- | --- |
 | Paranoid Android (`aospa-shadedark`) | **Build Kernel AOSPA** | `build-aospa.yml` | Dedicated standalone workflow for AOSPA with official AOSPA `uname` formatting (`uname_hash` toggle), multi-manager `image-menu`, `full` techpack modules, and `boot.img`. |
+| Stock AOSPA LKM (`kernelsu.ko` & `nomount.ko`) | **Build AOSPA LKM** | `build-aospa-lkm.yml` | Compiles vermagic-matched KernelSU LKM (5 variants or `All`) and/or repacked flashable NoMount metamodule ZIP for stock AOSPA kernels (`uname -r` triple pin supported). See [`docs/aospa-lkm/README.md`](docs/aospa-lkm/README.md). |
 | Evolution X 6.6, PixelOS 6.6, LineageOS, crDroid, InfinityX, Lunaris | **Build Kernel AOSP** | `build-aosp.yml` | Dedicated AOSP/LineageOS workflow with multi-manager `image-menu`, `full` techpack modules, toolchains, LTO, `uname_run_id`, and `boot.img`. |
 | Any external Git kernel or repo manifest | **Build Kernel Custom** | `build-custom.yml` | Point at `owner/repo#branch` with the full patch, Kconfig, menu, and OTA pipeline. |
 | Pzqqt `Bouquet` (AOSP) or `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified Pzqqt builder with Stock + KernelSU + SUSFS menu, `melt-seed` auto-discovery, selectable toolchains, and `uname_hash` toggle. |

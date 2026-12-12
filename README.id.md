@@ -39,6 +39,7 @@ Atur fitur opsional melalui **Settings → Secrets and variables → Actions** t
 | Kebutuhan | Workflow | File | Keunggulan |
 | --- | --- | --- | --- |
 | Paranoid Android (`aospa-shadedark`) | **Build Kernel AOSPA** | `build-aospa.yml` | Workflow mandiri khusus AOSPA dengan format `uname` resmi AOSPA (toggle `uname_hash`), multi-manager `image-menu`, modul techpack `full`, dan `boot.img`. |
+| Modul LKM AOSPA stock (`kernelsu.ko` & `nomount.ko`) | **Build AOSPA LKM** | `build-aospa-lkm.yml` | Kompilasi KernelSU LKM (5 varian atau `All`) dan/atau ZIP metamodule NoMount siap flash dengan `vermagic` cocok untuk kernel bawaan AOSPA (mendukung pin triple `uname -r`). Lihat [`docs/aospa-lkm/README.id.md`](docs/aospa-lkm/README.id.md). |
 | Evolution X 6.6, PixelOS 6.6, LineageOS, crDroid, InfinityX, Lunaris | **Build Kernel AOSP** | `build-aosp.yml` | Workflow khusus AOSP/LineageOS dengan multi-manager `image-menu`, modul techpack `full`, pilihan toolchain, LTO, `uname_run_id`, dan `boot.img`. |
 | Repo Git kernel eksternal atau repo manifest apa pun | **Build Kernel Custom** | `build-custom.yml` | Arahkan ke `owner/repo#branch` dengan pipeline patch, Kconfig, menu, dan OTA lengkap. |
 | Pzqqt `Bouquet` (AOSP) atau `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Builder Pzqqt terpadu dengan menu Stock + KernelSU + SUSFS, auto-deteksi `melt-seed`, pilihan toolchain, dan toggle `uname_hash`. |
