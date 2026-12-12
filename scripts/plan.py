@@ -439,6 +439,7 @@ def write_plan(args: argparse.Namespace) -> None:
         "MANIFEST_FILE": entry.get("manifest_file", "default.xml"),
         "MANIFEST_SKIP": " ".join(entry.get("manifest_skip", [])),
         "SOURCE_REF_OVERRIDE": require_single_line(args.source_ref.strip(), "source_ref"),
+        "MANAGER_REF_OVERRIDE": require_single_line(args.manager_ref.strip(), "manager_ref"),
         "DEFCONFIG_MODE": mode,
         "UNAME_HASH": "true" if uname_hash else "false",
         "UNAME_RUN_ID": uname_run_id,

@@ -165,18 +165,26 @@ build_patch_variants() {
     save_variant "${key}"
     if [[ "${wants_susfs}" == "true" ]]; then
       log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
+      local pre_susfs_mgr_commit="" post_susfs_mgr_commit="" susfs_mgr_diverged=false
+      pre_susfs_mgr_commit="$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt" 2>/dev/null || true)"
       if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
         log "Switching ${MANAGER_DISPLAY} ref for SUSFS variant: ${plain_manager_ref} -> ${susfs_manager_ref}"
         prepare_clean_variant_tree
         load_manager "${key}" "${SUSFS_REQUESTED}"
         apply_manager
-        record_menu_variant_commit "${key}-susfs"
+        susfs_mgr_diverged=true
       fi
       ENABLE_SUSFS=true
       apply_susfs
+      record_manager_commit
+      post_susfs_mgr_commit="$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt" 2>/dev/null || true)"
+      if [[ "${susfs_mgr_diverged}" == "true" || ( -n "${post_susfs_mgr_commit}" && "${post_susfs_mgr_commit}" != "${pre_susfs_mgr_commit}" ) ]]; then
+        susfs_mgr_diverged=true
+        record_menu_variant_commit "${key}-susfs"
+      fi
       rm -f "${RELEASE}"/Image*
       make_kernel
-      if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
+      if [[ "${susfs_mgr_diverged}" == "true" ]]; then
         record_menu_variant_version "${key}-susfs"
       fi
       save_variant "${key}-susfs"
@@ -339,14 +347,21 @@ menu_manager_stage() {
     prepare_clean_variant_tree
     log "Variant ${key}-susfs: ${MANAGER_DISPLAY} + SUSFS"
     apply_manager
-    if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
-      record_menu_variant_commit "${key}-susfs"
-    fi
+    local pre_susfs_mgr_commit="" post_susfs_mgr_commit="" susfs_mgr_diverged=false
+    record_manager_commit
+    pre_susfs_mgr_commit="$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt" 2>/dev/null || true)"
+    [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]] && susfs_mgr_diverged=true
     ENABLE_SUSFS=true
     apply_susfs
+    record_manager_commit
+    post_susfs_mgr_commit="$(tr -d '[:space:]' < "${RELEASE}/manager-commit.txt" 2>/dev/null || true)"
+    if [[ "${susfs_mgr_diverged}" == "true" || ( -n "${post_susfs_mgr_commit}" && "${post_susfs_mgr_commit}" != "${pre_susfs_mgr_commit}" ) ]]; then
+      susfs_mgr_diverged=true
+      record_menu_variant_commit "${key}-susfs"
+    fi
     rm -f "${RELEASE}"/Image*
     make_kernel
-    if [[ "${susfs_manager_ref}" != "${plain_manager_ref}" ]]; then
+    if [[ "${susfs_mgr_diverged}" == "true" ]]; then
       record_menu_variant_version "${key}-susfs"
     fi
     save_variant "${key}-susfs"

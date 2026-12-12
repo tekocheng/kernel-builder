@@ -220,8 +220,8 @@ case "${BUILD_STAGE}" in
     ;;
   patch-susfs)
     apply_manager
-    record_manager_commit
     apply_susfs
+    record_manager_commit
     ;;
   build-kernel)
     if [[ "${ENABLE_SUSFS}" != "true" || "${MANAGER}" == "none" ]]; then

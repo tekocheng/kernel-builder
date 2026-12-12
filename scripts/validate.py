@@ -509,6 +509,7 @@ def validate() -> list[str]:
         "scripts/make_boot_img.py",
         "scripts/generate_ota_json.py",
         "scripts/apply_susfs_compat.py",
+        "scripts/susfs_autofix.py",
         "scripts/apply_droidspaces.py",
         "scripts/apply_extra_kconfig.py",
         "scripts/apply_optional_patches.py",

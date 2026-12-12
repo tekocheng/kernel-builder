@@ -103,10 +103,14 @@ apply_susfs() {
   fi
   [[ "${MANAGER}" != "none" ]] || die "SUSFS needs a root manager"
   local susfs_dir="${SRC}/susfs4ksu"
+  local susfs_depth=1
+  if [[ -z "${SUSFS_REF}" ]]; then
+    susfs_depth=12
+  fi
   rm -rf "${susfs_dir}"
   git init -q "${susfs_dir}"
   git -C "${susfs_dir}" remote add origin "${SUSFS_REPO}"
-  git_fetch_retry "${susfs_dir}" 1 "${SUSFS_BRANCH}" || die "Unable to fetch SUSFS branch ${SUSFS_BRANCH}"
+  git_fetch_retry "${susfs_dir}" "${susfs_depth}" "${SUSFS_BRANCH}" || die "Unable to fetch SUSFS branch ${SUSFS_BRANCH}"
   if [[ -n "${SUSFS_REF}" ]]; then
     git_fetch_retry "${susfs_dir}" 1 "${SUSFS_REF}" || die "Unable to fetch SUSFS ref ${SUSFS_REF}"
   fi
@@ -114,10 +118,63 @@ apply_susfs() {
   git -C "${susfs_dir}" rev-parse HEAD > "${RELEASE}/susfs-commit.txt"
   log "SUSFS $(cat "${RELEASE}/susfs-commit.txt") from ${SUSFS_BRANCH}"
 
-  local kconfig manager_root
+  local kconfig manager_root pre_ksu_sha="" post_ksu_sha=""
   kconfig="$(kconfig_path)" || die "SUSFS needs the manager Kconfig"
   manager_root="$(dirname "$(dirname "${kconfig}")")"
-  if ! grep -q '^config KSU_SUSFS$' "${kconfig}"; then
+  pre_ksu_sha="$(git -C "${manager_root}" rev-parse HEAD 2>/dev/null || true)"
+
+  local has_builtin_mgr_susfs=false has_builtin_kernel_susfs=false
+  if grep -q '^config KSU_SUSFS$' "${kconfig}"; then
+    has_builtin_mgr_susfs=true
+  fi
+  if grep -q 'susfs\.o' "${KERNEL_DIR}/fs/Makefile"; then
+    has_builtin_kernel_susfs=true
+  fi
+
+  local kernel_patch="${susfs_dir}/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch"
+  if [[ -f "${ROOT}/scripts/susfs_autofix.py" ]]; then
+    local -a autofix_args=(
+      --kernel-dir "${KERNEL_DIR}"
+      --susfs-dir "${susfs_dir}"
+      --susfs-branch "${SUSFS_BRANCH}"
+      --manager-dir "${manager_root}"
+      --manager-repo "${MANAGER_REPO}"
+      --patch-config "${ROOT}/config/patch.json"
+      --diff-out "${RELEASE}/susfs-autofix.diff"
+      --report-out "${RELEASE}/autofix-report.txt"
+    )
+    if [[ "${has_builtin_mgr_susfs}" == "true" ]]; then
+      autofix_args+=(--skip-manager-patch)
+    fi
+    if [[ "${has_builtin_kernel_susfs}" == "true" ]]; then
+      autofix_args+=(--skip-kernel-patch)
+    fi
+    if [[ "${MANAGER}" == "kernelsu" && -z "${MANAGER_REF_OVERRIDE:-}" && -z "${MANAGER_REF_INPUT:-}" ]]; then
+      autofix_args+=(--allow-ksu-sync)
+    fi
+    if [[ -z "${SUSFS_REF}" ]]; then
+      autofix_args+=(--allow-susfs-rollback)
+    fi
+    python3 "${ROOT}/scripts/susfs_autofix.py" "${autofix_args[@]}" || true
+    git -C "${susfs_dir}" rev-parse HEAD > "${RELEASE}/susfs-commit.txt"
+    post_ksu_sha="$(git -C "${manager_root}" rev-parse HEAD 2>/dev/null || true)"
+    if [[ -n "${post_ksu_sha}" && "${post_ksu_sha}" != "${pre_ksu_sha}" ]]; then
+      log "Official KernelSU auto-synced: ${pre_ksu_sha:0:12} -> ${post_ksu_sha:0:12}"
+      if [[ -d "${KERNEL_DIR}/drivers/kernelsu" && ! -L "${KERNEL_DIR}/drivers/kernelsu" && -d "${manager_root}/kernel" ]]; then
+        rm -rf "${KERNEL_DIR}/drivers/kernelsu"
+        cp -a "${manager_root}/kernel" "${KERNEL_DIR}/drivers/kernelsu"
+      fi
+      record_manager_commit
+    fi
+  elif [[ "${has_builtin_kernel_susfs}" != "true" && -f "${ROOT}/scripts/apply_susfs_compat.py" && -f "${kernel_patch}" ]]; then
+    python3 "${ROOT}/scripts/apply_susfs_compat.py" \
+      --kernel-dir "${KERNEL_DIR}" \
+      --patch "${kernel_patch}" \
+      --diff-out "${RELEASE}/susfs-autofix.diff" \
+      --report-out "${RELEASE}/autofix-report.txt" || true
+  fi
+
+  if [[ "${has_builtin_mgr_susfs}" != "true" ]]; then
     local hook="${susfs_dir}/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
     apply_patch "${manager_root}" "${hook}" \
       || die "SUSFS manager patch does not apply on ${MANAGER_REPO}@${MANAGER_REF}. See the hunks above. A fork that changed the same files cannot take the official patch, and pinning an older fork commit will not help; use another manager or enable_susfs=false."
@@ -125,15 +182,9 @@ apply_susfs() {
     log "Manager already has KSU_SUSFS; skipping 10_enable_susfs_for_ksu.patch"
   fi
 
-  local kernel_patch="${susfs_dir}/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch"
-  if grep -q 'susfs\.o' "${KERNEL_DIR}/fs/Makefile"; then
+  if [[ "${has_builtin_kernel_susfs}" == "true" ]]; then
     log "Kernel already references susfs.o; skipping the kernel SUSFS patch"
   else
-    if [[ -f "${ROOT}/scripts/apply_susfs_compat.py" && -f "${kernel_patch}" ]]; then
-      python3 "${ROOT}/scripts/apply_susfs_compat.py" \
-        --kernel-dir "${KERNEL_DIR}" \
-        --patch "${kernel_patch}" || true
-    fi
     apply_patch "${KERNEL_DIR}" "${kernel_patch}" \
       || die "SUSFS kernel patch failed for ${SUSFS_BRANCH}. Check ${kernel_patch}"
     cp -a "${susfs_dir}/kernel_patches/fs/." "${KERNEL_DIR}/fs/"

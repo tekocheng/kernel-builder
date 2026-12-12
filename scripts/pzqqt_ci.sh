@@ -425,17 +425,45 @@ stage_build_susfs() {
     git clone -b "${SUSFS_BRANCH}" "${SUSFS_REPO}" "${HOME}/susfs4ksu"
     git -C "${HOME}/susfs4ksu" checkout "${SUSFS_REF}"
   else
-    git clone --depth=1 -b "${SUSFS_BRANCH}" "${SUSFS_REPO}" "${HOME}/susfs4ksu"
+    git clone --depth=12 -b "${SUSFS_BRANCH}" "${SUSFS_REPO}" "${HOME}/susfs4ksu"
+  fi
+  local pre_ksu_sha="" post_ksu_sha="" ksu_susfs_synced=false
+  pre_ksu_sha="$(git -C "${HOME}/KernelSU" rev-parse HEAD 2>/dev/null || true)"
+  if [[ "${INPUT_SUSFS_COMPAT}" == "true" ]]; then
+    local -a autofix_args=(
+      --kernel-dir pzqqt-kernel
+      --susfs-dir "${HOME}/susfs4ksu"
+      --susfs-branch "${SUSFS_BRANCH}"
+      --manager-dir "${HOME}/KernelSU"
+      --manager-repo "${KSU_REPO}"
+      --patch-config config/patch.json
+      --strict-git-apply
+      --diff-out release/susfs-autofix.diff
+      --report-out release/autofix-report.txt
+    )
+    if grep -q '^config KSU_SUSFS$' "${HOME}/KernelSU/kernel/Kconfig" 2>/dev/null; then
+      autofix_args+=(--skip-manager-patch)
+    fi
+    if grep -q 'susfs\.o' pzqqt-kernel/fs/Makefile 2>/dev/null; then
+      autofix_args+=(--skip-kernel-patch)
+    fi
+    if [[ "${KSU_REPO,,}" == "tiann/kernelsu" && -z "${SUSFS_KSU_REF:-}" && ( -z "${INPUT_KSU_REF:-}" || "${INPUT_KSU_REF}" == "main" ) ]]; then
+      autofix_args+=(--allow-ksu-sync)
+    fi
+    if [[ -z "${SUSFS_REF:-}" ]]; then
+      autofix_args+=(--allow-susfs-rollback)
+    fi
+    python3 scripts/susfs_autofix.py "${autofix_args[@]}" \
+      || echo "::warning::SUSFS auto-fix did not resolve all hunks; continuing to let the build script attempt patching"
   fi
   git -C "${HOME}/susfs4ksu" rev-parse HEAD > "${susfs_meta_dir}/susfs-commit.txt"
   if [[ -f "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" ]]; then
     grep -m1 'SUSFS_VERSION' "${HOME}/susfs4ksu/kernel_patches/include/linux/susfs.h" > "${susfs_meta_dir}/susfs-version.txt" || true
   fi
-  if [[ "${INPUT_SUSFS_COMPAT}" == "true" ]]; then
-    python3 scripts/apply_susfs_compat.py \
-      --kernel-dir pzqqt-kernel \
-      --patch "${HOME}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-${SUSFS_BRANCH#gki-}.patch" \
-      || echo "::warning::SUSFS compat fixup did not resolve all hunks; continuing to let the build script attempt patching"
+  post_ksu_sha="$(git -C "${HOME}/KernelSU" rev-parse HEAD 2>/dev/null || true)"
+  if [[ -n "${post_ksu_sha}" && "${post_ksu_sha}" != "${pre_ksu_sha}" ]]; then
+    printf '%s\n' "${post_ksu_sha}" > "${susfs_meta_dir}/manager-susfs-commit.txt"
+    ksu_susfs_synced=true
   fi
   if [[ "${VARIANT}" == "bouquet" ]]; then
     configure_bouquet_defconfig
@@ -464,7 +492,7 @@ stage_build_susfs() {
   local susfs_ksu_ver
   susfs_ksu_ver="$(extract_ksu_version "${susfs_log}" "${HOME}/KernelSU")"
   if [[ "${susfs_ksu_ver}" =~ ^[0-9]+$ ]]; then
-    if [[ -n "${SUSFS_KSU_REF:-}" ]]; then
+    if [[ -n "${SUSFS_KSU_REF:-}" || "${ksu_susfs_synced}" == "true" ]]; then
       printf '%s\n' "${susfs_ksu_ver}" > "${susfs_meta_dir}/manager-susfs-version.txt"
     elif [[ ! -s release/manager-version.txt ]]; then
       printf '%s\n' "${susfs_ksu_ver}" > release/manager-version.txt
