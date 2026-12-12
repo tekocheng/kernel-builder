@@ -1,0 +1,134 @@
+name: Add Kernel Source (Auto-PR)
+
+# One-click workflow to probe an upstream kernel repo (detecting 5.10 vs 6.6,
+# defconfig mode, SUSFS branch, toolchain, and companion modules/devicetrees repos),
+# wire config/sources.json + workflows + Bot, run full validation & tests, and open a PR.
+
+on:
+  workflow_dispatch:
+    inputs:
+      key:
+        description: "Source key (lowercase letters, digits, dashes, e.g. derpfest)"
+        type: string
+        required: true
+      display:
+        description: "Display name (e.g. DerpFest)"
+        type: string
+        required: true
+      rom:
+        description: "ROM label (e.g. DerpFest Android 16; leave blank to auto-fill)"
+        type: string
+        default: ""
+      repo:
+        description: "Upstream GitHub owner/repo"
+        type: string
+        required: true
+      ref:
+        description: "Branch, tag, or commit SHA"
+        type: string
+        required: true
+      toolchain:
+        description: "Toolchain override (leave 'auto' to pick by Linux 5.10 vs 6.6)"
+        type: string
+        default: "auto"
+      susfs_branch:
+        description: "Optional SUSFS branch override (leave blank for auto-detect)"
+        type: string
+        default: ""
+      modules_repo:
+        description: "Optional companion -modules GitHub owner/repo (auto-probed if blank)"
+        type: string
+        default: ""
+      modules_ref:
+        description: "Optional companion -modules branch (defaults to ref)"
+        type: string
+        default: ""
+      dt_repo:
+        description: "Optional companion -devicetrees GitHub owner/repo (auto-probed if blank)"
+        type: string
+        default: ""
+      dt_ref:
+        description: "Optional companion -devicetrees branch (defaults to ref)"
+        type: string
+        default: ""
+      create_pr:
+        description: "Open a Pull Request (false = dry-run validation preview only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: add-source-${{ inputs.key }}
+  cancel-in-progress: false
+
+jobs:
+  add-source:
+    name: Add / update kernel source (${{ inputs.key }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Probe upstream kernel source and wire files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_KEY: ${{ inputs.key }}
+          IN_DISPLAY: ${{ inputs.display }}
+          IN_ROM: ${{ inputs.rom }}
+          IN_REPO: ${{ inputs.repo }}
+          IN_REF: ${{ inputs.ref }}
+          IN_TOOLCHAIN: ${{ inputs.toolchain }}
+          IN_SUSFS_BRANCH: ${{ inputs.susfs_branch }}
+          IN_MODULES_REPO: ${{ inputs.modules_repo }}
+          IN_MODULES_REF: ${{ inputs.modules_ref }}
+          IN_DT_REPO: ${{ inputs.dt_repo }}
+          IN_DT_REF: ${{ inputs.dt_ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/manage_kernel_source.py \
+            --key "${IN_KEY}" \
+            --display "${IN_DISPLAY}" \
+            --rom "${IN_ROM}" \
+            --repo "${IN_REPO}" \
+            --ref "${IN_REF}" \
+            --toolchain "${IN_TOOLCHAIN}" \
+            --susfs-branch "${IN_SUSFS_BRANCH}" \
+            --modules-repo "${IN_MODULES_REPO}" \
+            --modules-ref "${IN_MODULES_REF}" \
+            --dt-repo "${IN_DT_REPO}" \
+            --dt-ref "${IN_DT_REF}" \
+            --pr-body-out pr-body.md \
+            --files-out touched-files.txt \
+            --run-url "${RUN_URL}"
+          cat pr-body.md >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Validate updated repository & run full test suite
+        run: |
+          python3 scripts/validate.py
+          python3 -m unittest discover -s tests -v
+          node --check bot/worker.js
+
+      - name: Push branch & open Pull Request
+        if: ${{ inputs.create_pr }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_KEY: ${{ inputs.key }}
+          IN_DISPLAY: ${{ inputs.display }}
+        run: |
+          set -euo pipefail
+          file_args=()
+          while IFS= read -r rel; do
+            [[ -n "${rel}" ]] && file_args+=(--file "${rel}")
+          done < touched-files.txt
+          bash scripts/create_auto_pr.sh \
+            --branch "feat/add-source-${IN_KEY}" \
+            --base "${GITHUB_REF_NAME}" \
+            --title "feat(source): add ${IN_DISPLAY} (${IN_KEY}) kernel source" \
+            --body-file pr-body.md \
+            "${file_args[@]}" \
+            --force-with-lease
