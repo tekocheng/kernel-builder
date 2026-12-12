@@ -506,6 +506,18 @@ mgr_map = {
     "sukisu-nova": "sukisu",
     "bakasu": "bakasu",
 }
+mgr_cfg = Path("config/managers.json")
+if mgr_cfg.is_file():
+    try:
+        for k, entry in json.loads(mgr_cfg.read_text(encoding="utf-8")).items():
+            if k == "none":
+                continue
+            tag_val = mgr_map.get(k, k.replace("-", ""))
+            mgr_map.setdefault(k, tag_val)
+            for al in entry.get("aliases") or []:
+                mgr_map.setdefault(str(al).strip().lower(), tag_val)
+    except Exception:
+        pass
 for m in re.split(r"[,\s]+", manager.strip()):
     mk = m.strip().lower()
     if mk in mgr_map:

@@ -516,12 +516,17 @@ def build_reproduce_spec(
     features, compiler, build = ctx["features"], ctx["compiler"], ctx["build"]
 
     mgr_keys = [m.strip() for m in manager["key"].split(",") if m.strip() and m.strip() != "none"]
-    mgr_checkbox_map = {
-        "kernelsu": "build_kernelsu",
-        "kernelsu-next": "build_kernelsu_next",
-        "sukisu-nova": "build_sukisu_nova",
-        "bakasu": "build_bakasu",
-    }
+    mgr_cfg_path = Path(__file__).resolve().parents[1] / "config" / "managers.json"
+    if mgr_cfg_path.is_file():
+        mgr_data = json.loads(mgr_cfg_path.read_text(encoding="utf-8"))
+        mgr_checkbox_map = {k: f"build_{k.replace('-', '_')}" for k in mgr_data if k != "none"}
+    else:
+        mgr_checkbox_map = {
+            "kernelsu": "build_kernelsu",
+            "kernelsu-next": "build_kernelsu_next",
+            "sukisu-nova": "build_sukisu_nova",
+            "bakasu": "build_bakasu",
+        }
     is_custom_source = source["key"] == "custom"
     is_aospa_wf = (
         source["key"] == "aospa-shadedark"

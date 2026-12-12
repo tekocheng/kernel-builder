@@ -734,11 +734,10 @@ def normalize_managers_from_env(environ: Mapping[str, str] | None = None) -> lis
     an explicit `"true"`/`"false"` boolean distinguishes direct dispatch from `workflow_call`.
     """
     env = os.environ if environ is None else environ
-    checkbox_map = (
-        ("BUILD_KERNELSU", "kernelsu"),
-        ("BUILD_KERNELSU_NEXT", "kernelsu-next"),
-        ("BUILD_SUKISU_NOVA", "sukisu-nova"),
-        ("BUILD_BAKASU", "bakasu"),
+    checkbox_map = tuple(
+        (f"BUILD_{key.upper().replace('-', '_')}", key)
+        for key in MANAGERS
+        if key != "none"
     )
     known = {key for key in MANAGERS if key != "none"}
     has_checkbox_inputs = any(

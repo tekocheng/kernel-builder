@@ -142,21 +142,39 @@ def load_from_run_id(
     return items
 
 
-MGR_CHECKBOX_MAP = {
-    "kernelsu": "build_kernelsu",
-    "kernelsu-next": "build_kernelsu_next",
-    "sukisu-nova": "build_sukisu_nova",
-    "bakasu": "build_bakasu",
-}
-MGR_ALIASES = {
-    "ksu": "kernelsu",
-    "ksunext": "kernelsu-next",
-    "next": "kernelsu-next",
-    "sukisu": "sukisu-nova",
-    "suki": "sukisu-nova",
-    "nova": "sukisu-nova",
-    "baka": "bakasu",
-}
+def _load_manager_maps() -> tuple[dict[str, str], dict[str, str]]:
+    mgr_path = ROOT / "config" / "managers.json"
+    if not mgr_path.is_file():
+        return (
+            {
+                "kernelsu": "build_kernelsu",
+                "kernelsu-next": "build_kernelsu_next",
+                "sukisu-nova": "build_sukisu_nova",
+                "bakasu": "build_bakasu",
+            },
+            {
+                "ksu": "kernelsu",
+                "ksunext": "kernelsu-next",
+                "next": "kernelsu-next",
+                "sukisu": "sukisu-nova",
+                "suki": "sukisu-nova",
+                "nova": "sukisu-nova",
+                "baka": "bakasu",
+            },
+        )
+    data = json.loads(mgr_path.read_text(encoding="utf-8"))
+    cb_map: dict[str, str] = {}
+    aliases: dict[str, str] = {}
+    for key, entry in data.items():
+        if key == "none":
+            continue
+        cb_map[key] = f"build_{key.replace('-', '_')}"
+        for alias in entry.get("aliases") or []:
+            aliases[str(alias).strip().lower()] = key
+    return cb_map, aliases
+
+
+MGR_CHECKBOX_MAP, MGR_ALIASES = _load_manager_maps()
 
 
 def resolve_workflow_target(

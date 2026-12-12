@@ -1,0 +1,132 @@
+name: Add Root Manager (Auto-PR)
+
+# One-click workflow to probe, wire, validate, and open a Pull Request adding or
+# updating a root manager across config/managers.json, workflows, menu actions,
+# Web Hub, and Telegram Bot.
+
+on:
+  workflow_dispatch:
+    inputs:
+      key:
+        description: "Manager key (lowercase letters, digits, dashes, e.g. wildksu)"
+        type: string
+        required: true
+      display:
+        description: "Display name (e.g. WildKSU)"
+        type: string
+        required: true
+      repo:
+        description: "Upstream GitHub owner/repo (e.g. WildKernels/Wild_KSU)"
+        type: string
+        required: true
+      ref:
+        description: "Default branch or tag (e.g. main)"
+        type: string
+        default: "main"
+      susfs_ref:
+        description: "Optional separate branch for SUSFS builds (leave blank to use ref)"
+        type: string
+        default: ""
+      setup:
+        description: "Setup script path inside upstream repo"
+        type: string
+        default: "kernel/setup.sh"
+      aliases:
+        description: "Optional comma-separated short aliases (e.g. wild,wksu)"
+        type: string
+        default: ""
+      apk:
+        description: "Optional HTTPS URL to manager APK or release channel"
+        type: string
+        default: ""
+      susfs:
+        description: "Supports SUSFS builds"
+        type: boolean
+        default: true
+      include_lkm:
+        description: "Also add as an AOSPA LKM variant in config/aospa-lkm.json"
+        type: boolean
+        default: false
+      create_pr:
+        description: "Open a Pull Request (false = dry-run validation preview only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: add-manager-${{ inputs.key }}
+  cancel-in-progress: false
+
+jobs:
+  add-manager:
+    name: Add / update manager (${{ inputs.key }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Probe upstream manager and wire files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_KEY: ${{ inputs.key }}
+          IN_DISPLAY: ${{ inputs.display }}
+          IN_REPO: ${{ inputs.repo }}
+          IN_REF: ${{ inputs.ref }}
+          IN_SUSFS_REF: ${{ inputs.susfs_ref }}
+          IN_SETUP: ${{ inputs.setup }}
+          IN_ALIASES: ${{ inputs.aliases }}
+          IN_APK: ${{ inputs.apk }}
+          IN_SUSFS: ${{ inputs.susfs }}
+          IN_INCLUDE_LKM: ${{ inputs.include_lkm }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          args=(
+            --key "${IN_KEY}"
+            --display "${IN_DISPLAY}"
+            --repo "${IN_REPO}"
+            --ref "${IN_REF}"
+            --susfs-ref "${IN_SUSFS_REF}"
+            --setup "${IN_SETUP}"
+            --aliases "${IN_ALIASES}"
+            --apk "${IN_APK}"
+            --susfs "${IN_SUSFS}"
+            --pr-body-out pr-body.md
+            --files-out touched-files.txt
+            --run-url "${RUN_URL}"
+          )
+          if [[ "${IN_INCLUDE_LKM}" == "true" ]]; then
+            args+=(--include-lkm)
+          fi
+          python3 scripts/manage_root_manager.py "${args[@]}"
+          cat pr-body.md >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Validate updated repository & run full test suite
+        run: |
+          python3 scripts/validate.py
+          python3 -m unittest discover -s tests -v
+          node --check bot/worker.js
+
+      - name: Push branch & open Pull Request
+        if: ${{ inputs.create_pr }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_KEY: ${{ inputs.key }}
+          IN_DISPLAY: ${{ inputs.display }}
+        run: |
+          set -euo pipefail
+          file_args=()
+          while IFS= read -r rel; do
+            [[ -n "${rel}" ]] && file_args+=(--file "${rel}")
+          done < touched-files.txt
+          bash scripts/create_auto_pr.sh \
+            --branch "feat/add-manager-${IN_KEY}" \
+            --base "${GITHUB_REF_NAME}" \
+            --title "feat(manager): add ${IN_DISPLAY} (${IN_KEY})" \
+            --body-file pr-body.md \
+            "${file_args[@]}" \
+            --force-with-lease
