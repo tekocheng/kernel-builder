@@ -89,7 +89,7 @@ on:
         type: boolean
         default: false
       post_boot_tweaks:
-        description: "Bundle optional AnyKernel3 Vol+/Vol- post-boot tweaks prompt (MGLRU, TCP BBR, ZRAM)"
+        description: "Bundle optional AnyKernel3 Vol+/Vol- post-boot tweaks prompt (MGLRU, TCP BBR, ZRAM; Melt osm0sis fallback only — ignored by native Melt/Bouquet AK3)"
         type: boolean
         default: false
       draft_release:
