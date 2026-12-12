@@ -581,6 +581,11 @@ show_flash_info() {
     if [ -s "$c" ]; then new_kimg="$c"; break; fi
   done
   old_ver="$(extract_kernel_ver "$old_kimg")"
+  if [ -z "$old_ver" ] && command -v getprop >/dev/null 2>&1; then
+    if [ "$(getprop sys.boot_completed 2>/dev/null | tr -d '\r\n')" = "1" ]; then
+      old_ver="$(uname -r 2>/dev/null | tr -d '\r\n' || true)"
+    fi
+  fi
   new_ver="$(extract_kernel_ver "$new_kimg")"
   AK3_OLD_VER="$old_ver"
   if [ -s "$new_kimg" ]; then

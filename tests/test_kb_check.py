@@ -210,6 +210,82 @@ class KbCheckTests(unittest.TestCase):
             zf.writestr("extras/kb-check.sh", KB_CHECK.read_text(encoding="utf-8"))
         self.assertEqual(verify_ak3_zip.verify_zip(zpath_ok, kind="plain", expect_restore=False), [])
 
+    def test_doctor_mode_fixes_perms_cleans_orphan_ntsync_and_legacy_markers(self) -> None:
+        adb_dir = self.dir / "adb"
+        svc_dir = adb_dir / "service.d"
+        svc_dir.mkdir(parents=True)
+        tweaks_sh = svc_dir / "kb-tweaks.sh"
+        tweaks_sh.write_text("#!/system/bin/sh\n# managed-by: kernel-builder-tweaks\n", encoding="utf-8")
+        tweaks_sh.chmod(0o644)
+        orphan_nt = svc_dir / "ntsync.sh"
+        orphan_nt.write_text("#!/system/bin/sh\n# managed-by: kernel-builder-ntsync\nchmod 0666 /dev/ntsync\n", encoding="utf-8")
+        orphan_nt.chmod(0o644)
+        legacy_marker = adb_dir / ".kb-last-flashed_a.sha1"
+        legacy_marker.write_text("deadbeef\n", encoding="utf-8")
+
+        cfg_gz = self.dir / "config_no_nt.gz"
+        cfg_gz.write_bytes(gzip.compress(b"# CONFIG_NTSYNC is not set\n"))
+
+        env = dict(os.environ)
+        env.update(
+            {
+                "KB_UNAME_TEXT": "Linux localhost 5.10.272-test",
+                "KB_PROC_CONFIG": str(cfg_gz),
+                "KB_DEV_NTSYNC": str(self.dir / "missing_ntsync"),
+                "KB_PROC_MISC": str(self.dir / "missing_misc"),
+                "KB_PROC_MODULES": str(self.dir / "missing_mods"),
+                "KB_SYS_LRU_DIR": str(self.dir / "missing_lru"),
+                "KB_PROC_TCP_CC": str(self.dir / "missing_cc"),
+                "KB_SYS_ZRAM_DIR": str(self.dir / "missing_zram"),
+                "KB_ADB_DIR": str(adb_dir),
+                "KB_DMESG_FILE": str(self.dir / "missing_dmesg"),
+                "KB_BACKUP_DIR": str(self.dir / "missing_backup"),
+            }
+        )
+
+        # Default mode must stay strictly read-only.
+        ro = subprocess.run(["sh", str(KB_CHECK)], capture_output=True, text=True, env=env, check=True)
+        self.assertNotIn("DOCTOR", ro.stdout)
+        self.assertTrue(orphan_nt.exists())
+        self.assertTrue(legacy_marker.exists())
+        self.assertEqual(tweaks_sh.stat().st_mode & 0o777, 0o644)
+
+        # --doctor mode fixes perms, removes orphan ntsync.sh and legacy marker.
+        doc = subprocess.run(["sh", str(KB_CHECK), "--doctor"], capture_output=True, text=True, env=env, check=True)
+        self.assertIn("=== DOCTOR (SAFE AUTO-FIX) ===", doc.stdout)
+        self.assertIn("FIXED: chmod 0755", doc.stdout)
+        self.assertIn("FIXED: removed orphaned", doc.stdout)
+        self.assertIn("FIXED: removed legacy marker", doc.stdout)
+        self.assertEqual(tweaks_sh.stat().st_mode & 0o777, 0o755)
+        self.assertFalse(orphan_nt.exists())
+        self.assertFalse(legacy_marker.exists())
+
+    def test_doctor_mode_fixes_restricted_ntsync_device_perms(self) -> None:
+        ntsync_dev = self.dir / "ntsync_0600"
+        ntsync_dev.write_bytes(b"")
+        ntsync_dev.chmod(0o600)
+        cfg_gz = self.dir / "config_nt.gz"
+        cfg_gz.write_bytes(gzip.compress(b"CONFIG_NTSYNC=y\n"))
+        env = dict(os.environ)
+        env.update(
+            {
+                "KB_UNAME_TEXT": "Linux localhost 5.10.272-test",
+                "KB_PROC_CONFIG": str(cfg_gz),
+                "KB_DEV_NTSYNC": str(ntsync_dev),
+                "KB_PROC_MISC": str(self.dir / "missing_misc"),
+                "KB_PROC_MODULES": str(self.dir / "missing_mods"),
+                "KB_SYS_LRU_DIR": str(self.dir / "missing_lru"),
+                "KB_PROC_TCP_CC": str(self.dir / "missing_cc"),
+                "KB_SYS_ZRAM_DIR": str(self.dir / "missing_zram"),
+                "KB_ADB_DIR": str(self.dir / "missing_adb"),
+                "KB_DMESG_FILE": str(self.dir / "missing_dmesg"),
+                "KB_BACKUP_DIR": str(self.dir / "missing_backup"),
+            }
+        )
+        doc = subprocess.run(["sh", str(KB_CHECK), "--doctor"], capture_output=True, text=True, env=env, check=True)
+        self.assertIn("FIXED: chmod 0666", doc.stdout)
+        self.assertEqual(ntsync_dev.stat().st_mode & 0o777, 0o666)
+
 
 if __name__ == "__main__":
     unittest.main()
