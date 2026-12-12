@@ -343,7 +343,7 @@ jobs:
           kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
           send_zip: ${{ vars.TELEGRAM_SEND_ZIP }}
           draft_release: ${{ matrix.publish_release != 'true' }}
-          promote_only: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'true' }}
+          promote_only: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'false' }}
           release_tag: autobuild-${{ matrix.device }}-${{ matrix.source }}-r${{ github.run_number }}
           telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
           telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
@@ -392,7 +392,7 @@ jobs:
           artifacts_dir: artifacts
           tag: autobuild-${{ matrix.device }}-${{ matrix.source }}-r${{ github.run_number }}
           title: Auto-Build ${{ matrix.device }} ${{ matrix.source }} r${{ github.run_number }}
-          draft: ${{ matrix.publish_release != 'true' || vars.TELEGRAM_PROMOTE_ONLY != 'false' }}
+          draft: ${{ matrix.publish_release != 'true' || vars.TELEGRAM_PROMOTE_ONLY == 'true' }}
           fingerprint: ${{ matrix.fingerprint }}
           run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           gh_token: ${{ github.token }}
