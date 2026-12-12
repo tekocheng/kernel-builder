@@ -608,6 +608,25 @@ def validate() -> list[str]:
     for inp in lkm_inputs:
         require(f"inputs.{inp}" in lkm_jobs_section, f"build-aospa-lkm.yml input '{inp}' is not wired in jobs")
 
+    # Cross-check Telegram bot workflow name registries against actual .github/workflows/*.yml names.
+    actual_wf_names: set[str] = set()
+    for wf_file in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        m_name = re.search(r"^name:\s*(.+?)\s*$", wf_file.read_text(encoding="utf-8"), re.M)
+        if m_name:
+            actual_wf_names.add(m_name.group(1).strip("'\""))
+    bot_worker_text = (ROOT / "bot" / "worker.js").read_text(encoding="utf-8")
+    for const_name in ("BUILD_WORKFLOW_NAMES", "HEALTH_WORKFLOW_NAMES", "STATS_WORKFLOW_NAMES"):
+        m_const = re.search(rf"const\s+{const_name}\s*=[\s\S]*?;", bot_worker_text)
+        require(m_const is not None, f"bot/worker.js is missing {const_name}")
+        assert m_const is not None
+        entries = re.findall(r'"([^"]+)"', m_const.group(0))
+        require(bool(entries), f"bot/worker.js {const_name} must not be empty")
+        for wf_label in entries:
+            require(
+                wf_label in actual_wf_names,
+                f"bot/worker.js {const_name} references unknown workflow name '{wf_label}' (known: {sorted(actual_wf_names)})",
+            )
+
     return [
         f"Validated {len(sources)} kernel sources, {len(managers)} managers, {len(toolchains)} toolchains, and {len(devices)} device(s).",
         "Workflow dropdown choices match the configuration files (build-aospa.yml, build-aosp.yml and build-custom.yml).",

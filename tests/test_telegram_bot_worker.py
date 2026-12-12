@@ -1226,28 +1226,28 @@ class TelegramBotWorkerTests(unittest.TestCase):
 
             const runs = [
               {{
-                name: 'Build AOSPA',
+                name: 'Build Kernel AOSPA',
                 status: 'completed',
                 conclusion: 'success',
                 run_started_at: '2026-12-12T01:00:00Z',
                 updated_at: '2026-12-12T01:15:00Z',
               }},
               {{
-                name: 'Build AOSPA',
+                name: 'Build Kernel AOSPA',
                 status: 'completed',
                 conclusion: 'success',
                 run_started_at: '2026-12-11T01:00:00Z',
                 updated_at: '2026-12-11T01:25:00Z',
               }},
               {{
-                name: 'Build AOSPA',
+                name: 'Build Kernel AOSPA',
                 status: 'completed',
                 conclusion: 'failure',
                 run_started_at: '2026-12-10T01:00:00Z',
                 updated_at: '2026-12-10T01:05:00Z',
               }},
               {{
-                name: 'Build AOSPA',
+                name: 'Build Kernel AOSPA',
                 status: 'completed',
                 conclusion: 'cancelled',
                 run_started_at: '2026-12-09T01:00:00Z',
@@ -1365,14 +1365,14 @@ class TelegramBotWorkerTests(unittest.TestCase):
 
         all_txt = out["statsAll"]["text"]
         self.assertIn("5 completed | 3 ok, 1 fail, 1 cancel | Rate: 75%", all_txt)
-        self.assertIn("Build AOSPA", all_txt)
+        self.assertIn("Build Kernel AOSPA", all_txt)
         self.assertIn("Build AOSPA LKM", all_txt)
         self.assertNotIn("Validate Builder", all_txt)
         self.assertIn("Image 41.0 MiB (+1.00 MiB)", all_txt)
         self.assertIn("ccache 35.0% [COLD]", all_txt)
 
         aospa_txt = out["statsAospa"]["text"]
-        self.assertIn("Build AOSPA", aospa_txt)
+        self.assertIn("Build Kernel AOSPA", aospa_txt)
         self.assertNotIn("Build AOSPA LKM", aospa_txt)
         self.assertIn("No completed build runs", out["statsEmpty"]["text"])
 

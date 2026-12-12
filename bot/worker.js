@@ -2334,13 +2334,13 @@ async function renderDiffMessage(env, rawArgs = "") {
 }
 
 const STATS_WORKFLOW_NAMES = new Set([
-  "Build AOSPA",
+  "Build Kernel AOSPA",
   "Build AOSPA LKM",
-  "Build AOSP",
-  "Build Melt / Bouquet",
-  "Build Custom",
+  "Build Kernel AOSP",
+  "Build Kernel Bouquet / Melt",
+  "Build Kernel Custom",
   "Smart Auto-Build",
-  "Reproduce Release",
+  "Reproduce Build",
 ]);
 
 const STATS_QUICK_FILTERS = [
@@ -2365,8 +2365,8 @@ function matchesStatsWorkflowFilter(wfName, filterLow) {
   if (!filterLow) return true;
   const low = String(wfName || "").toLowerCase();
   if (filterLow === "lkm" || filterLow === "aospa-lkm") return low === "build aospa lkm";
-  if (filterLow === "aospa" || filterLow === "aospa-shadedark") return low === "build aospa";
-  if (filterLow === "melt" || filterLow === "glow" || filterLow === "bouquet") return low === "build melt / bouquet";
+  if (filterLow === "aospa" || filterLow === "aospa-shadedark") return low === "build kernel aospa";
+  if (filterLow === "melt" || filterLow === "glow" || filterLow === "bouquet") return low === "build kernel bouquet / melt";
   if (
     filterLow === "aosp" ||
     filterLow === "evox" ||
@@ -2379,10 +2379,11 @@ function matchesStatsWorkflowFilter(wfName, filterLow) {
     filterLow === "infinityx" ||
     filterLow === "lunaris"
   ) {
-    return low === "build aosp";
+    return low === "build kernel aosp";
   }
   if (filterLow === "auto" || filterLow === "auto-build") return low === "smart auto-build";
-  if (filterLow === "custom") return low === "build custom";
+  if (filterLow === "custom") return low === "build kernel custom";
+  if (filterLow === "reproduce" || filterLow === "rebuild") return low === "reproduce build";
   return low.includes(filterLow);
 }
 
