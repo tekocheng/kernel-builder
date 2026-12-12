@@ -97,6 +97,12 @@ jobs:
             exit 0
           fi
 
+          python3 scripts/proof_susfs_pr.py \
+            --config config/patch.json \
+            --sources config/sources.json \
+            --markdown-out "${pr_body}" \
+            --step-summary "${GITHUB_STEP_SUMMARY}" || true
+
           python3 scripts/validate.py
           bash scripts/create_auto_pr.sh \
             --branch "${PR_BRANCH}" \
@@ -139,24 +145,80 @@ jobs:
             --run-url "${RUN_URL}" \
             "${extra_args[@]}"
 
+  check-nomount-managers:
+    name: Monitor NoMount stable & root manager health
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') || (github.event_name != 'schedule' && inputs.check_upstream) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check NoMount stable release and root manager upstream health
+        id: nm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          CREATE_PR: ${{ github.event_name == 'schedule' || inputs.create_pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          pr_body="${RUNNER_TEMP:-/tmp}/nomount-pr-body.md"
+          extra=()
+          if [[ "${CREATE_PR}" == "true" ]]; then
+            extra+=(--write-nomount-config --pr-body-out "${pr_body}")
+          fi
+          python3 scripts/check_nomount_and_managers.py \
+            --patch-config config/patch.json \
+            --managers config/managers.json \
+            --lkm-config config/aospa-lkm.json \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --github-output "${GITHUB_OUTPUT}" \
+            --send-telegram \
+            --run-url "${RUN_URL}" \
+            "${extra[@]}"
+
+          if [[ "${CREATE_PR}" == "true" ]] && ! git diff --quiet -- config/patch.json; then
+            python3 scripts/validate.py
+            bash scripts/create_auto_pr.sh \
+              --branch "chore/update-nomount-stable" \
+              --base "${GITHUB_REF_NAME}" \
+              --title "chore(nomount): bump stable NoMount pin in config/patch.json" \
+              --body-file "${pr_body}" \
+              --file config/patch.json \
+              --force-with-lease
+          fi
+
   check-patches:
     name: Pre-flight check local patches/
     if: ${{ github.event_name == 'schedule' || inputs.check_patches }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          persist-credentials: false
 
       - name: Check local patches against upstream HEADs
         env:
+          GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          CREATE_PR: ${{ github.event_name == 'schedule' || inputs.create_pr }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          pr_body="${RUNNER_TEMP:-/tmp}/patches-pr-body.md"
+          extra=()
+          if [[ "${CREATE_PR}" == "true" ]]; then
+            extra+=(--autofix-patches --pr-body-out "${pr_body}")
+          fi
           python3 scripts/check_patch_conflicts.py \
             --patches-dir patches \
             --sources config/sources.json \
@@ -164,4 +226,16 @@ jobs:
             --jobs 4 \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
             --send-telegram \
-            --run-url "${RUN_URL}"
+            --run-url "${RUN_URL}" \
+            "${extra[@]}"
+
+          if [[ "${CREATE_PR}" == "true" ]] && ! git diff --quiet -- patches; then
+            python3 scripts/validate.py
+            bash scripts/create_auto_pr.sh \
+              --branch "chore/refresh-local-patches" \
+              --base "${GITHUB_REF_NAME}" \
+              --title "chore(patches): retire upstreamed or refresh drifted local patches" \
+              --body-file "${pr_body}" \
+              --file patches \
+              --force-with-lease
+          fi

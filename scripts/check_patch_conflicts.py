@@ -20,6 +20,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 import apply_optional_patches  # noqa: E402
+import apply_susfs_compat as susfs_compat  # noqa: E402
 import gh_http  # noqa: E402
 import plan as plan_mod  # noqa: E402
 PZQQT_TARGETS = {
@@ -114,6 +115,7 @@ def check_patches_on_repo(
     patches: list[Path],
     *,
     patches_root: Path | None = None,
+    refresh_drifted: bool = False,
 ) -> list[dict[str, str]]:
     """Test applying each patch in order on a clean git tree (rolled back before returning)."""
     results: list[dict[str, str]] = []
@@ -147,6 +149,26 @@ def check_patches_on_repo(
             if rev.returncode == 0:
                 results.append({"patch": label, "status": "already-upstream", "detail": "already present upstream"})
             else:
+                if refresh_drifted and not label.startswith(("common/", "optional/")):
+                    orig_text = patch.read_text(encoding="utf-8", errors="replace")
+                    adapted_text, adapted_files = susfs_compat.adapt_patch_text(repo_dir, orig_text)
+                    if adapted_files and susfs_compat.git_apply_check_text(repo_dir, adapted_text).returncode == 0:
+                        patch.write_text(adapted_text, encoding="utf-8")
+                        subprocess.run(
+                            ["git", "-C", str(repo_dir), "apply", "--whitespace=nowarn", str(patch)],
+                            capture_output=True,
+                            text=True,
+                            check=True,
+                        )
+                        applied_any = True
+                        results.append(
+                            {
+                                "patch": label,
+                                "status": "refreshed",
+                                "detail": f"refreshed drifted context ({', '.join(adapted_files[:4])})",
+                            }
+                        )
+                        continue
                 detail = (chk.stderr or chk.stdout or "git apply --check failed").strip().splitlines()
                 results.append(
                     {
@@ -435,6 +457,7 @@ def run_check(
     optional_registry: Path | None = None,
     root: Path = ROOT,
     max_workers: int = 1,
+    refresh_drifted: bool = False,
 ) -> tuple[bool, list[dict[str, object]]]:
     sources_cfg = json.loads(sources_json.read_text(encoding="utf-8"))
     targets = discover_patch_targets(patches_dir, sources_cfg)
@@ -482,7 +505,16 @@ def run_check(
                 text=True,
                 check=False,
             ).stdout.strip()
-            results = check_patches_on_repo(clone_dir, patch_list, patches_root=patches_dir) if patch_list else []
+            results = (
+                check_patches_on_repo(
+                    clone_dir,
+                    patch_list,
+                    patches_root=patches_dir,
+                    refresh_drifted=refresh_drifted,
+                )
+                if patch_list
+                else []
+            )
             if opt_entries:
                 results.extend(check_optional_patches_on_repo(clone_dir, opt_entries, root=root))
             conflict = any(item["status"] in {"conflict", "error"} for item in results)
@@ -518,6 +550,29 @@ def run_check(
     return has_conflicts, reports
 
 
+def retire_upstream_local_patches(
+    patches_dir: Path,
+    reports: list[dict[str, object]],
+) -> list[str]:
+    """Remove non-optional local patches that are already present upstream across all their targets."""
+    statuses_by_patch: dict[str, set[str]] = {}
+    for rep in reports:
+        for item in rep["results"]:  # type: ignore[union-attr]
+            label = str(item["patch"])
+            if label == "*" or label.startswith("optional/"):
+                continue
+            statuses_by_patch.setdefault(label, set()).add(str(item["status"]))
+
+    retired: list[str] = []
+    for label, statuses in sorted(statuses_by_patch.items()):
+        if statuses == {"already-upstream"}:
+            target_file = patches_dir / label
+            if target_file.is_file():
+                target_file.unlink()
+                retired.append(label)
+    return retired
+
+
 def render_summary(reports: list[dict[str, object]]) -> str:
     lines = ["### Pre-Flight `patches/` Compatibility Check", ""]
     if not reports:
@@ -531,7 +586,13 @@ def render_summary(reports: list[dict[str, object]]) -> str:
         ref_head = f"`{rep['ref']}` (`{rep['head']}`)"
         for item in rep["results"]:  # type: ignore[union-attr]
             status = str(item["status"])
-            icon = {"clean": "OK", "already-upstream": "UPSTREAM", "conflict": "CONFLICT", "error": "ERROR"}.get(status, status)
+            icon = {
+                "clean": "OK",
+                "refreshed": "REFRESHED",
+                "already-upstream": "UPSTREAM",
+                "conflict": "CONFLICT",
+                "error": "ERROR",
+            }.get(status, status)
             detail = str(item["detail"]).replace("|", "\\|")
             lines.append(f"| `{src}` | {ref_head} | `{item['patch']}` | **{icon}** | {detail} |")
     lines.append("")
@@ -545,6 +606,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--optional-registry", type=Path, default=None, help="Optional config/optional-patches.json to pre-check")
     parser.add_argument("--source", action="append", default=[], help="Optional source key filter (repeatable)")
     parser.add_argument("--jobs", type=int, default=4, help="Max concurrent shallow sparse source checks (default: 4)")
+    parser.add_argument("--autofix-patches", action="store_true", help="Retire already-upstream local patches and refresh drifted context")
+    parser.add_argument("--pr-body-out", type=Path, default=None, help="Optional PR body output path when --autofix-patches mutates patches/")
     parser.add_argument("--step-summary", type=Path, default=None)
     parser.add_argument("--github-output", type=Path, default=None)
     parser.add_argument("--send-telegram", action="store_true")
@@ -557,9 +620,36 @@ def main(argv: list[str] | None = None) -> int:
         only_sources=args.source or None,
         optional_registry=args.optional_registry,
         max_workers=max(1, args.jobs),
+        refresh_drifted=args.autofix_patches,
     )
+    retired: list[str] = []
+    refreshed: list[str] = []
+    if args.autofix_patches:
+        retired = retire_upstream_local_patches(args.patches_dir, reports)
+        for rep in reports:
+            for item in rep["results"]:  # type: ignore[union-attr]
+                if item["status"] == "refreshed" and str(item["patch"]) not in refreshed:
+                    refreshed.append(str(item["patch"]))
+
+    patches_changed = bool(retired or refreshed)
     summary_md = render_summary(reports)
     print(summary_md)
+
+    if args.pr_body_out is not None and patches_changed:
+        body_lines = ["Automated maintenance of local kernel patches under `patches/`.", ""]
+        if retired:
+            body_lines.append("Retired (already present upstream):")
+            body_lines.extend(f"- `patches/{p}`" for p in retired)
+            body_lines.append("")
+        if refreshed:
+            body_lines.append("Refreshed drifted hunk context (zero-fuzz verified):")
+            body_lines.extend(f"- `patches/{p}`" for p in refreshed)
+            body_lines.append("")
+        if args.run_url:
+            body_lines.append(f"Triggered by workflow run: {args.run_url}")
+            body_lines.append("")
+        args.pr_body_out.parent.mkdir(parents=True, exist_ok=True)
+        args.pr_body_out.write_text("\n".join(body_lines), encoding="utf-8")
 
     if args.step_summary:
         with args.step_summary.open("a", encoding="utf-8") as fh:
@@ -569,6 +659,7 @@ def main(argv: list[str] | None = None) -> int:
         with args.github_output.open("a", encoding="utf-8") as fh:
             fh.write(f"has_conflicts={'true' if has_conflicts else 'false'}\n")
             fh.write(f"sources_checked={len(reports)}\n")
+            fh.write(f"patches_changed={'true' if patches_changed else 'false'}\n")
 
     if has_conflicts and args.send_telegram:
         conflict_lines = ["Pre-flight patch conflict detected in patches/:"]

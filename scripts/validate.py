@@ -497,6 +497,8 @@ def validate() -> list[str]:
         "scripts/build_melt.sh",
         "scripts/prepare_marble_melt.py",
         "scripts/check_susfs_updates.py",
+        "scripts/proof_susfs_pr.py",
+        "scripts/check_nomount_and_managers.py",
         "scripts/check_upstream_updates.py",
         "scripts/check_patch_conflicts.py",
         "scripts/check_kmi_symvers.py",
