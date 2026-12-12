@@ -27,7 +27,7 @@ Configure optional features in **Settings → Secrets and variables → Actions*
    - `KBUILD_BUILD_USER` — your username in `/proc/version` (e.g. `myname`, overrides `marble.env` and source defaults).
    - `KBUILD_BUILD_HOST` — your build host name (e.g. `build-host`).
 2. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (supports comma-separated targets and `chat_id:topic_id` for forum supergroups).
-3. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_PUBLISH`).
+3. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
 4. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
 5. *(Optional — Full HyperOS Melt Flasher)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a Release tagged `melt-seed` (auto-discovered by `build-pzqqt.yml`).
 6. Open **Actions**, choose a workflow below, and click **Run workflow**.
@@ -166,8 +166,10 @@ Optional repository variables:
 - `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable inline URL buttons (`[📦 Releases]` / `[🌐 Hub]` / `[📋 Run Logs]`) on private admin DMs and start/failure alerts (public channel posts never include GitHub/Hub link buttons; default `true`).
 - `KERNEL_HUB_URL` — your GitHub Pages Kernel Hub URL to include a `[🌐 Hub]` inline button.
 - `TELEGRAM_SEND_ZIP=false` — send text-only notifications without uploading the ZIP.
+- `TELEGRAM_PROMOTE_ONLY` — set to `true` to hold every build's initial ZIP in Admin DM with an automatic **Promote to Public** button (default `false`: follows `draft_release=true` per build).
+- `AUTO_RETRY_ENABLED` / `AUTO_RETRY_FALLBACK_THIN` — control automatic recovery on runner disconnect/OOM (`auto-retry.yml`; both default `true`; set `AUTO_RETRY_FALLBACK_THIN=false` to keep `lto=full` on retry).
 
-> Want to trigger builds, check `/latest` releases, `/rebuild`, `/dryrun`, monitor `/status`, view `/id`, and `/cancel` runs directly from Telegram? See the free, stateless Cloudflare Workers bot in [`bot/README.md`](bot/README.md) ([Bahasa Indonesia](bot/README.id.md)).
+> Want to trigger builds, check `/latest` releases, `/rebuild`, `/dryrun`, monitor `/status`, view `/id`, and `/cancel` runs directly from Telegram? See the free, stateless Cloudflare Workers bot in [`bot/README.md`](bot/README.md) ([Bahasa Indonesia](bot/README.id.md)) — auto-deployed via `CLOUDFLARE_API_TOKEN` (secret), `CLOUDFLARE_ACCOUNT_ID`, and optional `CLOUDFLARE_WORKER_NAME`.
 
 ---
 

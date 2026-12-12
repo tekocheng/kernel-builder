@@ -27,7 +27,7 @@ Atur fitur opsional melalui **Settings → Secrets and variables → Actions** t
    - `KBUILD_BUILD_USER` — nama user di `/proc/version` (mis. `namamu`, menimpa default `marble.env` & source).
    - `KBUILD_BUILD_HOST` — nama host build kamu (mis. `build-host`).
 2. *(Opsional — Pengiriman Telegram)* Di menu **Secrets**, tambahkan `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` (mendukung daftar dipisah koma dan format `chat_id:topic_id` untuk topik supergroup forum).
-3. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_PUBLISH`).
+3. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
 4. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **tautan filter bagikan**, **QR code**, dan **Trees & Presets** (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[🌐 Hub]` di Telegram).
 5. *(Opsional — Flasher Melt HyperOS Lengkap)* Upload file seed `Melt*.zip` / `Glow*.zip` ke sebuah Release bertag `melt-seed` (dideteksi otomatis oleh `build-pzqqt.yml`).
 6. Buka tab **Actions**, pilih workflow di bawah ini, lalu klik **Run workflow**.
@@ -166,8 +166,10 @@ Repository variables opsional:
 - `TELEGRAM_INLINE_BUTTONS` — set ke `false` untuk menonaktifkan tombol URL inline (`[📦 Releases]` / `[🌐 Hub]` / `[📋 Run Logs]`) pada DM admin & notifikasi start/gagal (post channel publik tidak pernah menyertakan tombol link GitHub/Hub; default `true`).
 - `KERNEL_HUB_URL` — URL GitHub Pages Kernel Hub kamu agar tombol `[🌐 Hub]` muncul.
 - `TELEGRAM_SEND_ZIP=false` — kirim pesan teks saja tanpa mengunggah file ZIP.
+- `TELEGRAM_PROMOTE_ONLY` — set ke `true` untuk menahan ZIP awal semua build di DM Admin dengan tombol otomatis **Promote to Public** (default `false`: mengikuti `draft_release=true` per build).
+- `AUTO_RETRY_ENABLED` / `AUTO_RETRY_FALLBACK_THIN` — atur pemulihan otomatis saat runner terputus/OOM (`auto-retry.yml`; keduanya default `true`; set `AUTO_RETRY_FALLBACK_THIN=false` agar retry tetap memakai `lto=full`).
 
-> Ingin menjalankan build, cek `/latest` release, `/rebuild`, `/dryrun`, memantau `/status`, cek `/id`, dan `/cancel` run langsung dari Telegram? Lihat bot Cloudflare Workers gratis & stateless di [`bot/README.id.md`](bot/README.id.md) ([English](bot/README.md)).
+> Ingin menjalankan build, cek `/latest` release, `/rebuild`, `/dryrun`, memantau `/status`, cek `/id`, dan `/cancel` run langsung dari Telegram? Lihat bot Cloudflare Workers gratis & stateless di [`bot/README.id.md`](bot/README.id.md) ([English](bot/README.md)) — auto-deploy memakai `CLOUDFLARE_API_TOKEN` (secret), `CLOUDFLARE_ACCOUNT_ID`, dan opsional `CLOUDFLARE_WORKER_NAME`.
 
 ---
 
