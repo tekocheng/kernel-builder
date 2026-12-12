@@ -1,0 +1,62 @@
+{
+  "sm8450-gki-5.10": {
+    "display": "Snapdragon 8+ Gen 1 / 7+ Gen 2 (SM8450, GKI 5.10)",
+    "arch": "arm64",
+    "defconfig_single": "{codename}_defconfig",
+    "gki_fragments": "vendor/waipio_GKI.config vendor/xiaomi_GKI.config vendor/{codename}_GKI.config vendor/debugfs.config",
+    "susfs_branch": "gki-android12-5.10",
+    "anykernel_repo": "https://github.com/osm0sis/AnyKernel3.git",
+    "anykernel_ref": "master",
+    "build_user": "tekocheng",
+    "build_host": "build-host",
+    "notes": "Qualcomm waipio/taro Android 12 GKI 5.10 profile (e.g. Poco F5 marble, Xiaomi 12S)."
+  },
+  "sm8550-gki-5.15": {
+    "display": "Snapdragon 8 Gen 2 (SM8550, GKI 5.15)",
+    "arch": "arm64",
+    "defconfig_single": "{codename}_defconfig",
+    "gki_fragments": "vendor/kalama_GKI.config vendor/xiaomi_GKI.config vendor/{codename}_GKI.config",
+    "susfs_branch": "gki-android13-5.15",
+    "anykernel_repo": "https://github.com/osm0sis/AnyKernel3.git",
+    "anykernel_ref": "master",
+    "build_user": "tekocheng",
+    "build_host": "build-host",
+    "notes": "Qualcomm kalama Android 13 GKI 5.15 profile (e.g. Poco F6 Pro vermeer, Xiaomi 13)."
+  },
+  "sm8650-gki-6.1": {
+    "display": "Snapdragon 8 Gen 3 / 8s Gen 3 (SM8650, GKI 6.1)",
+    "arch": "arm64",
+    "defconfig_single": "{codename}_defconfig",
+    "gki_fragments": "vendor/pineapple_GKI.config vendor/{codename}_GKI.config",
+    "susfs_branch": "gki-android14-6.1",
+    "anykernel_repo": "https://github.com/osm0sis/AnyKernel3.git",
+    "anykernel_ref": "master",
+    "build_user": "tekocheng",
+    "build_host": "build-host",
+    "notes": "Qualcomm pineapple/cliffs Android 14 GKI 6.1 profile (e.g. Poco F6 peridot, Xiaomi 14)."
+  },
+  "generic-gki-6.6": {
+    "display": "Generic Android 15 GKI 6.6 (arm64)",
+    "arch": "arm64",
+    "defconfig_single": "{codename}_defconfig",
+    "gki_fragments": "vendor/{codename}_GKI.config",
+    "susfs_branch": "gki-android15-6.6",
+    "anykernel_repo": "https://github.com/osm0sis/AnyKernel3.git",
+    "anykernel_ref": "master",
+    "build_user": "tekocheng",
+    "build_host": "build-host",
+    "notes": "Modern Android 15 GKI 6.6 baseline using gki_defconfig + device vendor fragment."
+  },
+  "single-defconfig": {
+    "display": "Traditional Single Defconfig (arm64)",
+    "arch": "arm64",
+    "defconfig_single": "{codename}_defconfig",
+    "gki_fragments": "",
+    "susfs_branch": "gki-android12-5.10",
+    "anykernel_repo": "https://github.com/osm0sis/AnyKernel3.git",
+    "anykernel_ref": "master",
+    "build_user": "tekocheng",
+    "build_host": "build-host",
+    "notes": "Single-file defconfig layout without GKI config fragments."
+  }
+}

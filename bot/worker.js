@@ -18,6 +18,8 @@ const DEFAULT_REPO = "tekocheng/kernel-builder";
 const DEFAULT_REF = "main";
 const USER_AGENT = "kernel-builder-tg-worker";
 
+export const DEVICES = ["marble"];
+
 export const AOSP_SOURCES = [
   "evolutionx",
   "pixelos",

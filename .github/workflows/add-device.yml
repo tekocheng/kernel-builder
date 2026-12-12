@@ -1,0 +1,129 @@
+name: Add Device (Auto-PR)
+
+# One-click workflow to scaffold a new device profile under config/devices/<codename>.env
+# from a curated SoC/GKI template, synchronize all workflow device dropdowns, Telegram bot,
+# and Kernel Hub Build Composer, validate the repository, and optionally open a Pull Request.
+
+on:
+  workflow_dispatch:
+    inputs:
+      codename:
+        description: "Device codename (lowercase letters/digits/dashes, e.g. peridot, vermeer)"
+        type: string
+        required: true
+      display_name:
+        description: "Human-readable device model (e.g. Poco F6)"
+        type: string
+        default: ""
+      alt_codename:
+        description: "Optional secondary codename for AnyKernel3 DEVICE_NAME_2 (e.g. marblein)"
+        type: string
+        default: ""
+      template:
+        description: "Base SoC / GKI device template from config/device-templates.json"
+        type: choice
+        default: sm8450-gki-5.10
+        options:
+          - generic-gki-6.6
+          - single-defconfig
+          - sm8450-gki-5.10
+          - sm8550-gki-5.15
+          - sm8650-gki-6.1
+      defconfig_single:
+        description: "Optional DEFCONFIG_SINGLE override (blank uses template default)"
+        type: string
+        default: ""
+      gki_fragments:
+        description: "Optional GKI_FRAGMENTS override (blank uses template default; 'none' clears)"
+        type: string
+        default: ""
+      susfs_branch:
+        description: "Optional SUSFS_BRANCH override (e.g. gki-android14-6.1)"
+        type: string
+        default: ""
+      anykernel_repo:
+        description: "Optional AnyKernel3 HTTPS repository override"
+        type: string
+        default: ""
+      anykernel_ref:
+        description: "Optional AnyKernel3 branch/tag override"
+        type: string
+        default: ""
+      create_pr:
+        description: "Open a Pull Request (false = dry-run validation preview only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: add-device-${{ inputs.codename }}
+  cancel-in-progress: false
+
+jobs:
+  add-device:
+    name: Add / update device (${{ inputs.codename }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Generate device profile & synchronize workflows, Bot, and Hub
+        env:
+          IN_CODENAME: ${{ inputs.codename }}
+          IN_DISPLAY: ${{ inputs.display_name }}
+          IN_ALT: ${{ inputs.alt_codename }}
+          IN_TEMPLATE: ${{ inputs.template }}
+          IN_DEFCONFIG: ${{ inputs.defconfig_single }}
+          IN_FRAGMENTS: ${{ inputs.gki_fragments }}
+          IN_SUSFS: ${{ inputs.susfs_branch }}
+          IN_AK_REPO: ${{ inputs.anykernel_repo }}
+          IN_AK_REF: ${{ inputs.anykernel_ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/manage_device.py \
+            --codename "${IN_CODENAME}" \
+            --display-name "${IN_DISPLAY}" \
+            --alt-codename "${IN_ALT}" \
+            --template "${IN_TEMPLATE}" \
+            --defconfig-single "${IN_DEFCONFIG}" \
+            --gki-fragments "${IN_FRAGMENTS}" \
+            --susfs-branch "${IN_SUSFS}" \
+            --anykernel-repo "${IN_AK_REPO}" \
+            --anykernel-ref "${IN_AK_REF}" \
+            --pr-body-out pr-body.md \
+            --files-out touched-files.txt \
+            --run-url "${RUN_URL}"
+          cat pr-body.md >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Validate updated repository & run full test suite
+        run: |
+          python3 scripts/validate.py
+          python3 -m unittest discover -s tests -v
+          node --check bot/worker.js
+          node --check docs/app.js
+
+      - name: Push branch & open Pull Request
+        if: ${{ inputs.create_pr }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_CODENAME: ${{ inputs.codename }}
+          IN_DISPLAY: ${{ inputs.display_name }}
+        run: |
+          set -euo pipefail
+          file_args=()
+          while IFS= read -r rel; do
+            [[ -n "${rel}" ]] && file_args+=(--file "${rel}")
+          done < touched-files.txt
+          label="${IN_DISPLAY:-${IN_CODENAME}}"
+          bash scripts/create_auto_pr.sh \
+            --branch "feat/add-device-${IN_CODENAME}" \
+            --base "${GITHUB_REF_NAME}" \
+            --title "feat(device): add ${label} (${IN_CODENAME}) device profile" \
+            --body-file pr-body.md \
+            "${file_args[@]}" \
+            --force-with-lease

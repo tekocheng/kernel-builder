@@ -4,6 +4,8 @@
   const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "Menu"];
   const IGNORED_TAGS = new Set(["melt-seed"]);
 
+  const FALLBACK_DEVICES = ["marble"];
+
   const FALLBACK_SOURCES = [
     "aospa-shadedark",
     "crdroid",
@@ -1140,6 +1142,7 @@
     const wf = document.getElementById("cmp-workflow").value;
     const show = (id, vis) => document.getElementById(id).classList.toggle("hidden", !vis);
     const isDryOrPre = wf === "dry-run.yml" || wf === "preflight.yml";
+    show("wrap-device", wf !== "build-pzqqt.yml");
     show("wrap-source", wf !== "build-aospa.yml");
     show("wrap-manager", wf !== "build-pzqqt.yml" && wf !== "preflight.yml");
     show("wrap-nomount", wf !== "build-pzqqt.yml" && wf !== "preflight.yml");
@@ -1167,10 +1170,11 @@
 
   function updateComposerCommand() {
     const wf = document.getElementById("cmp-workflow").value;
+    const devEl = document.getElementById("cmp-device");
     const cmd = buildGhWorkflowCommand({
       workflow: wf,
       repo,
-      device: "marble",
+      device: devEl ? devEl.value || "marble" : "marble",
       source: document.getElementById("cmp-source").value,
       manager: document.getElementById("cmp-manager").value,
       susfs: document.getElementById("cmp-susfs").value,
@@ -1201,12 +1205,15 @@
       updateComposerCommand();
     });
     for (const id of [
-      "cmp-source", "cmp-manager", "cmp-susfs", "cmp-nomount", "cmp-lto",
+      "cmp-device", "cmp-source", "cmp-manager", "cmp-susfs", "cmp-nomount", "cmp-lto",
       "cmp-scope", "cmp-kname", "cmp-uname-hash", "cmp-droidspaces",
       "cmp-boot-img", "cmp-post-boot-tweaks", "cmp-draft", "cmp-send-tg",
     ]) {
-      document.getElementById(id).addEventListener("change", updateComposerCommand);
-      document.getElementById(id).addEventListener("input", updateComposerCommand);
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener("change", updateComposerCommand);
+        el.addEventListener("input", updateComposerCommand);
+      }
     }
     document.getElementById("cmp-extra-kconfig").addEventListener("input", () => {
       renderComposerChips();
@@ -1217,6 +1224,8 @@
     });
     document.getElementById("composer-reset").addEventListener("click", () => {
       document.getElementById("cmp-workflow").value = "build-aospa.yml";
+      const devEl = document.getElementById("cmp-device");
+      if (devEl) devEl.value = FALLBACK_DEVICES[0] || "marble";
       document.getElementById("cmp-manager").value = "kernelsu-next";
       document.getElementById("cmp-susfs").value = "latest";
       document.getElementById("cmp-nomount").value = "none";
