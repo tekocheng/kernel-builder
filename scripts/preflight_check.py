@@ -248,7 +248,7 @@ def run_preflight(
                     report["errors"].append(f"SUSFS clone failed: {report['susfs_result']['detail']}")
                 else:
                     susfs_ref_label = f"{target_branch}@{susfs_sha[:12]}"
-                    kp = susfs_dir / "kernel_patches" / "50_add_susfs_in_gki-android12-5.10.patch"
+                    kp = susfs_dir / "kernel_patches" / f"50_add_susfs_in_{target_branch}.patch"
                     if not kp.is_file():
                         candidates = sorted((susfs_dir / "kernel_patches").glob("50_add_susfs_in_*.patch"))
                         kp = candidates[0] if candidates else kp
@@ -452,9 +452,9 @@ def main(argv: list[str] | None = None) -> int:
             fh.write(f"conflict_count={len(report['errors'])}\n")
 
     if (args.notify_telegram and not report["ok"]) or args.notify_always:
-        token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-        chat_id = os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID", "")
-        topic_id = os.environ.get("TELEGRAM_TOPIC_ID", "")
+        token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+        chat_id = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "").strip()
+        topic_id = os.environ.get("TELEGRAM_TOPIC_ID", "").strip()
         if token and chat_id:
             gh_http.send_telegram_text(
                 token,
@@ -464,6 +464,11 @@ def main(argv: list[str] | None = None) -> int:
                 default_topic=topic_id,
                 timeout=15,
                 label="Pre-Flight Conflict Guard",
+            )
+        elif token:
+            print(
+                "::warning::Pre-Flight Telegram alert skipped: TELEGRAM_ADMIN_CHAT_ID is not set "
+                "(refusing to fall back to public TELEGRAM_CHAT_ID)"
             )
 
     if not report["ok"] and not args.soft_fail:

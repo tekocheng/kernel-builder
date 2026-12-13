@@ -128,6 +128,14 @@ def collect_audit_snapshot(artifacts_dir: Path) -> dict[str, Any]:
         stats = build.get("stats") if isinstance(build.get("stats"), dict) else {}
         cfg = audit.get("config") if isinstance(audit.get("config"), dict) else {}
         zip_entry = next(
+            (
+                a
+                for a in (data.get("artifacts") or [])
+                if str(a.get("name", "")).endswith(".zip")
+                and not str(a.get("name", "")).lower().startswith("restore-boot-")
+            ),
+            None,
+        ) or next(
             (a for a in (data.get("artifacts") or []) if str(a.get("name", "")).endswith(".zip")),
             None,
         )

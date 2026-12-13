@@ -1683,8 +1683,8 @@ export function parsePreflightCommand(argsText) {
       }
       inputs.kernel_source = mapped;
     } else if (key === "device" || key === "dev") {
-      if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(valLow)) {
-        return { error: `Invalid device '${val}'.` };
+      if (!DEVICES.includes(valLow)) {
+        return { error: `Unknown device '${val}'. Choices: ${DEVICES.join(", ")}` };
       }
       inputs.device = valLow;
     } else if (key === "ref" || key === "source_ref") {
@@ -2241,7 +2241,10 @@ export function formatReleaseDiff(olderRel, newerRel, repo, filterKey = "") {
           const exact = assets.find((a) => a && a.name === zipName);
           if (exact && Number(exact.size) > 0) return Number(exact.size);
         }
-        const firstZip = assets.find((a) => a && /\.zip$/i.test(String(a.name || "")) && Number(a.size) > 0);
+        const isRestoreZip = (name) => /^restore-boot-/i.test(String(name || ""));
+        const firstZip =
+          assets.find((a) => a && /\.zip$/i.test(String(a.name || "")) && !isRestoreZip(a.name) && Number(a.size) > 0) ||
+          assets.find((a) => a && /\.zip$/i.test(String(a.name || "")) && Number(a.size) > 0);
         return firstZip ? Number(firstZip.size) : 0;
       };
       const curZip = Number(cur.zip_size_bytes || 0) || findAssetZipSize(newerRel, cur.zip_name);
@@ -2863,10 +2866,15 @@ export function isValidRollbackTag(tag) {
 export function summarizeRollbackCandidates(releases, repo, filterQuery = "") {
   const cleanFilter = String(filterQuery || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 24);
   const filterRom = cleanFilter ? (SOURCE_KEY_TO_ROM[cleanFilter] || "") : "";
+  const flashableZipsOf = (rel) =>
+    (Array.isArray(rel && rel.assets) ? rel.assets : []).filter(
+      (a) => a && /\.zip$/i.test(String(a.name || "")) && !/^restore-boot-/i.test(String(a.name || ""))
+    );
   const valid = (Array.isArray(releases) ? releases : []).filter((rel) => {
     if (!rel || rel.draft) return false;
     const tag = String(rel.tag_name || "").trim();
     if (!isValidRollbackTag(tag)) return false;
+    if (flashableZipsOf(rel).length === 0) return false;
     if (!cleanFilter) return true;
     const rom = classifyReleaseRom(rel);
     if (filterRom && rom.toLowerCase() === filterRom.toLowerCase()) return true;
@@ -2904,7 +2912,7 @@ export function summarizeRollbackCandidates(releases, repo, filterQuery = "") {
           // ignore malformed audit marker
         }
       }
-      const zips = (Array.isArray(rel.assets) ? rel.assets : []).filter((a) => a && /\.zip$/i.test(String(a.name || "")));
+      const zips = flashableZipsOf(rel);
       const url = rel.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`;
       lines.push(
         `- <a href="${escapeHtml(url)}">${escapeHtml(tag)}</a> (${escapeHtml(rom)}, ${escapeHtml(date)}, ${zips.length} ZIP${zips.length === 1 ? "" : "s"}${escapeHtml(kmiTag)})`

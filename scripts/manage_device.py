@@ -117,18 +117,20 @@ def _sync_hub_device_select(index_path: Path, codename: str) -> bool:
     if not index_path.is_file():
         return False
     text = index_path.read_text(encoding="utf-8")
-    m = re.search(r'(<select\s+id="cmp-device"[^>]*>)(.*?)(</select>)', text, re.S)
-    if not m:
-        return False
-    if f'value="{codename}"' in m.group(2):
-        return False
-    indent_m = re.search(r"\n([ \t]+)<option\b", m.group(2))
-    indent = indent_m.group(1) if indent_m else "              "
-    insertion = f'{indent}<option value="{codename}">{codename}</option>\n'
-    inner = m.group(2).rstrip("\n") + "\n" + insertion + indent[:-2]
-    updated = text[: m.start()] + m.group(1) + inner + m.group(3) + text[m.end() :]
-    index_path.write_text(updated, encoding="utf-8")
-    return True
+    changed = False
+    for select_id in ("cmp-device", "wiz-device"):
+        m = re.search(rf'(<select\s+id="{re.escape(select_id)}"[^>]*>)(.*?)(</select>)', text, re.S)
+        if not m or f'value="{codename}"' in m.group(2):
+            continue
+        indent_m = re.search(r"\n([ \t]+)<option\b", m.group(2))
+        indent = indent_m.group(1) if indent_m else "              "
+        insertion = f'{indent}<option value="{codename}">{codename}</option>\n'
+        inner = m.group(2).rstrip("\n") + "\n" + insertion + indent[:-2]
+        text = text[: m.start()] + m.group(1) + inner + m.group(3) + text[m.end() :]
+        changed = True
+    if changed:
+        index_path.write_text(text, encoding="utf-8")
+    return changed
 
 
 def add_or_update_device(

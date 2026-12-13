@@ -119,11 +119,13 @@ jobs:
           while IFS= read -r rel; do
             [[ -n "${rel}" ]] && file_args+=(--file "${rel}")
           done < touched-files.txt
-          label="${IN_DISPLAY:-${IN_CODENAME}}"
+          clean_code="$(printf '%s' "${IN_CODENAME}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          clean_display="$(printf '%s' "${IN_DISPLAY}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          label="${clean_display:-${clean_code}}"
           bash scripts/create_auto_pr.sh \
-            --branch "feat/add-device-${IN_CODENAME}" \
+            --branch "feat/add-device-${clean_code}" \
             --base "${GITHUB_REF_NAME}" \
-            --title "feat(device): add ${label} (${IN_CODENAME}) device profile" \
+            --title "feat(device): add ${label} (${clean_code}) device profile" \
             --body-file pr-body.md \
             "${file_args[@]}" \
             --force-with-lease

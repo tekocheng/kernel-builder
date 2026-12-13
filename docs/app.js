@@ -382,7 +382,10 @@
         ? firstEntry.zip_size_bytes
         : 0;
     if (!zipBytes && Array.isArray(rel && rel.assets)) {
-      const z = rel.assets.find((a) => a && /\.zip$/i.test(String(a.name || "")) && Number(a.size) > 0);
+      const isRestore = (name) => /^restore-boot-/i.test(String(name || ""));
+      const z =
+        rel.assets.find((a) => a && /\.zip$/i.test(String(a.name || "")) && !isRestore(a.name) && Number(a.size) > 0) ||
+        rel.assets.find((a) => a && /\.zip$/i.test(String(a.name || "")) && Number(a.size) > 0);
       if (z) zipBytes = Number(z.size);
     }
     const zipMiB = zipBytes > 0 ? Number((zipBytes / (1024 * 1024)).toFixed(2)) : null;
@@ -453,10 +456,21 @@
     const kernelSeries = linuxVersion ? linuxVersion.split(".").slice(0, 2).join(".") : "";
     const branchM = s.match(/\b(calcite|beryl|vauxite)\b/i);
     const aospaBranch = branchM ? branchM[1].toLowerCase() : "";
-    const shaM = s.match(/(?:-g|\bg)([0-9a-f]{7,12})\b/i) || s.match(/\b([0-9a-f]{7,12})\b/i);
+    const shaM =
+      s.match(/(?:-g|\bg)([0-9a-f]{7,12})\b/i) ||
+      s.match(/\b((?=[0-9a-f]*[a-f])[0-9a-f]{7,12})\b/i);
     const commitSha = shaM ? shaM[1].toLowerCase() : "";
     const valid = Boolean(linuxVersion || aospaBranch || commitSha);
     return { raw: s, valid, linuxVersion, kernelSeries, aospaBranch, commitSha };
+  }
+
+  function formatKmiStatusLabel(kmi) {
+    if (!kmi || !kmi.status) return "KMI N/A";
+    const st = String(kmi.status).toLowerCase();
+    if (st === "ok") return "KMI OK";
+    if (st === "mismatch" || kmi.changedCount > 0 || kmi.removedCount > 0) return "KMI MISMATCH";
+    if (st === "skipped") return "KMI SKIPPED";
+    return `KMI ${st.toUpperCase()}`;
   }
 
   function pickPrimaryAsset(rel, preferredManager) {
@@ -814,6 +828,7 @@
     buildGhWorkflowCommand,
     formatPresetSummary,
     parseWizardUname,
+    formatKmiStatusLabel,
     pickPrimaryAsset,
     detectInstallMethod,
     recommendWizardRelease,
@@ -1828,16 +1843,15 @@
     statusGroup.appendChild(mqTag);
 
     const kmiTag = document.createElement("span");
-    if (rec.kmi && rec.kmi.status === "ok") {
+    const kmiLbl = formatKmiStatusLabel(rec.kmi);
+    if (kmiLbl === "KMI OK") {
       kmiTag.className = "status-tag status-ok";
-      kmiTag.textContent = "KMI OK";
-    } else if (rec.kmi && (rec.kmi.status === "mismatch" || rec.kmi.changedCount > 0 || rec.kmi.removedCount > 0)) {
+    } else if (kmiLbl === "KMI MISMATCH") {
       kmiTag.className = "status-tag status-err";
-      kmiTag.textContent = "KMI MISMATCH";
     } else {
       kmiTag.className = "status-tag";
-      kmiTag.textContent = "KMI N/A";
     }
+    kmiTag.textContent = kmiLbl;
     statusGroup.appendChild(kmiTag);
     banner.appendChild(statusGroup);
     out.appendChild(banner);
@@ -2188,7 +2202,7 @@
 
     const fmtKmiCell = (kmi) => {
       if (!kmi) return "n/a";
-      const st = kmi.status === "ok" ? "KMI OK" : "KMI MISMATCH";
+      const st = formatKmiStatusLabel(kmi);
       const extra =
         kmi.changedCount || kmi.removedCount ? ` (${kmi.changedCount} chg, ${kmi.removedCount} rem)` : "";
       const dig = kmi.digest ? ` · ${kmi.digest.slice(0, 10)}` : "";
@@ -2200,7 +2214,9 @@
         ? "DIGEST CHANGED"
         : diff.kmiTransition.statusB === "ok"
           ? "KMI OK"
-          : "n/a";
+          : diff.kmiTransition.statusB === "skipped"
+            ? "KMI SKIPPED"
+            : "n/a";
     const kmiDeltaCls = diff.kmiTransition.regression
       ? "delta-err"
       : diff.kmiTransition.digestChanged

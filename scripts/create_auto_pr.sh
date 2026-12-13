@@ -54,7 +54,7 @@ done
 }
 [[ -n "${commit_message}" ]] || commit_message="${title}"
 
-if git diff --quiet -- "${files[@]}"; then
+if [[ -z "$(git status --porcelain -- "${files[@]}")" ]]; then
   echo "No effective diff in ${files[*]}; skipping PR."
   exit 0
 fi
