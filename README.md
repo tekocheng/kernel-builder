@@ -57,6 +57,7 @@ Configure required and optional features in **Settings → Secrets and variables
 | Weekly channel summary *(Sunday, opt-in)* | **Weekly Upstream Digest** | `weekly-digest.yml` | Posts weekly published releases, upstream ROM kernel commits, and root manager/SUSFS status to Telegram (enable schedule via `vars.WEEKLY_DIGEST_ENABLED=true`). |
 | CI guardrails *(auto on push/PR)* | **Validate Builder** | `validate.yml` | Hydrates private core `scripts/`, runs `scripts/validate.py`, 550+ unit tests, `bash -n`, `shellcheck`, and SHA-256-verified `actionlint`. |
 | Auto-recover runner OOM / disconnect *(auto)* | **Auto-Retry Watcher** | `auto-retry.yml` | Detects hosted runner communication-loss crashes and retries once automatically (admin-only Telegram alerts; disable via `vars.AUTO_RETRY_ENABLED=false`). |
+| Clean old Releases keeping only latest & `melt-seed` | **Clean Releases (Keep Latest & Melt-Seed)** | `clean-releases.yml` | Deletes old GitHub Releases & Git tags while always protecting `melt-seed`, `latest`, and drafts; supports `per-source` (keep newest per ROM) or `global-latest` (keep only 1 global Latest) plus `dry_run` preview. |
 | Storage, cache & release hygiene *(daily)* | **Cleanup** | `cleanup.yml` | Trims old workflow runs, stale `ccache` entries, and optionally prunes older Releases keeping newest N per source (`vars.RELEASE_RETENTION_KEEP`, protecting `melt-seed` & drafts). |
 
 ---

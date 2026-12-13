@@ -57,6 +57,7 @@ Atur fitur wajib dan opsional melalui **Settings → Secrets and variables → A
 | Ringkasan mingguan channel *(Minggu, opt-in)* | **Weekly Upstream Digest** | `weekly-digest.yml` | Kirim rekap rilis mingguan, commit upstream tiap ROM, dan status manager/SUSFS ke Telegram (aktifkan jadwal via `vars.WEEKLY_DIGEST_ENABLED=true`). |
 | Penjaga CI *(otomatis saat push/PR)* | **Validate Builder** | `validate.yml` | Mengambil `scripts/` dari private core, lalu menjalankan `scripts/validate.py`, 550+ unit test, `bash -n`, `shellcheck`, dan `actionlint` terverifikasi SHA-256. |
 | Pemulihan otomatis saat runner OOM / terputus *(otomatis)* | **Auto-Retry Watcher** | `auto-retry.yml` | Mendeteksi crash komunikasi runner GitHub dan mencoba ulang 1× otomatis (notifikasi Telegram khusus admin; matikan via `vars.AUTO_RETRY_ENABLED=false`). |
+| Bersihkan Release lama kecuali versi latest & `melt-seed` | **Clean Releases (Keep Latest & Melt-Seed)** | `clean-releases.yml` | Menghapus GitHub Release & Git tag lama sambil selalu melindungi `melt-seed`, `latest`, dan draft; mendukung mode `per-source` (sisakan terbaru per ROM) atau `global-latest` (sisakan 1 Latest global saja) + preview `dry_run`. |
 | Pembersihan storage, cache & retensi rilis *(harian)* | **Cleanup** | `cleanup.yml` | Bersihkan workflow run lama, entri `ccache` usang, dan opsional pangkas Release lama menyisakan N terbaru per-source (`vars.RELEASE_RETENTION_KEEP`, melindungi `melt-seed` & draft). |
 
 ---

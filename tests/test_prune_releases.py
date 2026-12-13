@@ -92,6 +92,52 @@ class PruneReleasesTests(unittest.TestCase):
         self.assertIn("scripts/prune_releases.py", wf)
         self.assertIn("contents: write", wf)
 
+    def test_global_latest_mode_keeps_only_github_latest_and_protected_tags(self) -> None:
+        releases = [
+            _make_rel(1, "melt-seed", "2026-01-01T00:00:00Z"),
+            _make_rel(2, "latest", "2026-02-01T00:00:00Z"),
+            _make_rel(3, "marble-aospa-r1", "2026-12-01T00:00:00Z", source="aospa-shadedark"),
+            _make_rel(4, "marble-evox-r2", "2026-12-05T00:00:00Z", source="evolutionx"),
+            {**_make_rel(5, "marble-evox-beta", "2026-12-06T00:00:00Z", source="evolutionx"), "prerelease": True},
+            _make_rel(6, "marble-draft", "2026-12-07T00:00:00Z", source="evolutionx", draft=True),
+        ]
+        plan = pr.plan_release_pruning(releases, keep_per_source=1, mode="global-latest")
+        self.assertEqual(sorted(plan["protected"]), ["latest", "melt-seed"])
+        self.assertEqual(plan["skipped_drafts"], ["marble-draft"])
+        # GitHub's actual Latest (newest non-prerelease = marble-evox-r2) MUST be kept even though prerelease is newer.
+        self.assertEqual(plan["groups"]["global"]["kept"], ["marble-evox-r2"])
+        pruned_tags = sorted(r["tag_name"] for r in plan["to_delete"])
+        self.assertEqual(pruned_tags, ["marble-aospa-r1", "marble-evox-beta"])
+
+        summary = pr.render_step_summary(
+            {
+                "mode": "global-latest",
+                "keep_per_source": 1,
+                "dry_run": True,
+                "total_scanned": len(releases),
+                "groups": plan["groups"],
+                "protected": plan["protected"],
+                "skipped_drafts": plan["skipped_drafts"],
+                "deleted_releases": pruned_tags,
+                "errors": [],
+            }
+        )
+        self.assertIn("`global-latest`", summary)
+        self.assertIn("`marble-evox-r2`", summary)
+        self.assertIn("`melt-seed`", summary)
+
+    def test_clean_releases_workflow_keeps_latest_and_melt_seed(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "clean-releases.yml").read_text(encoding="utf-8")
+        self.assertIn("uses: ./.github/actions/fetch-core", wf)
+        self.assertIn("core_token: ${{ secrets.CORE_REPO_TOKEN }}", wf)
+        self.assertIn("contents: write", wf)
+        self.assertIn("per-source", wf)
+        self.assertIn("global-latest", wf)
+        self.assertIn('default: "1"', wf)
+        self.assertIn("scripts/prune_releases.py", wf)
+        self.assertIn("--mode", wf)
+        self.assertIn("--protect-tag", wf)
+
 
 if __name__ == "__main__":
     unittest.main()

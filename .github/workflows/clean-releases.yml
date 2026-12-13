@@ -1,0 +1,96 @@
+name: Clean Releases (Keep Latest & Melt-Seed)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "per-source = keep newest per ROM/source + melt-seed; global-latest = keep ONLY 1 global Latest + melt-seed"
+        type: choice
+        default: per-source
+        options:
+          - per-source
+          - global-latest
+      keep_count:
+        description: "How many newest releases to keep (1 = latest version only)"
+        type: string
+        default: "1"
+      include_drafts:
+        description: "Also delete draft releases (false keeps drafts safe)"
+        type: boolean
+        default: false
+      keep_tags:
+        description: "Keep Git tags after deleting old releases (false deletes old tags too)"
+        type: boolean
+        default: false
+      extra_protected_tags:
+        description: "Optional comma-separated extra tags to never delete (melt-seed & latest are always protected)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Preview what would be deleted without actually removing anything"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clean-releases
+  cancel-in-progress: false
+
+jobs:
+  clean-releases:
+    name: Clean older releases (keep latest & melt-seed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
+
+      - name: Prune older releases except latest & melt-seed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_MODE: ${{ inputs.mode }}
+          IN_KEEP: ${{ inputs.keep_count }}
+          IN_DRAFTS: ${{ inputs.include_drafts }}
+          IN_KEEP_TAGS: ${{ inputs.keep_tags }}
+          IN_EXTRA_PROTECT: ${{ inputs.extra_protected_tags }}
+          IN_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          [[ "${IN_KEEP}" =~ ^[1-9][0-9]*$ ]] || {
+            echo "::error::keep_count must be a positive integer (>= 1 so latest is always kept)"
+            exit 1
+          }
+          args=(
+            --repository "${GITHUB_REPOSITORY}"
+            --mode "${IN_MODE}"
+            --keep-per-source "${IN_KEEP}"
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+          )
+          if [[ "${IN_DRAFTS}" == "true" ]]; then
+            args+=(--include-drafts)
+          fi
+          if [[ "${IN_KEEP_TAGS}" == "true" ]]; then
+            args+=(--keep-tags)
+          fi
+          if [[ "${IN_DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          if [[ -n "${IN_EXTRA_PROTECT}" ]]; then
+            IFS=',' read -ra extra_tags <<< "${IN_EXTRA_PROTECT}"
+            for raw_tag in "${extra_tags[@]}"; do
+              clean_tag="$(printf '%s' "${raw_tag}" | xargs)"
+              [[ -n "${clean_tag}" ]] && args+=(--protect-tag "${clean_tag}")
+            done
+          fi
+          python3 scripts/prune_releases.py "${args[@]}"
