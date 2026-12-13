@@ -492,10 +492,13 @@ class AnyKernelTemplateTests(unittest.TestCase):
     def test_post_boot_tweaks_is_opt_in_at_build_time(self) -> None:
         pkg_sh = (ROOT / "scripts" / "lib" / "package.sh").read_text(encoding="utf-8")
         self.assertIn('[[ "${ENABLE_POST_BOOT_TWEAKS:-false}" == "true" ]] || return 0', pkg_sh)
-        for wf_name in ("build-aospa.yml", "build-aosp.yml", "build-custom.yml", "build-pzqqt.yml", "auto-build.yml"):
+        for wf_name in ("build-aospa.yml", "build-aosp.yml", "build-custom.yml", "auto-build.yml"):
             wf_text = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
             self.assertIn("post_boot_tweaks:", wf_text, f"{wf_name} missing post_boot_tweaks input")
             self.assertIn("ENABLE_POST_BOOT_TWEAKS:", wf_text, f"{wf_name} missing ENABLE_POST_BOOT_TWEAKS env")
+        pzqqt_wf = (ROOT / ".github" / "workflows" / "build-pzqqt.yml").read_text(encoding="utf-8")
+        self.assertNotIn("post_boot_tweaks:", pzqqt_wf)
+        self.assertNotIn("ENABLE_POST_BOOT_TWEAKS:", pzqqt_wf)
 
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

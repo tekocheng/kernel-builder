@@ -522,7 +522,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
         # Avoid [vars] in wrangler.toml so dashboard Secret/Text bindings never collide on deploy.
         self.assertNotIn("[vars]", wrangler_text)
 
-    def test_quick_command_source_aliases_booleans_and_pzqqt_tweaks_header(self) -> None:
+    def test_quick_command_source_aliases_booleans_and_pzqqt_omits_tweaks(self) -> None:
         out = self.run_node(
             f"""
             import {{
@@ -531,15 +531,30 @@ class TelegramBotWorkerTests(unittest.TestCase):
               renderMenu,
               applyStateAction,
               decodeState,
+              buildWorkflowPayload,
             }} from {json.dumps(WORKER.as_uri())};
 
             const aospKeyAlias = parseQuickCommand('aosp', 'source=evox droidspaces=yes draft=yes hash=no');
             const aospLosAlias = parseQuickCommand('aosp', 'source=los tweaks=yes');
             const dryEvox = parseDryRunCommand('source=evolution-x ksu');
             const dryPix = parseDryRunCommand('pixel-os ksu');
-            const zMenu = renderMenu(applyStateAction(decodeState('z:ml10:0').state, 'tw'));
+            const zState = applyStateAction(decodeState('z:ml101:0').state, 'tw');
+            const zMenu = renderMenu(zState);
+            const zPayload = buildWorkflowPayload(zState);
+            const meltTweaksErr = parseQuickCommand('melt', 'tweaks');
+            const bouquetTweaksErr = parseQuickCommand('bouquet', 'post_boot_tweaks=true');
 
-            console.log(JSON.stringify({{ aospKeyAlias, aospLosAlias, dryEvox, dryPix, zMenuText: zMenu.text }}));
+            console.log(JSON.stringify({{
+              aospKeyAlias,
+              aospLosAlias,
+              dryEvox,
+              dryPix,
+              zMenuText: zMenu.text,
+              zButtons: zMenu.reply_markup.inline_keyboard.flat().map((b) => b.text),
+              zPayload,
+              meltTweaksErr,
+              bouquetTweaksErr,
+            }}));
             """
         )
         self.assertEqual(out["aospKeyAlias"]["inputs"]["kernel_source"], "evolutionx")
@@ -550,7 +565,11 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(out["aospLosAlias"]["inputs"]["post_boot_tweaks"], "true")
         self.assertEqual(out["dryEvox"]["inputs"]["kernel_source"], "evolutionx")
         self.assertEqual(out["dryPix"]["inputs"]["kernel_source"], "pixelos")
-        self.assertIn("Tweaks: ON", out["zMenuText"])
+        self.assertNotIn("Tweaks:", out["zMenuText"])
+        self.assertFalse(any("Tweaks" in b for b in out["zButtons"]))
+        self.assertNotIn("post_boot_tweaks", out["zPayload"]["inputs"])
+        self.assertIn("error", out["meltTweaksErr"])
+        self.assertIn("error", out["bouquetTweaksErr"])
 
     def test_presets_parity_and_end_to_end_dispatch(self) -> None:
         cfg_presets = json.loads((ROOT / "config" / "presets.json").read_text(encoding="utf-8"))["presets"]

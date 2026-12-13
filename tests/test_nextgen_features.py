@@ -485,7 +485,7 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
                 "const cmdDraft = app.buildGhWorkflowCommand({ workflow: 'build-aospa.yml', manager: 'none', draftRelease: true, postBootTweaks: true });"
                 "if (!cmdDraft.includes('draft_release=true') || !cmdDraft.includes('post_boot_tweaks=true')) process.exit(21);"
                 "if (cmdDraft.includes('manager=') || !cmdDraft.includes('build_kernelsu_next=true')) process.exit(22);"
-                "const cmdNoDraft = app.buildGhWorkflowCommand({ workflow: 'build-pzqqt.yml', source: 'melt', draftRelease: false, postBootTweaks: false });"
+                "const cmdNoDraft = app.buildGhWorkflowCommand({ workflow: 'build-pzqqt.yml', source: 'melt', draftRelease: false, postBootTweaks: true });"
                 "if (cmdNoDraft.includes('draft_release=') || cmdNoDraft.includes('post_boot_tweaks=')) process.exit(23);"
                 "const cmdAospNone = app.buildGhWorkflowCommand({ workflow: 'build-aosp.yml', source: 'aospa-shadedark', manager: 'none', draftRelease: true });"
                 "if (!cmdAospNone.includes('build_kernelsu_next=true') || !cmdAospNone.includes('draft_release=true') || !cmdAospNone.includes('kernel_source=evolutionx')) process.exit(24);"

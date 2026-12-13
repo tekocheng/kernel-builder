@@ -199,7 +199,6 @@ export const BUILD_PRESETS = [
       susfs: "latest",
       uname_hash: "true",
       extra_kconfig: "ntsync",
-      post_boot_tweaks: "false",
       draft_release: "false",
     },
   },
@@ -213,7 +212,6 @@ export const BUILD_PRESETS = [
       susfs: "latest",
       uname_hash: "true",
       extra_kconfig: "",
-      post_boot_tweaks: "false",
       draft_release: "false",
     },
   },
@@ -762,7 +760,7 @@ function defaultState(kind) {
   if (kind === "l") {
     return { kind: "l", br: 0, vr: 0, nm: 1, dr: 0 };
   }
-  return { kind: "z", v: "m", s: "l", h: 1, dr: 0, tw: 0, k: 0 };
+  return { kind: "z", v: "m", s: "l", h: 1, dr: 0, k: 0 };
 }
 
 export function encodeState(st, action = "") {
@@ -775,7 +773,7 @@ export function encodeState(st, action = "") {
   } else if (st.kind === "l") {
     base = `l:${st.br}:${st.vr}:${st.nm ? 1 : 0}${st.dr ? 1 : 0}`;
   } else {
-    base = `z:${st.v}${st.s}${st.h}${st.dr}${twSuffix}:${st.k}`;
+    base = `z:${st.v}${st.s}${st.h}${st.dr}:${st.k}`;
   }
   return action ? `${base}:${action}` : base;
 }
@@ -828,10 +826,10 @@ export function decodeState(data) {
     const f = parts[1];
     const k = Number.parseInt(parts[2], 10);
     if ((f.length !== 4 && f.length !== 5) || !Number.isInteger(k) || k < 0 || k > 15) return null;
-    const [v, s, h, dr, tw = "0"] = f;
+    const [v, s, h, dr] = f;
     if (!PZQQT_VARIANTS[v] || !SUSFS_CODES[s]) return null;
     return {
-      state: { kind: "z", v, s, h: h === "0" ? 0 : 1, dr: dr === "1" ? 1 : 0, tw: tw === "1" ? 1 : 0, k },
+      state: { kind: "z", v, s, h: h === "0" ? 0 : 1, dr: dr === "1" ? 1 : 0, k },
       action: parts[3] || "",
     };
   }
@@ -884,7 +882,7 @@ export function applyStateAction(st, action) {
     next.h = next.h ? 0 : 1;
   } else if (action === "dr") {
     next.dr = next.dr ? 0 : 1;
-  } else if (action === "tw") {
+  } else if (action === "tw" && next.kind !== "z") {
     next.tw = next.tw ? 0 : 1;
   }
   return next;
@@ -988,7 +986,6 @@ export function buildWorkflowPayload(st, overrides = {}) {
     susfs: SUSFS_CODES[st.s],
     uname_hash: st.h ? "true" : "false",
     extra_kconfig: extraKconfig,
-    post_boot_tweaks: st.tw ? "true" : "false",
     draft_release: st.dr ? "true" : "false",
   };
   if (overrides.kernel_ref) inputs.kernel_ref = overrides.kernel_ref;
@@ -1080,7 +1077,7 @@ export function renderMenu(st) {
     const text = [
       "Build Kernel Bouquet / Melt",
       `Variant: ${variant} | LTO: thin`,
-      `SUSFS: ${SUSFS_CODES[st.s]} | Hash: ${st.h ? "ON" : "OFF"} | Tweaks: ${st.tw ? "ON" : "OFF"} | Draft: ${st.dr ? "ON" : "OFF"}`,
+      `SUSFS: ${SUSFS_CODES[st.s]} | Hash: ${st.h ? "ON" : "OFF"} | Draft: ${st.dr ? "ON" : "OFF"}`,
       `Extra Kconfig: ${kcText}`,
     ].join("\n");
     return {
@@ -1093,7 +1090,6 @@ export function renderMenu(st) {
           ],
           [
             { text: `Uname Hash: ${st.h ? "ON" : "OFF"}`, callback_data: encodeState(st, "h") },
-            { text: `Tweaks: ${st.tw ? "ON" : "OFF"}`, callback_data: encodeState(st, "tw") },
             { text: `Draft: ${st.dr ? "ON" : "OFF"}`, callback_data: encodeState(st, "dr") },
           ],
           kcRow,
@@ -1244,12 +1240,11 @@ export function parseQuickCommand(cmd, argsText) {
       st.h = 0;
       continue;
     }
-    if (low === "tweaks" || low === "post_boot_tweaks") {
-      st.tw = 1;
-      continue;
-    }
-    if (low === "notweaks") {
-      st.tw = 0;
+    if (low === "tweaks" || low === "post_boot_tweaks" || low === "notweaks") {
+      if (st.kind === "z") {
+        return { error: "Melt/Bouquet does not support 'post_boot_tweaks' (uses native Pzqqt AnyKernel3)." };
+      }
+      st.tw = low === "notweaks" ? 0 : 1;
       continue;
     }
     const eq = raw.indexOf("=");
@@ -1295,6 +1290,9 @@ export function parseQuickCommand(cmd, argsText) {
     } else if (key === "draft" || key === "draft_release") {
       st.dr = valLow === "true" || valLow === "1" || valLow === "on" || valLow === "yes" ? 1 : 0;
     } else if (key === "tweaks" || key === "post_boot_tweaks") {
+      if (st.kind === "z") {
+        return { error: "Melt/Bouquet does not support 'post_boot_tweaks' (uses native Pzqqt AnyKernel3)." };
+      }
       st.tw = valLow === "true" || valLow === "1" || valLow === "on" || valLow === "yes" ? 1 : 0;
     } else if (key === "kconfig" || key === "extra_kconfig") {
       const cleaned = val
@@ -3264,8 +3262,8 @@ function helpText() {
     "- /lkm [ksu|ksu-next|sukisu|bakasu|kowx|nomount-only|all] [branch=calcite|beryl|vauxite] [nomount=true|false] [ref=<sha|uname>] [draft]",
     "- /aosp <rom> [same options as /aospa]",
     `  ROMs: ${AOSP_SOURCES.join(", ")}`,
-    "- /melt [susfs=stable] [kconfig=ntsync] [tweaks] [nohash] [draft]",
-    "- /bouquet [susfs=stable] [kconfig=ntsync] [tweaks] [nohash] [draft]",
+    "- /melt [susfs=stable] [kconfig=ntsync] [nohash] [draft]",
+    "- /bouquet [susfs=stable] [kconfig=ntsync] [nohash] [draft]",
   ].join("\n");
 }
 

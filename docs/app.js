@@ -255,7 +255,6 @@
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
       if (opts.buildBootImg) add("build_boot_img", "true");
-      if (opts.postBootTweaks) add("post_boot_tweaks", "true");
       if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "dry-run.yml") {
       add("device", opts.device || "marble");
@@ -1536,7 +1535,7 @@
     show("wrap-uname-hash", !isDryOrPre);
     show("wrap-droidspaces", wf !== "build-pzqqt.yml" && wf !== "preflight.yml");
     show("wrap-boot-img", !isDryOrPre);
-    show("wrap-post-boot-tweaks", !isDryOrPre);
+    show("wrap-post-boot-tweaks", !isDryOrPre && wf !== "build-pzqqt.yml");
     show("wrap-draft", !isDryOrPre);
     show("wrap-send-tg", isDryOrPre);
     const mgrSel = document.getElementById("cmp-manager");

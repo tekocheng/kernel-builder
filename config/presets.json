@@ -122,7 +122,6 @@
         "susfs": "latest",
         "uname_hash": "true",
         "extra_kconfig": "ntsync",
-        "post_boot_tweaks": "false",
         "draft_release": "false"
       }
     },
@@ -136,7 +135,6 @@
         "susfs": "latest",
         "uname_hash": "true",
         "extra_kconfig": "",
-        "post_boot_tweaks": "false",
         "draft_release": "false"
       }
     }
