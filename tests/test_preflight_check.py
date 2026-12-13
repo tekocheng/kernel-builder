@@ -121,10 +121,14 @@ class TestPreflightCheck(unittest.TestCase):
                 "diff --git a/fs/open.c b/fs/open.c\n"
                 "--- a/fs/open.c\n"
                 "+++ b/fs/open.c\n"
-                "@@ -1,2 +1,3 @@\n"
-                " int open_file(void) {\n"
+                "@@ -1,5 +1,6 @@\n"
+                " /* open.c header */\n"
+                "-int open_file(void) {\n"
+                "+int open_file_susfs(void) {\n"
                 "+/* susfs hook */\n"
-                " return 0; }\n",
+                " return 0;\n"
+                " }\n"
+                " /* open.c footer */\n",
                 encoding="utf-8",
             )
             # Built-in SUSFS detected via fs/Makefile
