@@ -73,10 +73,20 @@ get_trees_rev() {
   printf -- '-%s-m%s-d%s' "$kernel_rev" "$modules_rev" "$dt_rev"
 }
 
+EXTRA_KCFLAGS=()
+if [[ -f arch/arm64/kvm/Makefile ]] && ! grep -q 'uninitialized-const-pointer' arch/arm64/kvm/Makefile; then
+  if [[ -x "${TC_DIR}/bin/clang" ]] && printf '' | "${TC_DIR}/bin/clang" -x c -c - -o /dev/null -Werror=unknown-warning-option -Wno-error=uninitialized-const-pointer >/dev/null 2>&1; then
+    EXTRA_KCFLAGS+=("-Wno-error=uninitialized-const-pointer")
+  fi
+fi
+
 m() {
   local extra_make=()
   if [ "$USE_CCACHE" = "true" ] && command -v ccache >/dev/null 2>&1; then
     extra_make+=(CC="ccache clang")
+  fi
+  if [ "${#EXTRA_KCFLAGS[@]}" -gt 0 ]; then
+    extra_make+=(KCFLAGS="${KCFLAGS:+${KCFLAGS} }${EXTRA_KCFLAGS[*]}")
   fi
   make -j"$(nproc --all)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
     "${extra_make[@]}" \

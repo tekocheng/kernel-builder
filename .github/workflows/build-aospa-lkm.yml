@@ -73,7 +73,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CLANG_DIR: clang-r596125
   NOMOUNT_REPO: maxsteeel/nomount
 
 jobs:
@@ -83,6 +82,8 @@ jobs:
     timeout-minutes: 15
     outputs:
       variants: ${{ steps.matrix.outputs.variants }}
+      clang_dir: ${{ steps.matrix.outputs.clang_dir }}
+      clang_branch: ${{ steps.matrix.outputs.clang_branch }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -100,6 +101,7 @@ jobs:
       - name: Resolve LKM matrix
         id: matrix
         env:
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
           KSU_VARIANT: ${{ inputs.ksu_variant }}
           KSU_REF: ${{ inputs.ksu_ref }}
           INCLUDE_NOMOUNT: ${{ inputs.include_nomount }}
@@ -114,7 +116,7 @@ jobs:
           workflow_name: Build AOSPA LKM
           build_scope: lkm
           lto: full
-          toolchain: android-r596125
+          toolchain: ${{ steps.matrix.outputs.clang_dir }}
           susfs: none
           nomount: ${{ inputs.include_nomount && 'lkm' || 'none' }}
           source_ref: ${{ inputs.kernel_ref || inputs.source_branch }}
@@ -130,6 +132,9 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    env:
+      CLANG_DIR: ${{ needs.prepare.outputs.clang_dir }}
+      CLANG_BRANCH: ${{ needs.prepare.outputs.clang_branch }}
     strategy:
       fail-fast: false
       matrix:
@@ -205,17 +210,17 @@ jobs:
         uses: actions/cache@v6
         with:
           path: kernel_platform/clang
-          key: aospa-lkm-${{ runner.os }}-clang-${{ env.CLANG_DIR }}
+          key: aospa-lkm-${{ runner.os }}-clang-${{ needs.prepare.outputs.clang_dir }}
 
       - name: Cache ccache
         if: ${{ inputs.ccache }}
         uses: actions/cache@v6
         with:
           path: ~/.cache/ccache
-          key: aospa-lkm-${{ runner.os }}-ccache-${{ inputs.source_branch }}-${{ env.CLANG_DIR }}-${{ matrix.ksu_variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: aospa-lkm-${{ runner.os }}-ccache-${{ inputs.source_branch }}-${{ needs.prepare.outputs.clang_dir }}-${{ matrix.ksu_variant }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            aospa-lkm-${{ runner.os }}-ccache-${{ inputs.source_branch }}-${{ env.CLANG_DIR }}-${{ matrix.ksu_variant }}-
-            aospa-lkm-${{ runner.os }}-ccache-${{ inputs.source_branch }}-${{ env.CLANG_DIR }}-
+            aospa-lkm-${{ runner.os }}-ccache-${{ inputs.source_branch }}-${{ needs.prepare.outputs.clang_dir }}-${{ matrix.ksu_variant }}-
+            aospa-lkm-${{ runner.os }}-ccache-${{ inputs.source_branch }}-${{ needs.prepare.outputs.clang_dir }}-
 
       - name: Configure ccache
         if: ${{ inputs.ccache }}
@@ -238,7 +243,7 @@ jobs:
             rm -rf kernel_platform/clang
             mkdir -p kernel_platform/clang
             cd kernel_platform/clang
-            git clone -n --depth=1 --filter=tree:0 -b main-kernel --single-branch \
+            git clone -n --depth=1 --filter=tree:0 -b "${CLANG_BRANCH}" --single-branch \
               https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 .
             git sparse-checkout init --cone
             git sparse-checkout set "${CLANG_DIR}"

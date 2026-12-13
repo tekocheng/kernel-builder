@@ -7,6 +7,21 @@
   "default_branch": "calcite",
   "default_variant": "KernelSU-Official",
   "clang_dir": "clang-r596125",
+  "clang_branch": "main-kernel",
+  "branch_toolchains": {
+    "calcite": {
+      "dir": "clang-r596125",
+      "branch": "main-kernel"
+    },
+    "beryl": {
+      "dir": "clang-r596125",
+      "branch": "main-kernel"
+    },
+    "vauxite": {
+      "dir": "clang-r510928",
+      "branch": "android15-release"
+    }
+  },
   "nomount": {
     "repo": "maxsteeel/nomount",
     "default_kver": "5.10",

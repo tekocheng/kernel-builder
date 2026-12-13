@@ -682,6 +682,58 @@ class AospaLkmTests(unittest.TestCase):
         notify_idx = release_part.index("Notify Telegram")
         self.assertGreater(notify_idx, pub_idx, "Notify Telegram must run after Publish GitHub Release")
 
+    def test_prepare_matrix_resolves_branch_specific_clang_toolchain(self) -> None:
+        cases = [
+            ("vauxite", "clang-r510928", "android15-release"),
+            ("calcite", "clang-r596125", "main-kernel"),
+            ("beryl", "clang-r596125", "main-kernel"),
+            ("", "clang-r596125", "main-kernel"),
+        ]
+        for branch, expected_dir, expected_branch in cases:
+            out_file = self.dir / f"matrix_{branch or 'default'}.out"
+            env = dict(os.environ)
+            env.update(
+                {
+                    "GITHUB_OUTPUT": str(out_file),
+                    "SOURCE_BRANCH": branch,
+                    "KSU_VARIANT": "KernelSU-Next",
+                    "INCLUDE_NOMOUNT": "true",
+                }
+            )
+            res = subprocess.run(
+                ["bash", str(AOSPA_LKM_SH), "prepare-matrix"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            out = dict(
+                line.split("=", 1)
+                for line in out_file.read_text(encoding="utf-8").splitlines()
+                if "=" in line
+            )
+            self.assertEqual(out.get("clang_dir"), expected_dir, f"branch={branch!r}")
+            self.assertEqual(out.get("clang_branch"), expected_branch, f"branch={branch!r}")
+
+    def test_lkm_workflow_and_scripts_guard_vauxite_toolchain_and_sys_regs(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "build-aospa-lkm.yml").read_text(encoding="utf-8")
+        self.assertIn("clang_dir: ${{ steps.matrix.outputs.clang_dir }}", wf)
+        self.assertIn("clang_branch: ${{ steps.matrix.outputs.clang_branch }}", wf)
+        self.assertIn("SOURCE_BRANCH: ${{ inputs.source_branch }}", wf)
+        self.assertIn("CLANG_DIR: ${{ needs.prepare.outputs.clang_dir }}", wf)
+        self.assertIn("CLANG_BRANCH: ${{ needs.prepare.outputs.clang_branch }}", wf)
+        self.assertIn('-b "${CLANG_BRANCH}"', wf)
+        self.assertNotIn("CLANG_DIR: clang-r596125", wf)
+
+        build_sh = (ROOT / "lkm" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn("-Werror=unknown-warning-option", build_sh)
+        self.assertIn("-Wno-error=uninitialized-const-pointer", build_sh)
+        syntax = subprocess.run(["bash", "-n", str(ROOT / "lkm" / "build.sh")], capture_output=True, text=True)
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+
+        aospa_sh = AOSPA_LKM_SH.read_text(encoding="utf-8")
+        self.assertIn("rm -rf KernelSU KernelSU-Next drivers/kernelsu", aospa_sh)
+
 
 if __name__ == "__main__":
     unittest.main()
