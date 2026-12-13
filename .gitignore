@@ -9,3 +9,4 @@ toolchains/
 __pycache__/
 *.py[cod]
 .toolchain-cache-key
+/scripts/
