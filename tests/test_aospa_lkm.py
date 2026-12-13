@@ -215,10 +215,12 @@ class AospaLkmTests(unittest.TestCase):
             run_number="42",
         )
         self.assertIn("NoMount-marble-calcite-v2.0.zip", assets)
-        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-r42.zip", assets)
-        self.assertIn("kernelsu-lkm-KernelSU-Next-calcite-r42.zip", assets)
+        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite.zip", assets)
+        self.assertIn("kernelsu-lkm-KernelSU-Next-calcite.zip", assets)
         self.assertTrue((rel_dir / "SHA256SUMS.txt").is_file())
         notes_txt = notes.read_text(encoding="utf-8")
+        self.assertIn("## AOSPA Marble LKM (calcite)", notes_txt)
+        self.assertNotIn("| r42)", notes_txt)
         self.assertIn("<!-- release-audit:{", notes_txt)
         self.assertIn('"source":"aospa-lkm"', notes_txt)
         self.assertIn("`32400`", notes_txt)
@@ -240,7 +242,7 @@ class AospaLkmTests(unittest.TestCase):
         )
         curl_stub.chmod(0o755)
 
-        ksu_zip = self.dir / "kernelsu-lkm-KernelSU-Official-calcite-r7.zip"
+        ksu_zip = self.dir / "kernelsu-lkm-KernelSU-Official-calcite.zip"
         nm_zip = self.dir / "NoMount-marble-calcite-v2.0.zip"
         ksu_zip.write_bytes(b"zip1")
         nm_zip.write_bytes(b"zip2")
@@ -484,7 +486,7 @@ class AospaLkmTests(unittest.TestCase):
             encoding="utf-8",
         )
         curl_stub.chmod(curl_stub.stat().st_mode | stat.S_IXUSR)
-        ksu_zip = self.dir / "kernelsu-lkm-KernelSU-Official-calcite-r9.zip"
+        ksu_zip = self.dir / "kernelsu-lkm-KernelSU-Official-calcite.zip"
         nm_zip = self.dir / "NoMount-marble-calcite-v2.3.1.zip"
         ksu_zip.write_bytes(b"PK\x03\x04ksu")
         nm_zip.write_bytes(b"PK\x03\x04nm")
@@ -571,7 +573,7 @@ class AospaLkmTests(unittest.TestCase):
             run_number="2",
             meta_out=meta_out,
         )
-        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-r2.zip", assets)
+        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite.zip", assets)
         self.assertIn("NoMount-marble-calcite-v2.4.zip", assets)
         self.assertTrue((rel_dir / "SHA256SUMS.txt").is_file())
         meta = json.loads(meta_out.read_text(encoding="utf-8"))
@@ -654,8 +656,8 @@ class AospaLkmTests(unittest.TestCase):
         promote_calls = [c for c in calls if "promote:ask:lkm-calcite-r2" in c]
         self.assertEqual(len(promote_calls), 1)
         self.assertIn("NoMount-marble-calcite-v2.4.zip", promote_calls[0])
-        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-r2.zip", "\n".join(calls))
-        self.assertIn("kernelsu-lkm-KernelSU-Next-calcite-r2.zip", "\n".join(calls))
+        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite.zip", "\n".join(calls))
+        self.assertIn("kernelsu-lkm-KernelSU-Next-calcite.zip", "\n".join(calls))
 
         # Release failure sends Release Failed to admin only, never Promote to Public
         curl_log.write_text("", encoding="utf-8")
@@ -681,6 +683,8 @@ class AospaLkmTests(unittest.TestCase):
         pub_idx = release_part.index("Publish GitHub Release")
         notify_idx = release_part.index("Notify Telegram")
         self.assertGreater(notify_idx, pub_idx, "Notify Telegram must run after Publish GitHub Release")
+        self.assertIn('title="AOSPA Marble LKM (${SOURCE_BRANCH} | ${KSU_VARIANT})"', release_part)
+        self.assertNotIn("| r${RUN_NUMBER}", release_part)
 
     def test_prepare_matrix_resolves_branch_specific_clang_toolchain(self) -> None:
         cases = [

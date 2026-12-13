@@ -449,7 +449,7 @@ jobs:
           shopt -u nullglob
           [[ "${#assets[@]}" -gt 0 ]] || { echo "No release assets found" >&2; exit 1; }
           tag="lkm-${SOURCE_BRANCH}-r${RUN_NUMBER}"
-          title="AOSPA Marble LKM (${SOURCE_BRANCH} | ${KSU_VARIANT} | r${RUN_NUMBER})"
+          title="AOSPA Marble LKM (${SOURCE_BRANCH} | ${KSU_VARIANT})"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --clobber
             gh release edit "$tag" --title "$title" --notes-file release-notes.md

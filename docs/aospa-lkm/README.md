@@ -95,14 +95,14 @@ gh workflow run build-aospa-lkm.yml -R tekocheng/kernel-builder \
 
 Successful runs publish a GitHub Release tagged `lkm-<branch>-r<run_number>` (also filterable under **AOSPA LKM** in the Web Kernel Hub) with:
 
-- **`kernelsu-lkm-<variant>-<branch>-r<run_number>.zip`** — bundle archive containing `kernelsu.ko`, `build-info.txt` (exact `vermagic`, SHA-256, revisions, manager package/hash), `resolved-manifest.xml`, and `nomount.ko` (when enabled).
+- **`kernelsu-lkm-<variant>-<branch>.zip`** — bundle archive containing `kernelsu.ko`, `build-info.txt` (exact `vermagic`, SHA-256, revisions, manager package/hash), `resolved-manifest.xml`, and `nomount.ko` (when enabled).
 - **`NoMount-marble-*.zip`** — ready-to-flash NoMount metamodule ZIP repacked with `lkm/nomount-android12-5.10.ko`.
 - **`SHA256SUMS.txt`** — SHA-256 checksums for all assets.
 
 ### Installing `kernelsu.ko` (LKM Root)
 > `kernelsu-lkm-*.zip` is **not** an AnyKernel3 flashable ZIP.
 
-1. Extract `kernelsu.ko` from `kernelsu-lkm-<variant>-<branch>-r<run_number>.zip`.
+1. Extract `kernelsu.ko` from `kernelsu-lkm-<variant>-<branch>.zip`.
 2. Obtain the stock `init_boot.img` matching your current AOSPA ROM build.
 3. Patch `init_boot.img` using the matching KernelSU Manager app (select custom LKM / `kernelsu.ko`) or `ksud boot-patch -b init_boot.img -m kernelsu.ko`.
 4. Flash the patched `init_boot.img` via fastboot:
