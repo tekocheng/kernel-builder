@@ -1,0 +1,73 @@
+name: Verify Upstream & Fetch Private Core
+description: >-
+  Block workflow execution in forks and hydrate the private scripts/ directory
+  from the owner's private core repository using CORE_REPO_TOKEN.
+
+inputs:
+  core_token:
+    description: Fine-grained PAT with Contents:Read access to the private core repository
+    required: true
+  core_repo:
+    description: Private core repository in owner/repo format
+    required: false
+    default: tekocheng/kernel-builder-core
+  core_ref:
+    description: Branch, tag, or commit SHA of the private core repository
+    required: false
+    default: main
+  allowed_repo:
+    description: Authorized upstream repository allowed to run workflows
+    required: false
+    default: tekocheng/kernel-builder
+
+runs:
+  using: composite
+  steps:
+    - name: Enforce upstream repository and private core token
+      shell: bash
+      env:
+        CURRENT_REPO: ${{ github.repository }}
+        ALLOWED_REPO: ${{ inputs.allowed_repo }}
+        CORE_TOKEN: ${{ inputs.core_token }}
+        CORE_REPO: ${{ inputs.core_repo }}
+      run: |
+        set -euo pipefail
+        if [[ "${CURRENT_REPO}" != "${ALLOWED_REPO}" ]]; then
+          echo "::error::Fork execution blocked: workflows are restricted to ${ALLOWED_REPO} (current: ${CURRENT_REPO})."
+          exit 1
+        fi
+        if [[ -z "${CORE_TOKEN}" ]]; then
+          echo "::error::Missing CORE_REPO_TOKEN secret. Private core repository (${CORE_REPO}) cannot be fetched in forks or unconfigured repositories."
+          exit 1
+        fi
+        if [[ ! "${CORE_REPO}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+          echo "::error::Invalid CORE_REPO format '${CORE_REPO}'. Expected owner/repo."
+          exit 1
+        fi
+
+    - name: Checkout private core repository
+      uses: actions/checkout@v7
+      with:
+        repository: ${{ inputs.core_repo }}
+        ref: ${{ inputs.core_ref }}
+        token: ${{ inputs.core_token }}
+        path: .private-core
+        fetch-depth: 1
+        persist-credentials: false
+
+    - name: Hydrate private scripts into workspace
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ ! -d ".private-core/scripts" || ! -f ".private-core/scripts/build.sh" ]]; then
+          echo "::error::Private core repository is missing scripts/build.sh."
+          rm -rf .private-core
+          exit 1
+        fi
+        rm -rf .private-core/.git
+        rm -rf scripts
+        mv .private-core/scripts ./scripts
+        rm -rf .private-core
+        if [[ -d ".git/info" ]]; then
+          grep -qxF '/scripts/' .git/info/exclude 2>/dev/null || echo '/scripts/' >> .git/info/exclude
+        fi

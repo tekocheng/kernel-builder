@@ -64,6 +64,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
+
       - name: Run pre-flight patch & Kconfig guard
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

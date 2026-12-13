@@ -114,6 +114,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
+
       - name: Validate & expand target source matrix
         id: matrix
         env:
@@ -165,6 +172,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
 
       - name: Resolve toolchain
         id: plan
@@ -244,6 +258,13 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
 
       - name: Download dry-run reports
         continue-on-error: true

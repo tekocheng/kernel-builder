@@ -156,6 +156,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
+
       - name: Validate builder configuration
         run: |
           python3 scripts/validate.py
@@ -252,6 +259,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
 
       - name: Configure runner resources
         uses: ./.github/actions/runner-setup
@@ -354,6 +368,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
+
       - name: Configure runner resources
         uses: ./.github/actions/runner-setup
         with:
@@ -429,6 +450,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
 
       - name: Download zips
         uses: actions/download-artifact@v8
