@@ -13,24 +13,26 @@ Builder kernel GitHub Actions serba ada untuk **Poco F5 / Redmi Note 12 Turbo** 
 ### Fitur Utama
 - **9 Tree ROM Siap Build**: Paranoid Android (`AOSPA`), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Lunaris, `Bouquet` (AOSP), dan `Melt` (HyperOS) — ditambah **Build Kernel Custom** untuk repo Git atau repo manifest apa pun.
 - **4 Root Manager + Menu Multi-Manager Tombol Volume**: `KernelSU` (resmi), `KernelSU-Next`, `SukiSU-Nova`, dan `BakaSU` — bisa build ZIP tunggal atau gabungkan Stock + banyak manager + SUSFS dalam satu ZIP menu interaktif **HDiffPatch** yang ringkas.
-- **Ekosistem Patch Bawaan**: **SUSFS** (`stable` dengan pin otomatis KernelSU resmi, atau `latest`), **NoMount**, **Droidspaces** (patch container aman-kABI), **28 preset Kconfig & bundle 1-kata** (`daily`, `gaming`, `winlator`, `container`, `otg_pro`, `bbr`, `ntsync`, `mglru`, `ntfs3`, `gamepads`, `uinput_uhid`, `usb_eth`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), `patches/optional/` berbasis config (`config/optional-patches.json`), serta `patches/` lokal dengan cek konflik harian otomatis.
-- **Siap Distribusi ke Pengguna**: **In-App OTA `ota.json`** otomatis (Franco Kernel Manager / SmartPack / Horizon Kernel Flasher), **Web Kernel Hub** (`docs/index.html` dengan **grafik SVG Build Stats**, **Interactive Build Composer**, badge fitur, link filter, & QR code untuk GitHub Pages 1-klik), **SLSA Build Provenance Attestations** (`actions/attest@v4`), **fastboot `boot.img` GKI v4 opt-in**, **Release Diff & Changelog Antar-Rilis**, **KMI / Symbol CRC Guard**, checksum SHA-256, notifikasi Telegram (start + hasil, tombol inline, & routing topik per-source), serta **Smart Auto-Build** opsional.
-- **CI Cepat & Tangguh**: `ccache` 4 GB terpisah per-toolchain + wrapper cache/thread ThinLTO aktif, **Auto-Retry Watcher** (`auto-retry.yml` saat runner terputus), **Retensi Rilis Per-Source** (`cleanup.yml`), **Fast Dry-Run Compatibility Matrix (mode `all`)**, **Reproduce 1-Klik** (`reproduce.yml`), **Auto-PR Update Toolchain** (`update-toolchain.yml`), pembersih disk paralel `rmz`, swapfile hingga 24 GB (+ zram) & proteksi OOM runner, perbaikan otomatis Full LTO + KCFI 6.6, serta 360+ pengujian unit/skema/lint otomatis.
+- **Ekosistem Patch Bawaan & Pre-Flight Guard**: **SUSFS** (`stable` dengan pin otomatis KernelSU resmi, atau `latest`), **NoMount**, **Droidspaces** (patch container aman-kABI), **28 preset Kconfig & bundle 1-kata** (`daily`, `gaming`, `winlator`, `container`, `otg_pro`, `bbr`, `ntsync`, `mglru`, `ntfs3`, `gamepads`, `uinput_uhid`, `usb_eth`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), `patches/optional/` berbasis config (`config/optional-patches.json`), `patches/` lokal, serta **Pre-Flight Conflict Guard** tanpa kompilasi (~60 detik via `preflight.yml`, juga otomatis di `auto-build.yml`) untuk cek konflik Kconfig, patch, dan SUSFS sebelum build.
+- **Siap Distribusi ke Pengguna**: **In-App OTA `ota.json`** otomatis (Franco Kernel Manager / SmartPack / Horizon Kernel Flasher), **Web Kernel Hub** (`docs/index.html` dengan **Install Wizard** auto-match `uname -r`, **Release Compare berdampingan**, **grafik SVG Build Stats**, **Interactive Build Composer**, badge fitur, link filter, & QR code untuk GitHub Pages 1-klik), **SLSA Build Provenance Attestations** (`actions/attest@v4`), **fastboot `boot.img` GKI v4 opt-in**, **KMI & ZIP Size Auto-Diff + Changelog Antar-Rilis**, checksum SHA-256, notifikasi Telegram (tombol inline, routing topik per-source, alert ops khusus admin), serta **Smart Auto-Build** opsional.
+- **Onboarding Multi-Device & Proteksi Private Core**: Workflow Auto-PR 1-klik untuk **Template Multi-Device** (`add-device.yml` dengan profil SM8450/SM8550/SM8650/GKI 6.6), **Sumber Kernel** (`add-source.yml`), **Root Manager** (`add-manager.yml`), dan **Toolchain** (`update-toolchain.yml`), didukung **Private Core Repo & Anti-Fork Guard** (`.github/actions/fetch-core`) yang menyimpan `scripts/` di repositori privat (`tekocheng/kernel-builder-core`) dan mengambilnya hanya saat runtime CI.
+- **CI Cepat & Tangguh**: `ccache` 4 GB terpisah per-toolchain + wrapper cache/thread ThinLTO aktif, **Auto-Retry Watcher** (`auto-retry.yml` saat runner terputus), **Retensi Rilis Per-Source** (`cleanup.yml`), **Fast Dry-Run Compatibility Matrix (mode `all`)**, **Reproduce 1-Klik** (`reproduce.yml`), pembersih disk paralel `rmz`, swapfile hingga 24 GB (+ zram) & proteksi OOM runner, perbaikan otomatis Full LTO + KCFI 6.6, serta 550+ pengujian unit/skema/lint otomatis.
 
 ---
 
 ## Konfigurasi Cepat
 
-Atur fitur opsional melalui **Settings → Secrets and variables → Actions** tanpa perlu mengedit kode:
+Atur fitur wajib dan opsional melalui **Settings → Secrets and variables → Actions** tanpa perlu mengedit kode:
 
-1. *(Opsional — Identitas Build Kustom)* Di menu **Variables**, tambahkan:
+1. *(Wajib — Private Core Repo)* Di menu **Secrets**, tambahkan `CORE_REPO_TOKEN` — Fine-grained PAT dengan izin **Contents: Read-only** khusus repositori privat core (`tekocheng/kernel-builder-core`). Opsional atur **Variables** `CORE_REPO` (`owner/repo`) dan `CORE_REF` (default `main`) jika memakai repo/branch core lain.
+2. *(Opsional — Identitas Build Kustom)* Di menu **Variables**, tambahkan:
    - `KBUILD_BUILD_USER` — nama user di `/proc/version` (mis. `namamu`, menimpa default `marble.env` & source).
    - `KBUILD_BUILD_HOST` — nama host build kamu (mis. `build-host`).
-2. *(Opsional — Pengiriman Telegram)* Di menu **Secrets**, tambahkan `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` (mendukung daftar dipisah koma dan format `chat_id:topic_id` untuk topik supergroup forum).
-3. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
-4. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **tautan filter bagikan**, **QR code**, dan **Trees & Presets** (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[🌐 Hub]` di Telegram).
-5. *(Wajib untuk HyperOS Melt)* Upload file seed `Melt*.zip` / `Glow*.zip` ke sebuah Release terpublikasi bertag `melt-seed` di repo kamu (`build-pzqqt.yml` otomatis mengambilnya).
-6. Buka tab **Actions**, pilih workflow di bawah ini, lalu klik **Run workflow**.
+3. *(Opsional — Pengiriman Telegram)* Di menu **Secrets**, tambahkan `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (channel/chat publik untuk rilis ZIP; mendukung daftar dipisah koma dan format `chat_id:topic_id`), dan `TELEGRAM_ADMIN_CHAT_ID` (chat admin pribadi untuk alert ops, pre-flight, auto-retry, dan DM start/gagal build).
+4. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
+5. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Install Wizard (`uname -r` matcher)**, **Release Compare**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **tautan filter bagikan**, **QR code**, dan **Trees & Presets** (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[🌐 Hub]` di Telegram).
+6. *(Wajib untuk HyperOS Melt)* Upload file seed `Melt*.zip` / `Glow*.zip` ke sebuah Release terpublikasi bertag `melt-seed` di repo kamu (`build-pzqqt.yml` otomatis mengambilnya).
+7. Buka tab **Actions**, pilih workflow di bawah ini, lalu klik **Run workflow**.
 
 ---
 
@@ -45,12 +47,16 @@ Atur fitur opsional melalui **Settings → Secrets and variables → Actions** t
 | Pzqqt `Bouquet` (AOSP) atau `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Builder Pzqqt terpadu dengan menu Stock + KernelSU + SUSFS, auto-deteksi `melt-seed`, pilihan toolchain, dan toggle `uname_hash`. |
 | Update harian otomatis hanya saat upstream berubah | **Smart Auto-Build** | `auto-build.yml` | Cek sidik jari `git ls-remote` tanpa clone; dilewati dalam ~15 detik jika tak berubah, langsung build + terbitkan `ota.json` jika ada update. Lihat [`docs/auto-build/README.id.md`](docs/auto-build/README.id.md). |
 | Cek cepat patch & defconfig (satu atau matriks paralel `all`) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Uji satu source atau semua 7 source sekaligus (`kernel_source=all`), terapkan patch + `olddefconfig` + audit, hasilkan tabel matriks ✅/❌ + ringkasan Telegram opsional. |
+| Guard pre-flight patch, SUSFS & Kconfig tanpa kompilasi (~60 dtk) | **Pre-Flight Conflict Guard** | `preflight.yml` | Cek cepat Kconfig, patch lokal/opsional, dan kompatibilitas SUSFS via sparse-checkout; juga jalan otomatis di `auto-build.yml` dan Telegram `/preflight`. |
 | Build ulang rilis atau run lama dalam 1 klik | **Reproduce Build** | `reproduce.yml` | Masukkan tag Release atau Run ID (plus override opsional) untuk otomatis menjalankan workflow yang persis sama via `reproduce.json`. |
+| Tambah perangkat Android baru dari template SoC | **Add Device (Auto-PR)** | `add-device.yml` | Membuat `config/devices/<codename>.env` dari `config/device-templates.json` (SM8450/SM8550/SM8650/GKI 6.6/single-defconfig), menyinkronkan workflow, Bot `DEVICES`, dan Hub, lalu membuka PR. |
+| Probe & tambahkan sumber kernel ROM baru | **Add Kernel Source (Auto-PR)** | `add-source.yml` | Deteksi otomatis Linux 5.10/6.6, mode defconfig, branch SUSFS, toolchain, dan repo modul/DT; memperbarui `config/sources.json`, workflow (termasuk `preflight.yml`), dan Bot; lalu membuka PR. |
+| Tambah root manager baru | **Add Root Manager (Auto-PR)** | `add-manager.yml` | Menambahkan manager ke `config/managers.json`, menyinkronkan toggle workflow & Bot, memvalidasi, lalu membuka PR. |
 | Update toolchain dengan PR terverifikasi SHA-256 | **Update Toolchain (Auto-PR)** | `update-toolchain.yml` | Cek rilis upstream terbaru, hitung SHA-256 arsip, jalankan `validate.py` + unit test, lalu buka PR siap merge. |
 | Pemantauan kesehatan upstream, manager & patch *(harian)* | **Check SUSFS Stable Updates** | `check-updates.yml` | Pantau pin `susfs4ksu` (dengan Auto-PR), toolchain upstream, source, ke-4 root manager, dan uji konflik `patches/` + `patches/optional/`. |
 | Ringkasan mingguan channel *(Minggu, opt-in)* | **Weekly Upstream Digest** | `weekly-digest.yml` | Kirim rekap rilis mingguan, commit upstream tiap ROM, dan status manager/SUSFS ke Telegram (aktifkan jadwal via `vars.WEEKLY_DIGEST_ENABLED=true`). |
-| Penjaga CI *(otomatis saat push/PR)* | **Validate Builder** | `validate.yml` | Menjalankan `scripts/validate.py`, unit test, `bash -n`, `shellcheck`, dan `actionlint` terverifikasi SHA-256. |
-| Pemulihan otomatis saat runner OOM / terputus *(otomatis)* | **Auto-Retry Watcher** | `auto-retry.yml` | Mendeteksi crash komunikasi runner GitHub dan mencoba ulang 1× otomatis (matikan via `vars.AUTO_RETRY_ENABLED=false`). |
+| Penjaga CI *(otomatis saat push/PR)* | **Validate Builder** | `validate.yml` | Mengambil `scripts/` dari private core, lalu menjalankan `scripts/validate.py`, 550+ unit test, `bash -n`, `shellcheck`, dan `actionlint` terverifikasi SHA-256. |
+| Pemulihan otomatis saat runner OOM / terputus *(otomatis)* | **Auto-Retry Watcher** | `auto-retry.yml` | Mendeteksi crash komunikasi runner GitHub dan mencoba ulang 1× otomatis (notifikasi Telegram khusus admin; matikan via `vars.AUTO_RETRY_ENABLED=false`). |
 | Pembersihan storage, cache & retensi rilis *(harian)* | **Cleanup** | `cleanup.yml` | Bersihkan workflow run lama, entri `ccache` usang, dan opsional pangkas Release lama menyisakan N terbaru per-source (`vars.RELEASE_RETENTION_KEEP`, melindungi `melt-seed` & draft). |
 
 ---
@@ -153,7 +159,7 @@ Setiap workflow membagi kompilasi ke dalam step Actions yang terpisah agar error
 Tambahkan secrets berikut di GitHub untuk menerima notifikasi saat build mulai serta ringkasan saat build selesai (beserta ZIP siap flash selama ukurannya ≤ 50 MB):
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID` *(channel publik atau chat untuk rilis ZIP sukses; mendukung daftar dipisah koma; tambahkan `:<topic_id>` seperti `-1001234567890:42` untuk topik forum supergroup)*
-- `TELEGRAM_ADMIN_CHAT_ID` *(secret atau variable opsional — jika diisi, semua alert `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `check-updates`, `dry-run`, `auto-retry`, dan admin `weekly-digest` diarahkan ke chat admin pribadi, ditambah DM ringkas saat build selesai sukses tanpa upload ulang ZIP, sehingga channel publik tetap bersih khusus ZIP rilis sukses)*
+- `TELEGRAM_ADMIN_CHAT_ID` *(secret atau variable opsional — mengarahkan alert `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `preflight`, `auto-retry`, `check-updates`, `dry-run`, dan admin `weekly-digest` ke chat admin pribadi, ditambah DM ringkas saat build selesai sukses tanpa upload ulang ZIP; `preflight` dan `auto-retry` mewajibkan `TELEGRAM_ADMIN_CHAT_ID` dan menolak fallback ke `TELEGRAM_CHAT_ID` publik)*
 - `TELEGRAM_TOPIC_ID` *(secret atau repository variable opsional untuk `message_thread_id` forum default)*
 
 Repository variables opsional:
@@ -169,23 +175,28 @@ Repository variables opsional:
 - `TELEGRAM_PROMOTE_ONLY` — set ke `true` untuk menahan ZIP awal semua build di DM Admin dengan tombol otomatis **Promote to Public** (default `false`: mengikuti `draft_release=true` per build).
 - `AUTO_RETRY_ENABLED` / `AUTO_RETRY_FALLBACK_THIN` — atur pemulihan otomatis saat runner terputus/OOM (`auto-retry.yml`; keduanya default `true`; set `AUTO_RETRY_FALLBACK_THIN=false` agar retry tetap memakai `lto=full`).
 
-> Ingin menjalankan build, cek `/latest` release, `/rebuild`, `/dryrun`, memantau `/status`, cek `/id`, dan `/cancel` run langsung dari Telegram? Lihat bot Cloudflare Workers gratis & stateless di [`bot/README.id.md`](bot/README.id.md) ([English](bot/README.md)) — auto-deploy memakai `CLOUDFLARE_API_TOKEN` (secret), `CLOUDFLARE_ACCOUNT_ID`, dan opsional `CLOUDFLARE_WORKER_NAME`.
+> Ingin menjalankan build (mendukung `device=`), cek `/preflight`, `/diff`, `/dryrun`, kelola `/queue`, lakukan `/rollback`, cek `/latest` release, `/rebuild`, pantau `/status`, cek `/id`, dan `/cancel` run langsung dari Telegram? Lihat bot Cloudflare Workers gratis & stateless di [`bot/README.id.md`](bot/README.id.md) ([English](bot/README.md)) — auto-deploy memakai `CLOUDFLARE_API_TOKEN` (secret), `CLOUDFLARE_ACCOUNT_ID`, dan opsional `CLOUDFLARE_WORKER_NAME`.
 
 ---
 
 ## Maintenance & Pengujian Lokal
 
+### Arsitektur Private Core Repo (`scripts/`)
+Seluruh skrip build dan otomasi (`scripts/*` dan `scripts/lib/*`) disimpan di repositori privat **`tekocheng/kernel-builder-core`** dan di-gitignore pada repo publik ini (`/scripts/`). Setiap workflow menjalankan `.github/actions/fetch-core` tepat setelah checkout untuk memverifikasi kepemilikan repo dan mengambil `./scripts/` memakai `secrets.CORE_REPO_TOKEN`. `scripts/create_auto_pr.sh` juga secara eksplisit menolak staging path `scripts/` atau `.private-core/` ke dalam Auto-PR publik.
+
 ### Update SUSFS Stable
 `check-updates.yml` otomatis mendeteksi rilis stable `simonpunk/susfs4ksu` terbaru dan membuka/memperbarui PR untuk `config/patch.json` (aktifkan **Allow GitHub Actions to create and approve pull requests** di *Settings → Actions → General*). Update manual cukup mengedit `config/patch.json`.
 
-### Menambah Perangkat, Sumber Kernel, atau Toolchain
-1. **Perangkat baru**: salin `config/devices/marble.env` menjadi `config/devices/<codename>.env` lalu tambahkan `<codename>` ke dropdown `device` pada workflow.
-2. **Sumber atau toolchain baru**: tambahkan entri ke `config/sources.json` atau `config/toolchains.json` (beserta `sha256` 64-hex untuk URL arsip) lalu perbarui dropdown workflow.
-3. Jalankan rangkaian validasi lokal sebelum push:
+### Menambah Perangkat, Sumber Kernel, Root Manager, atau Toolchain
+1. **Perangkat baru**: jalankan **Actions → Add Device (Auto-PR)** (`add-device.yml`) lalu pilih template SoC dari `config/device-templates.json` (`sm8450-gki-5.10`, `sm8550-gki-5.15`, `sm8650-gki-6.1`, `generic-gki-6.6`, atau `single-defconfig`) — otomatis membuat `config/devices/<codename>.env`, menyinkronkan dropdown workflow, Bot `DEVICES`, dan Hub, memvalidasi, lalu membuka PR.
+2. **Sumber kernel, root manager, atau toolchain baru**: jalankan **Add Kernel Source (Auto-PR)** (`add-source.yml`), **Add Root Manager (Auto-PR)** (`add-manager.yml`), atau **Update Toolchain (Auto-PR)** (`update-toolchain.yml`), atau edit `config/*.json` langsung.
+3. **Pengujian lokal**: salin `scripts/` dari clone lokal `kernel-builder-core` ke repo ini (otomatis diabaikan Git), lalu jalankan validasi sebelum push:
 
 ```bash
+cp -a ../kernel-builder-core/scripts ./scripts
 python3 scripts/validate.py
 python3 -m unittest discover -s tests -v
+node --check bot/worker.js docs/app.js
 bash -n scripts/*.sh scripts/lib/*.sh
 shellcheck -x -S warning -e SC2154 scripts/*.sh
 ```
@@ -196,11 +207,12 @@ shellcheck -x -S warning -e SC2154 scripts/*.sh
 
 | Yang terlihat di log | Penyebab & Solusi |
 | --- | --- |
+| `CORE_REPO_TOKEN is missing` / `Unauthorized fork detected` | `.github/actions/fetch-core` melindungi skrip build di private core. Pastikan workflow berjalan di repositori upstream resmi dengan Fine-grained PAT (`Contents: Read-only` ke `kernel-builder-core`) tersimpan di `secrets.CORE_REPO_TOKEN`. |
 | `Unable to fetch ... @ ...` | Salah ketik branch, tag, atau commit. Periksa kembali `source_ref`, `manager_ref`, atau `ksu_ref`. |
-| `SUSFS ... patch does not apply` | Backport upstream bergeser dari konteks GKI. Pastikan `susfs_compat_fixup` aktif (`scripts/apply_susfs_compat.py`) atau beralih ke `susfs=stable` (yang juga mem-pin KernelSU resmi). |
+| `SUSFS ... patch does not apply` | Backport upstream bergeser dari konteks GKI. Jalankan `preflight.yml` untuk cek hunk yang konflik, pastikan `susfs_compat_fixup` aktif (`scripts/apply_susfs_compat.py`), atau beralih ke `susfs=stable` (yang juga mem-pin KernelSU resmi). |
 | `undefined symbol: __kcfi_typeid_idmap_cpu_replace_ttbr1` | Masalah simbol inline Clang Full LTO + KCFI di 6.6. Ditangani otomatis oleh `scripts/apply_kcfi_full_lto.py`, atau pindah ke `lto=thin`. |
 | `CONFIG_NOMOUNT=y did not stay enabled` | `olddefconfig` menjatuhkan NoMount. Pastikan patch NoMount mendukung tree kernel tersebut. |
-| Runner OOM / terhenti saat `lto=full` | Linker melebihi kapasitas RAM + swap runner. Beralih ke `lto=thin`. |
+| Runner OOM / terhenti saat `lto=full` | Linker melebihi kapasitas RAM + swap runner. Beralih ke `lto=thin` (atau biarkan `auto-retry.yml` auto-fallback). |
 | `config/devices/marble.env` missing | Pastikan `config/devices/marble.env` (atau `.conf`) ter-track di Git dan tidak di-ignore. |
 
 ---

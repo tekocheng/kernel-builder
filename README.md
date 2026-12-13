@@ -13,24 +13,26 @@ All-in-one GitHub Actions kernel builder for **Poco F5 / Redmi Note 12 Turbo** (
 ### Highlights
 - **9 Ready-to-Build ROM Trees**: Paranoid Android (`AOSPA`), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Lunaris, `Bouquet` (AOSP), and `Melt` (HyperOS) — plus **Build Kernel Custom** for any Git repo or repo manifest.
 - **4 Root Managers + Multi-Manager Volume-Key Menu**: `KernelSU` (official), `KernelSU-Next`, `SukiSU-Nova`, and `BakaSU` — build single ZIPs or pack Stock + multiple managers + SUSFS into one compact **HDiffPatch** interactive menu ZIP.
-- **Built-In Patch Ecosystem**: **SUSFS** (`stable` with auto-pinned official KernelSU, or `latest`), **NoMount**, **Droidspaces** (kABI-safe container patches), **28 Kconfig presets & 1-word bundles** (`daily`, `gaming`, `winlator`, `container`, `otg_pro`, `bbr`, `ntsync`, `mglru`, `ntfs3`, `gamepads`, `uinput_uhid`, `usb_eth`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), config-driven `patches/optional/` (`config/optional-patches.json`), and local `patches/` with automated daily pre-flight conflict checks.
-- **End-User Distribution Ready**: Automatic **In-App OTA `ota.json`** (Franco Kernel Manager / SmartPack / Horizon Kernel Flasher), **Web Kernel Hub** (`docs/index.html` with **Build Stats SVG charts**, **Interactive Build Composer**, feature badges, shareable filter links, & QR codes for 1-click GitHub Pages), **SLSA Build Provenance Attestations** (`actions/attest@v4`), **opt-in GKI v4 fastboot `boot.img`**, **Release Diff & Inter-Release Changelog**, **KMI / Symbol CRC Guard**, SHA-256 checksums, Telegram delivery (with inline buttons & per-source topic routing), and optional **Smart Auto-Build**.
-- **Fast & Hardened CI**: 4 GB toolchain-split `ccache` + active ThinLTO cache/thread wrapper, **Auto-Retry Watcher** (`auto-retry.yml` on runner communication loss), **Per-Source Release Retention** (`cleanup.yml`), **Fast Dry-Run Compatibility Matrix (`all` mode)**, **One-Click Reproduce** (`reproduce.yml`), **Auto-PR Toolchain Bump** (`update-toolchain.yml`), parallel `rmz` runner disk cleaner, up to 24 GB swapfile (+ zram) & OOM runner protection, automatic Full LTO + KCFI 6.6 fixup, and 360+ automated unit/schema/lint checks.
+- **Built-In Patch Ecosystem & Pre-Flight Guard**: **SUSFS** (`stable` with auto-pinned official KernelSU, or `latest`), **NoMount**, **Droidspaces** (kABI-safe container patches), **28 Kconfig presets & 1-word bundles** (`daily`, `gaming`, `winlator`, `container`, `otg_pro`, `bbr`, `ntsync`, `mglru`, `ntfs3`, `gamepads`, `uinput_uhid`, `usb_eth`, `hid_gadget`, `docker_lxc`, `cifs_smb`, `usb_serial`, ...), config-driven `patches/optional/` (`config/optional-patches.json`), local `patches/`, and a ~60 s zero-compile **Pre-Flight Conflict Guard** (`preflight.yml`, also automatic in `auto-build.yml`) that checks Kconfig, patches, and SUSFS before compiling.
+- **End-User Distribution Ready**: Automatic **In-App OTA `ota.json`** (Franco Kernel Manager / SmartPack / Horizon Kernel Flasher), **Web Kernel Hub** (`docs/index.html` with **Install Wizard** `uname -r` auto-matcher, **Side-by-Side Release Compare**, **Build Stats SVG charts**, **Interactive Build Composer**, feature badges, shareable filter links, & QR codes for 1-click GitHub Pages), **SLSA Build Provenance Attestations** (`actions/attest@v4`), **opt-in GKI v4 fastboot `boot.img`**, **KMI & ZIP Size Auto-Diff + Inter-Release Changelog**, SHA-256 checksums, Telegram delivery (inline buttons, per-source topic routing, admin-only ops alerts), and optional **Smart Auto-Build**.
+- **Multi-Device Onboarding & Private Core Protection**: One-click Auto-PR workflows for **Multi-Device Templates** (`add-device.yml` with SM8450/SM8550/SM8650/GKI 6.6 profiles), **Kernel Sources** (`add-source.yml`), **Root Managers** (`add-manager.yml`), and **Toolchains** (`update-toolchain.yml`), backed by a **Private Core Repo & Anti-Fork Guard** (`.github/actions/fetch-core`) that keeps `scripts/` in a private repository (`tekocheng/kernel-builder-core`) and hydrates them at CI runtime.
+- **Fast & Hardened CI**: 4 GB toolchain-split `ccache` + active ThinLTO cache/thread wrapper, **Auto-Retry Watcher** (`auto-retry.yml` on runner communication loss), **Per-Source Release Retention** (`cleanup.yml`), **Fast Dry-Run Compatibility Matrix (`all` mode)**, **One-Click Reproduce** (`reproduce.yml`), parallel `rmz` runner disk cleaner, up to 24 GB swapfile (+ zram) & OOM runner protection, automatic Full LTO + KCFI 6.6 fixup, and 550+ automated unit/schema/lint checks.
 
 ---
 
 ## Quick Setup
 
-Configure optional features in **Settings → Secrets and variables → Actions** without editing code:
+Configure required and optional features in **Settings → Secrets and variables → Actions** without editing code:
 
-1. *(Optional — Custom Build Identity)* Under **Variables**, add:
+1. *(Required — Private Core Repo)* Under **Secrets**, add `CORE_REPO_TOKEN` — a Fine-grained PAT with **Contents: Read-only** access to your private core repository (`tekocheng/kernel-builder-core`). Optionally set **Variables** `CORE_REPO` (`owner/repo`) and `CORE_REF` (default `main`) if you use a custom core repository or branch.
+2. *(Optional — Custom Build Identity)* Under **Variables**, add:
    - `KBUILD_BUILD_USER` — your username in `/proc/version` (e.g. `myname`, overrides `marble.env` and source defaults).
    - `KBUILD_BUILD_HOST` — your build host name (e.g. `build-host`).
-2. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (supports comma-separated targets and `chat_id:topic_id` for forum supergroups).
-3. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
-4. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Interactive Build Composer**, **Build Stats**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
-5. *(Required for HyperOS Melt)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a published Release tagged `melt-seed` in your repository (`build-pzqqt.yml` pulls it automatically).
-6. Open **Actions**, choose a workflow below, and click **Run workflow**.
+3. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (public release channel/chat; supports comma-separated targets and `chat_id:topic_id`), and `TELEGRAM_ADMIN_CHAT_ID` (private admin chat for ops alerts, pre-flight warnings, auto-retry notices, and build-start/failure DMs).
+4. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
+5. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Install Wizard (`uname -r` matcher)**, **Release Compare**, **Interactive Build Composer**, **Build Stats**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
+6. *(Required for HyperOS Melt)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a published Release tagged `melt-seed` in your repository (`build-pzqqt.yml` pulls it automatically).
+7. Open **Actions**, choose a workflow below, and click **Run workflow**.
 
 ---
 
@@ -45,12 +47,16 @@ Configure optional features in **Settings → Secrets and variables → Actions*
 | Pzqqt `Bouquet` (AOSP) or `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified Pzqqt builder with Stock + KernelSU + SUSFS menu, `melt-seed` auto-discovery, selectable toolchains, and `uname_hash` toggle. |
 | Hands-free daily updates only when upstream changes | **Smart Auto-Build** | `auto-build.yml` | Zero-clone `git ls-remote` fingerprint check; skips in ~15 s when unchanged, builds + publishes `ota.json` when updated. See [`docs/auto-build/README.md`](docs/auto-build/README.md). |
 | Fast patch & defconfig check (single or `all` parallel matrix) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Tests one source or all 7 sources in parallel (`kernel_source=all`), applies patches + `olddefconfig` + audit, outputs a ✅/❌ compatibility matrix table + optional Telegram summary. |
+| Zero-compile pre-flight patch, SUSFS & Kconfig guard (~60 s) | **Pre-Flight Conflict Guard** | `preflight.yml` | Sparse-checks kernel Kconfig, local/optional patches, and SUSFS compatibility without compiling; also runs automatically inside `auto-build.yml` and via Telegram `/preflight`. |
 | Rebuild an older release or run with 1 click | **Reproduce Build** | `reproduce.yml` | Give a Release tag or Run ID (plus optional overrides) to automatically dispatch the exact matching workflow via `reproduce.json`. |
+| Add a new Android device from SoC template | **Add Device (Auto-PR)** | `add-device.yml` | Generates `config/devices/<codename>.env` from `config/device-templates.json` (SM8450/SM8550/SM8650/GKI 6.6/single-defconfig), syncs workflows, Bot `DEVICES`, and Hub selects, validates, and opens a PR. |
+| Probe & onboard a new ROM kernel source | **Add Kernel Source (Auto-PR)** | `add-source.yml` | Auto-detects Linux 5.10/6.6, defconfig mode, SUSFS branch, toolchain, and companion modules/DT repos; updates `config/sources.json`, workflows (including `preflight.yml`), and Bot; opens a PR. |
+| Add a new root manager | **Add Root Manager (Auto-PR)** | `add-manager.yml` | Adds a manager to `config/managers.json`, wires workflow toggles & Bot flags, validates, and opens a PR. |
 | Bump a toolchain with verified SHA-256 PR | **Update Toolchain (Auto-PR)** | `update-toolchain.yml` | Resolves latest upstream release, hashes archive SHA-256, runs `validate.py` + unit tests, and opens a ready-to-merge PR. |
 | Upstream, manager & patch health monitoring *(daily)* | **Check SUSFS Stable Updates** | `check-updates.yml` | Tracks `susfs4ksu` pins (with Auto-PR), upstream toolchains, sources, all 4 root managers, and runs pre-flight checks on `patches/` + `patches/optional/`. |
 | Weekly channel summary *(Sunday, opt-in)* | **Weekly Upstream Digest** | `weekly-digest.yml` | Posts weekly published releases, upstream ROM kernel commits, and root manager/SUSFS status to Telegram (enable schedule via `vars.WEEKLY_DIGEST_ENABLED=true`). |
-| CI guardrails *(auto on push/PR)* | **Validate Builder** | `validate.yml` | Runs `scripts/validate.py`, unit tests, `bash -n`, `shellcheck`, and SHA-256-verified `actionlint`. |
-| Auto-recover runner OOM / disconnect *(auto)* | **Auto-Retry Watcher** | `auto-retry.yml` | Detects hosted runner communication-loss crashes and retries once automatically (disable via `vars.AUTO_RETRY_ENABLED=false`). |
+| CI guardrails *(auto on push/PR)* | **Validate Builder** | `validate.yml` | Hydrates private core `scripts/`, runs `scripts/validate.py`, 550+ unit tests, `bash -n`, `shellcheck`, and SHA-256-verified `actionlint`. |
+| Auto-recover runner OOM / disconnect *(auto)* | **Auto-Retry Watcher** | `auto-retry.yml` | Detects hosted runner communication-loss crashes and retries once automatically (admin-only Telegram alerts; disable via `vars.AUTO_RETRY_ENABLED=false`). |
 | Storage, cache & release hygiene *(daily)* | **Cleanup** | `cleanup.yml` | Trims old workflow runs, stale `ccache` entries, and optionally prunes older Releases keeping newest N per source (`vars.RELEASE_RETENTION_KEEP`, protecting `melt-seed` & drafts). |
 
 ---
@@ -153,7 +159,7 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 Add these repository secrets in GitHub to receive build-start alerts and finished build summaries (plus the flashable ZIP whenever it is 50 MB or smaller):
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID` *(public channel or chat for finished ZIP releases; comma-separated list supported; append `:<topic_id>` such as `-1001234567890:42` for a forum supergroup topic)*
-- `TELEGRAM_ADMIN_CHAT_ID` *(optional secret or variable — when set, routes `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `check-updates`, `dry-run`, `auto-retry`, and admin `weekly-digest` alerts to your private admin chat, plus sends a concise completion DM on build success without re-uploading the ZIP, keeping your public channel strictly for finished ZIP releases)*
+- `TELEGRAM_ADMIN_CHAT_ID` *(optional secret or variable — routes `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `preflight`, `auto-retry`, `check-updates`, `dry-run`, and admin `weekly-digest` alerts to your private admin chat, plus sends a concise completion DM on build success without re-uploading the ZIP; `preflight` and `auto-retry` strictly require `TELEGRAM_ADMIN_CHAT_ID` and refuse to fall back to public `TELEGRAM_CHAT_ID`)*
 - `TELEGRAM_TOPIC_ID` *(optional secret or repository variable for a default forum `message_thread_id`)*
 
 Optional repository variables:
@@ -169,23 +175,28 @@ Optional repository variables:
 - `TELEGRAM_PROMOTE_ONLY` — set to `true` to hold every build's initial ZIP in Admin DM with an automatic **Promote to Public** button (default `false`: follows `draft_release=true` per build).
 - `AUTO_RETRY_ENABLED` / `AUTO_RETRY_FALLBACK_THIN` — control automatic recovery on runner disconnect/OOM (`auto-retry.yml`; both default `true`; set `AUTO_RETRY_FALLBACK_THIN=false` to keep `lto=full` on retry).
 
-> Want to trigger builds, check `/latest` releases, `/rebuild`, `/dryrun`, monitor `/status`, view `/id`, and `/cancel` runs directly from Telegram? See the free, stateless Cloudflare Workers bot in [`bot/README.md`](bot/README.md) ([Bahasa Indonesia](bot/README.id.md)) — auto-deployed via `CLOUDFLARE_API_TOKEN` (secret), `CLOUDFLARE_ACCOUNT_ID`, and optional `CLOUDFLARE_WORKER_NAME`.
+> Want to trigger builds (with `device=` support), run `/preflight`, `/diff`, `/dryrun`, manage `/queue`, trigger `/rollback`, check `/latest` releases, `/rebuild`, monitor `/status`, view `/id`, and `/cancel` runs directly from Telegram? See the free, stateless Cloudflare Workers bot in [`bot/README.md`](bot/README.md) ([Bahasa Indonesia](bot/README.id.md)) — auto-deployed via `CLOUDFLARE_API_TOKEN` (secret), `CLOUDFLARE_ACCOUNT_ID`, and optional `CLOUDFLARE_WORKER_NAME`.
 
 ---
 
 ## Maintenance & Local Testing
 
+### Private Core Repo Architecture (`scripts/`)
+All build and automation scripts (`scripts/*` and `scripts/lib/*`) live in the private repository **`tekocheng/kernel-builder-core`** and are gitignored in this public repository (`/scripts/`). Every workflow runs `.github/actions/fetch-core` immediately after checkout to verify repository ownership and hydrate `./scripts/` using `secrets.CORE_REPO_TOKEN`. `scripts/create_auto_pr.sh` also explicitly blocks staging `scripts/` or `.private-core/` paths into any public Auto-PR.
+
 ### Updating SUSFS Stable
 `check-updates.yml` automatically detects new `simonpunk/susfs4ksu` stable releases and opens/updates a PR for `config/patch.json` (enable **Allow GitHub Actions to create and approve pull requests** under *Settings → Actions → General*). Manual updates only require editing `config/patch.json`.
 
-### Adding a Device, Kernel Source, or Toolchain
-1. **New device**: copy `config/devices/marble.env` to `config/devices/<codename>.env` and add `<codename>` to workflow `device` dropdowns.
-2. **New source or toolchain**: add the entry to `config/sources.json` or `config/toolchains.json` (with 64-hex `sha256` for archive URLs) and update workflow dropdowns.
-3. Run the local validation suite before pushing:
+### Adding a Device, Kernel Source, Root Manager, or Toolchain
+1. **New device**: run **Actions → Add Device (Auto-PR)** (`add-device.yml`) and pick a SoC template from `config/device-templates.json` (`sm8450-gki-5.10`, `sm8550-gki-5.15`, `sm8650-gki-6.1`, `generic-gki-6.6`, or `single-defconfig`) — it generates `config/devices/<codename>.env`, syncs workflow dropdowns, Bot `DEVICES`, and Web Kernel Hub selects, validates, and opens a PR.
+2. **New kernel source, root manager, or toolchain**: run **Add Kernel Source (Auto-PR)** (`add-source.yml`), **Add Root Manager (Auto-PR)** (`add-manager.yml`), or **Update Toolchain (Auto-PR)** (`update-toolchain.yml`), or edit `config/*.json` directly.
+3. **Local testing**: hydrate `scripts/` from your local `kernel-builder-core` clone into this repo (ignored by Git), then run the validation suite before pushing:
 
 ```bash
+cp -a ../kernel-builder-core/scripts ./scripts
 python3 scripts/validate.py
 python3 -m unittest discover -s tests -v
+node --check bot/worker.js docs/app.js
 bash -n scripts/*.sh scripts/lib/*.sh
 shellcheck -x -S warning -e SC2154 scripts/*.sh
 ```
@@ -196,11 +207,12 @@ shellcheck -x -S warning -e SC2154 scripts/*.sh
 
 | What you see in the log | Cause & Fix |
 | --- | --- |
+| `CORE_REPO_TOKEN is missing` / `Unauthorized fork detected` | `.github/actions/fetch-core` protects the private core build scripts. Ensure you are running on the authorized upstream repository with a Fine-grained PAT (`Contents: Read-only` on `kernel-builder-core`) saved as `secrets.CORE_REPO_TOKEN`. |
 | `Unable to fetch ... @ ...` | Branch, tag, or commit typo. Double-check `source_ref`, `manager_ref`, or `ksu_ref`. |
-| `SUSFS ... patch does not apply` | Upstream backports drifted from GKI context. Keep `susfs_compat_fixup` enabled (`scripts/apply_susfs_compat.py`) or switch to `susfs=stable` (which also pins official KernelSU). |
+| `SUSFS ... patch does not apply` | Upstream backports drifted from GKI context. Run `preflight.yml` to inspect exact hunks, keep `susfs_compat_fixup` enabled (`scripts/apply_susfs_compat.py`), or switch to `susfs=stable` (which also pins official KernelSU). |
 | `undefined symbol: __kcfi_typeid_idmap_cpu_replace_ttbr1` | Clang Full LTO + KCFI inline-symbol issue on 6.6. Handled automatically by `scripts/apply_kcfi_full_lto.py`, or switch to `lto=thin`. |
 | `CONFIG_NOMOUNT=y did not stay enabled` | `olddefconfig` dropped NoMount. Check that the NoMount patch supports your kernel tree. |
-| Runner OOM / killed during `lto=full` | Linker exceeded runner RAM + swap. Switch to `lto=thin`. |
+| Runner OOM / killed during `lto=full` | Linker exceeded runner RAM + swap. Switch to `lto=thin` (or let `auto-retry.yml` auto-fallback). |
 | `config/devices/marble.env` missing | Ensure `config/devices/marble.env` (or `.conf`) is tracked in Git and not ignored. |
 
 ---

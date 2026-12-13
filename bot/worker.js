@@ -1222,6 +1222,14 @@ export function parseQuickCommand(cmd, argsText) {
       const idx = AOSP_SOURCES.indexOf(aospAlias[valLow] || valLow);
       if (idx === -1) return { error: `Invalid AOSP source: '${val}'. Choices: ${AOSP_SOURCES.join(", ")}` };
       st.src = idx;
+    } else if (key === "device" || key === "dev") {
+      if (st.kind === "z") {
+        return { error: "Melt/Bouquet only supports 'marble' (device cannot be changed)." };
+      }
+      if (!DEVICES.includes(valLow)) {
+        return { error: `Unknown device '${val}'. Choices: ${DEVICES.join(", ")}` };
+      }
+      overrides.device = valLow;
     } else if (key === "susfs") {
       if (!revSusfs[valLow]) return { error: "susfs must be latest, stable, or none" };
       st.s = revSusfs[valLow];
@@ -1585,6 +1593,11 @@ export function parseDryRunCommand(argsText) {
         return { error: `Invalid /dryrun source: '${val}'. Choices: ${DRYRUN_SOURCES.join(", ")}` };
       }
       inputs.kernel_source = mappedSrc;
+    } else if (key === "device" || key === "dev") {
+      if (!DEVICES.includes(valLow)) {
+        return { error: `Unknown device '${val}'. Choices: ${DEVICES.join(", ")}` };
+      }
+      inputs.device = valLow;
     } else if (key === "manager" || key === "mgr") {
       const mappedMgr = mgrAlias[valLow] || valLow;
       if (!DRYRUN_MANAGERS.includes(mappedMgr)) {

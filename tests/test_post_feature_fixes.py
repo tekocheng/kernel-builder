@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -12,8 +14,11 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
+import auto_retry_run  # noqa: E402
 import diff_release_audit  # noqa: E402
+import gh_http  # noqa: E402
 import manage_device  # noqa: E402
+import manage_kernel_source  # noqa: E402
 import preflight_check  # noqa: E402
 
 
@@ -94,14 +99,16 @@ class TestPostFeatureAuditFixes(unittest.TestCase):
                 "errors": ["bad"],
                 "warnings": [],
             }
+            buf = io.StringIO()
             with mock.patch.dict(
                 os.environ,
                 {"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "-100999", "TELEGRAM_ADMIN_CHAT_ID": ""},
                 clear=False,
-            ):
+            ), contextlib.redirect_stdout(buf):
                 rc = preflight_check.main(["--source", "evolutionx", "--notify-telegram", "--soft-fail"])
         self.assertEqual(rc, 0)
         self.assertEqual(sent, [], "Must never fall back to public TELEGRAM_CHAT_ID")
+        self.assertIn("TELEGRAM_ADMIN_CHAT_ID", buf.getvalue())
 
     def test_preflight_prefers_target_branch_susfs_patch(self):
         src = (ROOT / "scripts" / "preflight_check.py").read_text(encoding="utf-8")
@@ -230,6 +237,136 @@ class TestPostFeatureAuditFixes(unittest.TestCase):
         self.assertIn("evo-r2", res["rbText"])
         self.assertIn("1 ZIP", res["rbText"])
         self.assertIn("20.0 MiB -&gt; 21.0 MiB", res["diffText"])
+
+    def test_manage_kernel_source_syncs_preflight_workflow(self):
+        src = (ROOT / "scripts" / "manage_kernel_source.py").read_text(encoding="utf-8")
+        self.assertIn('"preflight.yml"', src)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir(parents=True)
+            (root / ".github" / "workflows").mkdir(parents=True)
+            (root / "bot").mkdir(parents=True)
+            for cfg in ("sources.json", "toolchains.json"):
+                (root / "config" / cfg).write_text(
+                    (ROOT / "config" / cfg).read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+            for wf in ("build-aosp.yml", "auto-build.yml", "dry-run.yml", "preflight.yml"):
+                (root / ".github" / "workflows" / wf).write_text(
+                    (ROOT / ".github" / "workflows" / wf).read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+            (root / "bot" / "worker.js").write_text(
+                (ROOT / "bot" / "worker.js").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            res = manage_kernel_source.add_or_update_source(
+                root=root,
+                key="derpfest",
+                display="DerpFest",
+                rom="DerpFest A16",
+                repo="DerpFest-Devices/kernel_xiaomi_sm8450",
+                ref="16",
+                skip_probe=True,
+            )
+            self.assertIn(".github/workflows/preflight.yml", res["touched_files"])
+            pf_txt = (root / ".github" / "workflows" / "preflight.yml").read_text(encoding="utf-8")
+            self.assertIn("- derpfest", pf_txt)
+
+    def test_worker_quick_and_dryrun_device_option(self):
+        res = run_worker_json(
+            """
+            return {
+              aospOk: w.parseQuickCommand("aosp", "evolutionx next device=marble"),
+              aospBad: w.parseQuickCommand("aosp", "evolutionx device=unknown_phone"),
+              aospaOk: w.parseQuickCommand("aospa", "next dev=marble"),
+              pzqqtBlocked: w.parseQuickCommand("melt", "device=marble"),
+              dryOk: w.parseDryRunCommand("evolutionx device=marble"),
+              dryBad: w.parseDryRunCommand("evolutionx dev=unknown_phone"),
+            };
+            """
+        )
+        self.assertEqual(res["aospOk"]["inputs"]["device"], "marble")
+        self.assertIn("Unknown device", res["aospBad"]["error"])
+        self.assertEqual(res["aospaOk"]["inputs"]["device"], "marble")
+        self.assertIn("marble", res["pzqqtBlocked"]["error"])
+        self.assertEqual(res["dryOk"]["inputs"]["device"], "marble")
+        self.assertIn("Unknown device", res["dryBad"]["error"])
+
+    def test_auto_retry_refuses_public_telegram_fallback_and_gh_http_parse_mode(self):
+        wf = (ROOT / ".github" / "workflows" / "auto-retry.yml").read_text(encoding="utf-8")
+        self.assertNotIn("TELEGRAM_CHAT_ID:", wf)
+
+        sent = []
+        with mock.patch.object(auto_retry_run, "evaluate_and_retry") as mock_eval, \
+             mock.patch.object(auto_retry_run.gh_http, "send_telegram_text", side_effect=lambda *a, **kw: sent.append((a, kw))):
+            mock_eval.return_value = {
+                "action": "rerun-failed-jobs",
+                "workflow": "Build Kernel AOSP",
+                "run_number": 99,
+                "run_id": "12345",
+                "reason": "runner crash",
+                "html_url": "https://github.com/o/r/actions/runs/12345",
+            }
+            buf = io.StringIO()
+            with mock.patch.dict(
+                os.environ,
+                {"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "-100999", "TELEGRAM_ADMIN_CHAT_ID": ""},
+                clear=False,
+            ), contextlib.redirect_stdout(buf):
+                rc = auto_retry_run.main(["--repository", "o/r", "--run-id", "12345", "--send-telegram"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(sent, [], "auto-retry must never fall back to public TELEGRAM_CHAT_ID")
+        self.assertIn("TELEGRAM_ADMIN_CHAT_ID", buf.getvalue())
+
+        # Verify gh_http.send_telegram_text accepts parse_mode='HTML' and encodes it in the POST body
+        captured_bodies = []
+
+        class FakeResp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout=20):
+            captured_bodies.append(req.data.decode("utf-8"))
+            return FakeResp()
+
+        with mock.patch.dict(os.environ, {"TELEGRAM_ADMIN_CHAT_ID": ""}, clear=False), \
+             mock.patch.object(gh_http.urllib.request, "urlopen", side_effect=fake_urlopen):
+            count = gh_http.send_telegram_text("123:TOK", "999", "<b>ok</b>", parse_mode="HTML")
+        self.assertEqual(count, 1)
+        self.assertEqual(len(captured_bodies), 1)
+        self.assertIn("parse_mode=HTML", captured_bodies[0])
+
+    def test_create_auto_pr_blocks_private_core_and_unsafe_paths(self):
+        script = ROOT / "scripts" / "create_auto_pr.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            body = Path(tmp) / "body.md"
+            body.write_text("test\n", encoding="utf-8")
+            for bad_path in ("scripts", "scripts/plan.py", "./scripts/x.sh", ".private-core/a", ".", "..", "../secret", "/etc/passwd"):
+                proc = subprocess.run(
+                    [
+                        "bash",
+                        str(script),
+                        "--branch",
+                        "bot/test",
+                        "--title",
+                        "test",
+                        "--body-file",
+                        str(body),
+                        "--file",
+                        bad_path,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(proc.returncode, 0, f"Expected failure for protected path: {bad_path}")
+                self.assertIn("Refusing to stage protected or unsafe path", proc.stderr)
 
 
 if __name__ == "__main__":

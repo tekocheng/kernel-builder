@@ -71,7 +71,8 @@ class AuditPass2FixesTests(unittest.TestCase):
             self.assertIn("needs.build.result == 'failure'", txt, wf_name)
 
         auto_retry_yml = (ROOT / ".github/workflows/auto-retry.yml").read_text(encoding="utf-8")
-        self.assertIn("TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}", auto_retry_yml)
+        self.assertNotIn("TELEGRAM_CHAT_ID:", auto_retry_yml)
+        self.assertIn("TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}", auto_retry_yml)
         self.assertIn("TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}", auto_retry_yml)
 
         promote_yml = (ROOT / ".github/workflows/promote-release.yml").read_text(encoding="utf-8")

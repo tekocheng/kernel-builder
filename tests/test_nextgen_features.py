@@ -3,6 +3,7 @@ dry-run stage, release audit diff, one-click reproduce, and toolchain auto-bump.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -702,17 +703,20 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
             "kernel_sha": "unresolved:cnb-6.6",
             "fingerprint": "deadbeef12345678",
         }
-        matrix_unres, rows_unres = check_autobuild.evaluate_autobuild_matrix(
-            device_key="marble",
-            sources_list=["evolutionx"],
-            manager_key="kernelsu-next",
-            susfs_choice="stable",
-            state_resolver=lambda **_kw: unresolved_state,
-            fp_fetcher=fake_fp,
-        )
+        warn_buf = io.StringIO()
+        with contextlib.redirect_stdout(warn_buf):
+            matrix_unres, rows_unres = check_autobuild.evaluate_autobuild_matrix(
+                device_key="marble",
+                sources_list=["evolutionx"],
+                manager_key="kernelsu-next",
+                susfs_choice="stable",
+                state_resolver=lambda **_kw: unresolved_state,
+                fp_fetcher=fake_fp,
+            )
         self.assertEqual(matrix_unres, [])
         self.assertFalse(rows_unres[0]["needs_build"])
         self.assertIn("unresolved upstream ref", str(rows_unres[0]["reason"]))
+        self.assertIn("unresolved:cnb-6.6", warn_buf.getvalue())
 
     def test_audit_round4_regressions(self) -> None:
         # 1. override_susfs clears stale manager_ref and render_summary quotes spaced args via shlex.join
