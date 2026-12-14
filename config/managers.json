@@ -57,18 +57,5 @@
     "setup": "kernel/setup.sh",
     "susfs": true,
     "notes": "Official main already contains manager-side KSU_SUSFS."
-  },
-  "kowsu": {
-    "aliases": [
-      "kowx",
-      "kowx712"
-    ],
-    "display": "KowSU",
-    "repo": "KOWX712/KernelSU",
-    "apk": "https://t.me/kowsu_build",
-    "ref": "master",
-    "setup": "kernel/setup.sh",
-    "susfs": false,
-    "notes": "KOWX712 KernelSU fork (master). Built without SUSFS unless a SUSFS-enabled ref is specified."
   }
 }

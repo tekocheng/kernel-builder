@@ -53,7 +53,6 @@ on:
           - kernelsu-next
           - sukisu-nova
           - bakasu
-          - kowsu
       susfs:
         description: "SUSFS channel (stable recommended for unattended builds)"
         type: choice

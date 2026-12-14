@@ -114,22 +114,6 @@ runs:
         susfs: "true"
         builtin_susfs: "true"
 
-    - name: Build KowSU
-      if: ${{ contains(format(',{0},', inputs.managers), ',kowsu,') }}
-      uses: ./.github/actions/build-menu-variant
-      with:
-        manager: kowsu
-        susfs: "false"
-        builtin_susfs: "false"
-
-    - name: Build KowSU + SUSFS
-      if: ${{ contains(format(',{0},', inputs.managers), ',kowsu,') && inputs.susfs != 'none' }}
-      uses: ./.github/actions/build-menu-variant
-      with:
-        manager: kowsu
-        susfs: "true"
-        builtin_susfs: "false"
-
     - name: Package Menu ZIP & Metadata
       shell: bash
       env:

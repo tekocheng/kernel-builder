@@ -32,10 +32,6 @@ on:
         description: "Build BakaSU"
         type: boolean
         default: false
-      build_kowsu:
-        description: "Build KowSU"
-        type: boolean
-        default: false
       manager_ref:
         description: "Manager branch, tag, or commit for all picked managers (leave blank for preset default)"
         type: string
@@ -169,7 +165,6 @@ jobs:
           MANAGER_REF: ${{ inputs.manager_ref }}
           TOOLCHAIN: ${{ inputs.toolchain }}
           BUILD_SCOPE: ${{ inputs.build_scope }}
-          BUILD_KOWSU: ${{ inputs.build_kowsu }}
         run: bash scripts/build.sh
 
       - name: Notify Telegram (build started)

@@ -34,7 +34,6 @@ export const MANAGERS = [
   { bit: 2, key: "kernelsu-next", input: "build_kernelsu_next", label: "KSU-Next" },
   { bit: 4, key: "sukisu-nova", input: "build_sukisu_nova", label: "SukiSU" },
   { bit: 8, key: "bakasu", input: "build_bakasu", label: "BakaSU" },
-  { bit: 16, key: "kowsu", input: "build_kowsu", label: "KowSU" },
 ];
 const MANAGER_MAX_MASK = MANAGERS.reduce((acc, m) => acc | m.bit, 0);
 const MANAGER_BITS = new Set(MANAGERS.map((m) => m.bit));
@@ -91,7 +90,6 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "false",
       build_bakasu: "false",
-      build_kowsu: "false",
       susfs: "latest",
       nomount: "none",
       droidspaces: "false",
@@ -114,7 +112,6 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "false",
       build_bakasu: "false",
-      build_kowsu: "false",
       susfs: "stable",
       nomount: "stable",
       droidspaces: "true",
@@ -137,7 +134,6 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "true",
       build_bakasu: "false",
-      build_kowsu: "false",
       susfs: "latest",
       nomount: "none",
       droidspaces: "false",
@@ -161,7 +157,6 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "false",
       build_bakasu: "false",
-      build_kowsu: "false",
       susfs: "latest",
       nomount: "none",
       droidspaces: "false",
@@ -185,7 +180,6 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "false",
       build_bakasu: "false",
-      build_kowsu: "false",
       susfs: "latest",
       nomount: "none",
       droidspaces: "false",
@@ -1243,9 +1237,6 @@ export function parseQuickCommand(cmd, argsText) {
     nova: 4,
     bakasu: 8,
     baka: 8,
-    kowsu: 16,
-    kowx: 16,
-    kowx712: 16,
   };
   const revSusfs = { latest: "l", stable: "s", none: "n", off: "n" };
   const revNomount = { none: "n", off: "n", stable: "s", dev: "d" };
@@ -1387,7 +1378,6 @@ export function parseLkmCommand(argsText) {
     "sukisu-nova": "SukiSU-Nova",
     bakasu: "BakaSU",
     baka: "BakaSU",
-    kowsu: "KOWX712",
     kowx: "KOWX712",
     kowx712: "KOWX712",
     "nomount-only": "NoMount-only",
@@ -1476,7 +1466,7 @@ export function parseLkmCommand(argsText) {
 }
 
 export const DRYRUN_SOURCES = ["all", "aospa-shadedark", ...AOSP_SOURCES];
-const DRYRUN_MANAGERS = ["none", "kernelsu", "kernelsu-next", "sukisu-nova", "bakasu", "kowsu"];
+const DRYRUN_MANAGERS = ["none", "kernelsu", "kernelsu-next", "sukisu-nova", "bakasu"];
 
 function mergeKconfigTokens(argsText) {
   const rawTokens = String(argsText || "")
@@ -1533,9 +1523,6 @@ export function parseRebuildCommand(argsText) {
     bakasu: "bakasu",
     baka: "bakasu",
     all: "all",
-    kowsu: "kowsu",
-    kowx: "kowsu",
-    kowx712: "kowsu",
   };
   const allowedRebuildMgrs = new Set([...MANAGERS.map((m) => m.key), "all"]);
   const kconfigParts = [];
@@ -1623,9 +1610,6 @@ export function parseDryRunCommand(argsText) {
     nova: "sukisu-nova",
     bakasu: "bakasu",
     baka: "bakasu",
-    kowsu: "kowsu",
-    kowx: "kowsu",
-    kowx712: "kowsu",
   };
   const srcAlias = {
     aospa: "aospa-shadedark",
@@ -3331,14 +3315,14 @@ function helpText() {
     "- /rollback [rom] — 2-step fast rollback (re-post verified release or pinned rebuild)",
     "- /cancel <run_id> — Cancel a running workflow",
     "- /rebuild <tag|run_id> [susfs=...] [manager=...] [kconfig=...] [dry] — Rebuild a previous release",
-    "- /dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|kowsu|none] [susfs=...] [kconfig=...] — Fast patch & config check",
+    "- /dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...] — Fast patch & config check",
     "- /preflight [rom] [susfs=latest|stable|none] [kconfig=...] [ref=...] — Fast ~20s pre-flight patch & Kconfig guard",
     "- /testsusfs [rom] [manager] [susfs=latest|stable] [susfs_ref=<sha>] [ksu_ref=<sha>] — Fast ~60s SUSFS patch sandbox",
     "- /matrix [both|latest|stable] — Fast ROM x Manager x SUSFS compatibility matrix",
     "- /id — Show your numeric Telegram User ID (for TELEGRAM_ADMIN_CHAT_ID)",
     "",
     "Quick dispatch:",
-    "- /aospa [ksu|ksu-next|sukisu|bakasu|kowsu] [susfs=stable] [nomount=stable] [droidspaces] [lto=full] [scope=image-only] [kconfig=ntsync,mglru] [tweaks] [nohash] [draft]",
+    "- /aospa [ksu|ksu-next|sukisu|bakasu] [susfs=stable] [nomount=stable] [droidspaces] [lto=full] [scope=image-only] [kconfig=ntsync,mglru] [tweaks] [nohash] [draft]",
     "- /lkm [ksu|ksu-next|sukisu|bakasu|kowx|nomount-only|all] [branch=calcite|beryl|vauxite] [nomount=true|false] [ref=<sha|uname>] [draft]",
     "- /aosp <rom> [same options as /aospa]",
     `  ROMs: ${AOSP_SOURCES.join(", ")}`,
@@ -3780,9 +3764,6 @@ function parseTestSusfsCommand(rest) {
     "sukisu-nova": "sukisu-nova",
     baka: "bakasu",
     bakasu: "bakasu",
-    kowsu: "kowsu",
-    kowx: "kowsu",
-    kowx712: "kowsu",
   };
   const validSources = new Set(["aospa-shadedark", ...AOSP_SOURCES, "bouquet", "melt"]);
 

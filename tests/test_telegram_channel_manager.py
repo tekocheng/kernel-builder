@@ -819,23 +819,23 @@ class TelegramChannelManagerTests(unittest.TestCase):
                 "KernelSU-LKM-marble-calcite-KOWX712-20261214.zip",
                 "aospa-lkm",
             ),
-            "kowsu",
+            "kowx712",
         )
 
         # Very long custom_note must be clamped so Telegram editMessageCaption stays <= 1020 UTF-16 units.
         rel = {
             "tag_name": "marble-aospa-r99",
-            "name": "marble-AOSPA-KowSU",
+            "name": "marble-AOSPA-BakaSU",
             "draft": False,
             "prerelease": False,
             "body": "Kernel `uname` | `5.10.226-calcite-g1234567`\n",
-            "assets": [{"name": "marble-aospa-kowsu-20261214.zip"}],
+            "assets": [{"name": "marble-aospa-bakasu-20261214.zip"}],
         }
         long_note = ("Fixed scheduler & GPU thermal throttling <test> " * 35).strip()
         caption = tcm.render_promote_caption(
             "marble-aospa-r99",
             rel,
-            zip_name="marble-aospa-kowsu-20261214.zip",
+            zip_name="marble-aospa-bakasu-20261214.zip",
             sha256="a" * 64,
             note=long_note,
         )
