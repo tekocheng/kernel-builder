@@ -3277,7 +3277,33 @@ async function tgApi(env, method, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return res.json().catch(() => null);
+  const data = await res.json().catch(() => null);
+  if (
+    data &&
+    data.ok === false &&
+    body &&
+    body.parse_mode &&
+    /can't parse entities|unsupported start tag/i.test(String(data.description || "")) &&
+    (method === "sendMessage" || method === "editMessageText" || method === "editMessageCaption")
+  ) {
+    const plainBody = { ...body };
+    delete plainBody.parse_mode;
+    if (typeof plainBody.text === "string") {
+      plainBody.text = plainBody.text
+        .replace(/<\/?(?:b|i|u|s|code|pre|blockquote|a)(?:\s[^>]*)?>/gi, "")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, "&");
+    }
+    const retryRes = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(plainBody),
+    });
+    return retryRes.json().catch(() => null);
+  }
+  return data;
 }
 
 function helpText() {
@@ -3463,7 +3489,7 @@ export function summarizeChannelState(state, repo) {
 
   if (targetKeys.length === 0) {
     lines.push("No promoted channel posts tracked yet.");
-    lines.push("Promote a release with /promote <tag> to populate the live pinned index.");
+    lines.push("Promote a release with /promote &lt;tag&gt; to populate the live pinned index.");
   } else {
     for (const tkey of targetKeys.slice(0, 3)) {
       const t = targets[tkey] || {};

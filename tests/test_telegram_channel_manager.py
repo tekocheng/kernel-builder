@@ -654,6 +654,89 @@ class TelegramChannelManagerTests(unittest.TestCase):
         self.assertEqual(dispatches[2]["body"]["inputs"]["action"], "remove-slot")
         self.assertEqual(dispatches[2]["body"]["inputs"]["slot"], "marble-aospa-multi-r41")
 
+    @unittest.skipUnless(NODE, "node is required to test bot/worker.js")
+    def test_bot_empty_channel_escapes_html_and_tgapi_falls_back_on_parse_error(self) -> None:
+        script = """
+        import worker, * as w from './bot/worker.js';
+
+        const emptyView = w.summarizeChannelState(
+          { v: 1, updated_at: '', targets: {}, posts_by_tag: {} },
+          'tekocheng/kernel-builder'
+        );
+
+        const emptyCalls = [];
+        globalThis.fetch = async (url, init) => {
+          const u = String(url);
+          const body = init && init.body ? JSON.parse(init.body) : null;
+          emptyCalls.push({ url: u, body });
+          if (u.includes('/releases?per_page=100')) {
+            return new Response(JSON.stringify([]), { status: 200 });
+          }
+          return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200 });
+        };
+
+        const env = {
+          TELEGRAM_BOT_TOKEN: '123:TOK',
+          TELEGRAM_WEBHOOK_SECRET: 'sec_chan',
+          ALLOWED_USER_IDS: '777',
+          GH_TOKEN: 'ghp_test',
+          GH_REPO: 'tekocheng/kernel-builder',
+        };
+
+        await worker.fetch(new Request('https://w.example/', {
+          method: 'POST',
+          headers: { 'X-Telegram-Bot-Api-Secret-Token': 'sec_chan', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: { chat: { id: 777 }, from: { id: 777 }, text: '/channel' } }),
+        }), env);
+
+        // Simulate Telegram rejecting malformed HTML entities and verify plain-text retry fallback.
+        const fallbackCalls = [];
+        globalThis.fetch = async (url, init) => {
+          const u = String(url);
+          const body = init && init.body ? JSON.parse(init.body) : null;
+          fallbackCalls.push({ url: u, body });
+          if (u.includes('/releases?per_page=100')) {
+            return new Response(JSON.stringify([]), { status: 200 });
+          }
+          if (u.includes('/sendMessage') && body && body.parse_mode === 'HTML') {
+            return new Response(
+              JSON.stringify({
+                ok: false,
+                error_code: 400,
+                description: 'Bad Request: can\\'t parse entities: Unsupported start tag "tag"',
+              }),
+              { status: 400 }
+            );
+          }
+          return new Response(JSON.stringify({ ok: true, result: { message_id: 2 } }), { status: 200 });
+        };
+
+        await worker.fetch(new Request('https://w.example/', {
+          method: 'POST',
+          headers: { 'X-Telegram-Bot-Api-Secret-Token': 'sec_chan', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: { chat: { id: 777 }, from: { id: 777 }, text: '/channel' } }),
+        }), env);
+
+        console.log(JSON.stringify({ emptyView, emptyCalls, fallbackCalls }));
+        """
+        proc = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+
+        self.assertIn("&lt;tag&gt;", out["emptyView"]["text"])
+        self.assertNotIn("<tag>", out["emptyView"]["text"])
+        empty_sends = [c for c in out["emptyCalls"] if "/sendMessage" in c["url"]]
+        self.assertEqual(len(empty_sends), 1)
+        self.assertIn("&lt;tag&gt;", empty_sends[0]["body"]["text"])
+        self.assertNotIn("<tag>", empty_sends[0]["body"]["text"])
+
+        fb_sends = [c for c in out["fallbackCalls"] if "/sendMessage" in c["url"]]
+        self.assertEqual(len(fb_sends), 2)
+        self.assertEqual(fb_sends[0]["body"].get("parse_mode"), "HTML")
+        self.assertNotIn("parse_mode", fb_sends[1]["body"])
+        self.assertIn("Telegram Channel Manager", fb_sends[1]["body"]["text"])
+
+
     def test_refresh_index_and_remove_slot_resolve_username_and_tracked_topics(self) -> None:
         mock_tg = _MockTelegramServer()
         try:

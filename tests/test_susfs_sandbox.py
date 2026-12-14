@@ -74,6 +74,57 @@ class SusfsSandboxTests(unittest.TestCase):
         self.assertIn("scripts/susfs_sandbox.py sandbox", sb_wf)
         self.assertIn("scripts/susfs_sandbox.py matrix", mx_wf)
 
+    def test_sandbox_and_matrix_skip_susfs_false_managers_like_kowsu(self) -> None:
+        from unittest import mock
+
+        def fake_clone(_repo: str, branch: str, _ref: str, dest: Path) -> tuple[bool, str, str]:
+            suffix = branch[len("gki-") :] if branch.startswith("gki-") else branch
+            kp = dest / "kernel_patches" / f"50_add_susfs_in_gki-{suffix}.patch"
+            hp = dest / "kernel_patches" / "KernelSU" / "10_enable_susfs_for_ksu.patch"
+            kp.parent.mkdir(parents=True, exist_ok=True)
+            hp.parent.mkdir(parents=True, exist_ok=True)
+            kp.write_text("--- a/x\n+++ b/x\n", encoding="utf-8")
+            hp.write_text("--- a/y\n+++ b/y\n", encoding="utf-8")
+            return True, "cfa08c385724abcdef", ""
+
+        with (
+            mock.patch.object(tss.psp, "_clone_susfs_commit", side_effect=fake_clone),
+            mock.patch.object(
+                tss.psp,
+                "proof_target_tree",
+                return_value={"target": "aospa-shadedark", "kind": "kernel", "ref": "gki-android12-5.10", "status": "ADAPTED", "detail": "ok"},
+            ),
+            mock.patch.object(
+                tss.psp,
+                "proof_official_ksu",
+                return_value={"target": "https://github.com/KOWX712/KernelSU.git", "kind": "manager", "ref": "custom-susfs", "status": "CLEAN", "detail": "ok"},
+            ) as mock_ksu,
+        ):
+            res = tss.run_sandbox(source_key="aospa-shadedark", manager_key="kowsu")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["manager_result"]["status"], "SKIPPED")
+            self.assertIn("susfs=false", res["manager_result"]["detail"])
+            mock_ksu.assert_not_called()
+
+            # Explicit ksu_ref override forces testing the manager hook even when susfs=false.
+            forced = tss.run_sandbox(
+                source_key="aospa-shadedark",
+                manager_key="kowsu",
+                ksu_ref_override="custom-susfs",
+            )
+            self.assertTrue(forced["ok"])
+            self.assertEqual(forced["manager_result"]["status"], "CLEAN")
+            self.assertEqual(mock_ksu.call_count, 1)
+
+            # Weekly matrix skips susfs=false managers without invoking proof_official_ksu.
+            mock_ksu.reset_mock()
+            mx = tss.run_matrix(channels=["latest"], sources=["aospa-shadedark"], managers=["kowsu"], max_workers=1)
+            rows = mx["channels"][0]["manager_rows"]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["manager"], "kowsu")
+            self.assertEqual(rows[0]["status"], "SKIPPED")
+            mock_ksu.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
