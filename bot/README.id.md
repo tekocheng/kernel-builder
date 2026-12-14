@@ -1,6 +1,6 @@
 # Telegram Build Bot (Cloudflare Workers)
 
-> 🌐 **Bahasa:** [English](README.md) | **Bahasa Indonesia**
+> **Bahasa:** [English](README.md) | **Bahasa Indonesia**
 
 Jalankan build kernel (`AOSPA`, `AOSP`, `Melt`, `Bouquet`), cek `/latest` release, `/rebuild` rilis lama, jalankan `/dryrun` matriks, pantau `/status`, cek `/id`, dan `/cancel` workflow langsung dari Telegram — **gratis 24/7**, tanpa VPS, tanpa kartu kredit, dan tanpa database tambahan (stateless).
 

@@ -109,8 +109,8 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
         ]
         md = cuu.render_markdown_summary(tc_rows, src_rows, pzqqt_info)
         self.assertIn("Upstream Toolchain & Source Monitor", md)
-        self.assertIn("📌 Pinned", md)
-        self.assertIn("⬆️ Update available", md)
+        self.assertIn("| Pinned |", md)
+        self.assertIn("| Update available |", md)
         self.assertIn("v2026.12.08", md)
 
         tg = cuu.render_telegram_message(tc_rows, pzqqt_info, run_url="https://example.invalid/run/1")

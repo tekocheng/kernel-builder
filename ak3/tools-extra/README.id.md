@@ -1,6 +1,6 @@
 # Tools Tambahan AnyKernel3 untuk Installer Patch-Menu
 
-> 🌐 **Bahasa:** [English](README.md) | **Bahasa Indonesia**
+> **Bahasa:** [English](README.md) | **Bahasa Indonesia**
 
 Biner Android statis prebuilt yang hanya dipakai oleh `ak3/anykernel-patch.sh` (`build_scope=image-menu`). Keduanya disalin ke direktori `tools/` di dalam ZIP hasil build.
 

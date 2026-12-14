@@ -350,6 +350,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          TELEGRAM_TOPIC_MAP: ${{ vars.TELEGRAM_TOPIC_MAP }}
           STAGE_LABEL: Build
           JOB_STATUS: ${{ job.status }}
           SOURCE_BRANCH: ${{ inputs.source_branch }}
@@ -494,6 +495,7 @@ jobs:
           TELEGRAM_ADMIN_NOTIFY_SUCCESS: ${{ vars.TELEGRAM_ADMIN_NOTIFY_SUCCESS }}
           TELEGRAM_AUTO_PIN: ${{ vars.TELEGRAM_AUTO_PIN }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          TELEGRAM_TOPIC_MAP: ${{ vars.TELEGRAM_TOPIC_MAP }}
           DRAFT_RELEASE: ${{ inputs.draft_release }}
           TELEGRAM_PROMOTE_ONLY: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'false' }}
           RELEASE_TAG: lkm-${{ inputs.source_branch }}-r${{ github.run_number }}

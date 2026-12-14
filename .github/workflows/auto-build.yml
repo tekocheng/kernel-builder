@@ -379,6 +379,7 @@ jobs:
           send_zip: ${{ vars.TELEGRAM_SEND_ZIP }}
           draft_release: ${{ matrix.publish_release != 'true' }}
           promote_only: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'false' }}
+          defer_promote_button: "true"
           release_tag: autobuild-${{ matrix.device }}-${{ matrix.source }}-r${{ github.run_number }}
           telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
           telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
@@ -438,3 +439,6 @@ jobs:
           fingerprint: ${{ matrix.fingerprint }}
           run_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           gh_token: ${{ github.token }}
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_admin_chat_id: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          notify_promote_ready: "true"

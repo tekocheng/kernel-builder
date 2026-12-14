@@ -1,6 +1,6 @@
 # Kernel Builder for Poco F5 / Redmi Note 12 Turbo (`marble` / `marblein`)
 
-> 🌐 **Language:** **English** | [Bahasa Indonesia](README.id.md)
+> **Language:** **English** | [Bahasa Indonesia](README.id.md)
 
 [![Validate Builder](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml/badge.svg)](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml)
 [![Check Updates](https://github.com/tekocheng/kernel-builder/actions/workflows/check-updates.yml/badge.svg)](https://github.com/tekocheng/kernel-builder/actions/workflows/check-updates.yml)
@@ -30,7 +30,7 @@ Configure required and optional features in **Settings → Secrets and variables
    - `KBUILD_BUILD_HOST` — your build host name (e.g. `build-host`).
 3. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (public release channel/chat; supports comma-separated targets and `chat_id:topic_id`), and `TELEGRAM_ADMIN_CHAT_ID` (private admin chat for ops alerts, pre-flight warnings, auto-retry notices, and build-start/failure DMs).
 4. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
-5. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Install Wizard (`uname -r` matcher)**, **Release Compare**, **Interactive Build Composer**, **Build Stats**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[🌐 Hub]` button).
+5. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Install Wizard (`uname -r` matcher)**, **Release Compare**, **Interactive Build Composer**, **Build Stats**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[Hub]` button).
 6. *(Required for HyperOS Melt)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a published Release tagged `melt-seed` in your repository (`build-pzqqt.yml` pulls it automatically).
 7. Open **Actions**, choose a workflow below, and click **Run workflow**.
 
@@ -46,7 +46,7 @@ Configure required and optional features in **Settings → Secrets and variables
 | Any external Git kernel or repo manifest | **Build Kernel Custom** | `build-custom.yml` | Point at `owner/repo#branch` with the full patch, Kconfig, menu, and OTA pipeline. |
 | Pzqqt `Bouquet` (AOSP) or `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Unified Pzqqt builder with Stock + KernelSU + SUSFS menu, `melt-seed` auto-discovery, selectable toolchains, and `uname_hash` toggle. |
 | Hands-free daily updates only when upstream changes | **Smart Auto-Build** | `auto-build.yml` | Zero-clone `git ls-remote` fingerprint check; skips in ~15 s when unchanged, builds + publishes `ota.json` when updated. See [`docs/auto-build/README.md`](docs/auto-build/README.md). |
-| Fast patch & defconfig check (single or `all` parallel matrix) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Tests one source or all 7 sources in parallel (`kernel_source=all`), applies patches + `olddefconfig` + audit, outputs a ✅/❌ compatibility matrix table + optional Telegram summary. |
+| Fast patch & defconfig check (single or `all` parallel matrix) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Tests one source or all 7 sources in parallel (`kernel_source=all`), applies patches + `olddefconfig` + audit, outputs a PASS/FAIL compatibility matrix table + optional Telegram summary. |
 | Zero-compile pre-flight patch, SUSFS & Kconfig guard (~60 s) | **Pre-Flight Conflict Guard** | `preflight.yml` | Sparse-checks kernel Kconfig, local/optional patches, and SUSFS compatibility without compiling; also runs automatically inside `auto-build.yml` and via Telegram `/preflight`. |
 | Rebuild an older release or run with 1 click | **Reproduce Build** | `reproduce.yml` | Give a Release tag or Run ID (plus optional overrides) to automatically dispatch the exact matching workflow via `reproduce.json`. |
 | Add a new Android device from SoC template | **Add Device (Auto-PR)** | `add-device.yml` | Generates `config/devices/<codename>.env` from `config/device-templates.json` (SM8450/SM8550/SM8650/GKI 6.6/single-defconfig), syncs workflows, Bot `DEVICES`, and Hub selects, validates, and opens a PR. |
@@ -160,18 +160,18 @@ Each workflow splits compilation into clear Actions steps so failures are immedi
 Add these repository secrets in GitHub to receive build-start alerts and finished build summaries (plus the flashable ZIP whenever it is 50 MB or smaller):
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID` *(public channel or chat for finished ZIP releases; comma-separated list supported; append `:<topic_id>` such as `-1001234567890:42` for a forum supergroup topic)*
-- `TELEGRAM_ADMIN_CHAT_ID` *(optional secret or variable — routes `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `preflight`, `auto-retry`, `check-updates`, `dry-run`, and admin `weekly-digest` alerts to your private admin chat, plus sends a concise completion DM on build success without re-uploading the ZIP; `preflight` and `auto-retry` strictly require `TELEGRAM_ADMIN_CHAT_ID` and refuse to fall back to public `TELEGRAM_CHAT_ID`)*
+- `TELEGRAM_ADMIN_CHAT_ID` *(optional secret or variable — routes `Build started`, `Build failed`, `Build cancelled`, `preflight`, `auto-retry`, `check-updates`, `dry-run`, and admin `weekly-digest` alerts to your private admin chat, plus sends a concise completion DM on build success without re-uploading the ZIP; `preflight` and `auto-retry` strictly require `TELEGRAM_ADMIN_CHAT_ID` and refuse to fall back to public `TELEGRAM_CHAT_ID`)*
 - `TELEGRAM_TOPIC_ID` *(optional secret or repository variable for a default forum `message_thread_id`)*
 
 Optional repository variables:
-- `TELEGRAM_NOTIFY_START` — set to `false` to mute the `🚀 Build started` notification sent when build workflows begin (default `true`).
+- `TELEGRAM_NOTIFY_START` — set to `false` to mute the `Build started` notification sent when build workflows begin (default `true`).
 - `TELEGRAM_ADMIN_NOTIFY_SUCCESS` — set to `false` to disable the personal completion DM to `TELEGRAM_ADMIN_CHAT_ID` on successful builds (default `true`).
 - `WEEKLY_DIGEST_ENABLED` — set to `true` to enable automatic Sunday **Weekly Upstream Digest** posts in Telegram (default `false`).
 - `TELEGRAM_AUTO_PIN` — automatically silent-pin the latest successful build message in Telegram (default `true`; set to `false` to disable).
 - `TELEGRAM_HASHTAGS` — append 1-line clickable ROM/feature hashtags (e.g. `#marble #aospa #ksu #susfs #ntsync`) to successful build captions (default `true`; set to `false` to disable).
 - `TELEGRAM_TOPIC_MAP` — route different sources to dedicated forum topics (e.g. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
-- `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable inline URL buttons (`[📦 Releases]` / `[🌐 Hub]` / `[📋 Run Logs]`) on private admin DMs and start/failure alerts (public channel posts never include GitHub/Hub link buttons; default `true`).
-- `KERNEL_HUB_URL` — your GitHub Pages Kernel Hub URL to include a `[🌐 Hub]` inline button.
+- `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable inline URL buttons (`[Releases]` / `[Hub]` / `[Run Logs]`) on private admin DMs and start/failure alerts (public channel posts never include GitHub/Hub link buttons; default `true`).
+- `KERNEL_HUB_URL` — your GitHub Pages Kernel Hub URL to include a `[Hub]` inline button.
 - `TELEGRAM_SEND_ZIP=false` — send text-only notifications without uploading the ZIP.
 - `TELEGRAM_PROMOTE_ONLY` — set to `true` to hold every build's initial ZIP in Admin DM with an automatic **Promote to Public** button (default `false`: follows `draft_release=true` per build).
 - `AUTO_RETRY_ENABLED` / `AUTO_RETRY_FALLBACK_THIN` — control automatic recovery on runner disconnect/OOM (`auto-retry.yml`; both default `true`; set `AUTO_RETRY_FALLBACK_THIN=false` to keep `lto=full` on retry).

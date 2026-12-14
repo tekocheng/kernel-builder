@@ -1,6 +1,6 @@
 # Extra AnyKernel3 tools for the patch-menu installer
 
-> 🌐 **Language:** **English** | [Bahasa Indonesia](README.id.md)
+> **Language:** **English** | [Bahasa Indonesia](README.id.md)
 
 Prebuilt static Android binaries used only by `ak3/anykernel-patch.sh`
 (`build_scope=image-menu`). They are copied into the ZIP's `tools/` directory.

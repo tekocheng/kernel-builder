@@ -46,7 +46,9 @@
 
   function parseUname(body) {
     if (!body) return "";
-    const m = body.match(/\*?\*?Kernel\s+`uname`\*?\*?\s*\|\s*`([^`]+)`/i);
+    const m =
+      body.match(/\*?\*?Kernel\s+`uname`\*?\*?\s*\|\s*`([^`]+)`/i) ||
+      body.match(/^\s*-\s*\*?\*?Vermagic:?\*?\*?\s*`([^`]+)`/im);
     if (!m) return "";
     const val = m[1].trim();
     return val.toLowerCase() === "n/a" ? "" : val;
@@ -55,7 +57,7 @@
   function parseShaMap(body) {
     const map = {};
     if (!body) return map;
-    const sections = body.split(/^###\s+`/m);
+    const sections = body.split(/^###\s+`/m).slice(1);
     for (const sec of sections) {
       const nameMatch = sec.match(/^([^`]+)`/);
       if (nameMatch) {
@@ -69,6 +71,12 @@
       while ((bm = bootRegex.exec(sec)) !== null) {
         map[bm[1]] = bm[2].toLowerCase();
       }
+    }
+    // Parse sha256sum lines (`<64-hex>  <filename>`) used in AOSPA LKM release notes.
+    const shaSumRegex = /^[ \t]*([0-9a-f]{64})[ \t]+\*?([^\s`]+)[ \t]*$/gim;
+    let sm;
+    while ((sm = shaSumRegex.exec(body)) !== null) {
+      if (!map[sm[2]]) map[sm[2]] = sm[1].toLowerCase();
     }
     // Also parse fallback `### Artifacts` bullet lists (`- `file.zip` ... `64-hex``).
     const bulletRegex = /`([^`\s]+\.(?:zip|img))`[^\n]*?`([0-9a-f]{64})`/gi;
@@ -100,7 +108,9 @@
       return haystack.includes("aospa-lkm") || haystack.includes("kernelsu.ko") || haystack.includes("nomount.ko") || /\blkm\b/.test(haystack);
     }
     if (source === "AOSPA") {
-      if (haystack.includes("aospa-lkm") || haystack.includes("kernelsu.ko")) return false;
+      if (haystack.includes("aospa-lkm") || haystack.includes("kernelsu.ko") || haystack.includes("nomount.ko") || /\blkm\b/.test(haystack)) {
+        return false;
+      }
       return haystack.includes("aospa") || haystack.includes("calcite");
     }
     const map = {

@@ -95,10 +95,10 @@ class DryRunMatrixTests(unittest.TestCase):
             md = summary_md.read_text(encoding="utf-8")
             self.assertIn("## Compatibility Matrix (Fast Dry-Run)", md)
             self.assertIn("**1/3 passed**", md)
-            self.assertIn("| `aospa-shadedark` | ✅ PASS | `android-r596125` |", md)
-            self.assertIn("| `evolutionx` | ❌ FAIL | `android-r510928` |", md)
+            self.assertIn("| `aospa-shadedark` | PASS | `android-r596125` |", md)
+            self.assertIn("| `evolutionx` | FAIL | `android-r510928` |", md)
             self.assertIn("drivers/misc/ntsync.c:402", md)
-            self.assertIn("| `pixelos` | ❌ FAIL | n/a | n/a | — | No result artifact produced |", md)
+            self.assertIn("| `pixelos` | FAIL | n/a | n/a | — | No result artifact produced |", md)
 
             records = sdr.load_results(res_dir)
             tg_fail = sdr.render_telegram_summary(

@@ -1,6 +1,6 @@
 # Kernel Builder untuk Poco F5 / Redmi Note 12 Turbo (`marble` / `marblein`)
 
-> 🌐 **Bahasa:** [English](README.md) | **Bahasa Indonesia**
+> **Bahasa:** [English](README.md) | **Bahasa Indonesia**
 
 [![Validate Builder](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml/badge.svg)](https://github.com/tekocheng/kernel-builder/actions/workflows/validate.yml)
 [![Check Updates](https://github.com/tekocheng/kernel-builder/actions/workflows/check-updates.yml/badge.svg)](https://github.com/tekocheng/kernel-builder/actions/workflows/check-updates.yml)
@@ -30,7 +30,7 @@ Atur fitur wajib dan opsional melalui **Settings → Secrets and variables → A
    - `KBUILD_BUILD_HOST` — nama host build kamu (mis. `build-host`).
 3. *(Opsional — Pengiriman Telegram)* Di menu **Secrets**, tambahkan `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (channel/chat publik untuk rilis ZIP; mendukung daftar dipisah koma dan format `chat_id:topic_id`), dan `TELEGRAM_ADMIN_CHAT_ID` (chat admin pribadi untuk alert ops, pre-flight, auto-retry, dan DM start/gagal build).
 4. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
-5. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Install Wizard (`uname -r` matcher)**, **Release Compare**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **tautan filter bagikan**, **QR code**, dan **Trees & Presets** (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[🌐 Hub]` di Telegram).
+5. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Install Wizard (`uname -r` matcher)**, **Release Compare**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **tautan filter bagikan**, **QR code**, dan **Trees & Presets** (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[Hub]` di Telegram).
 6. *(Wajib untuk HyperOS Melt)* Upload file seed `Melt*.zip` / `Glow*.zip` ke sebuah Release terpublikasi bertag `melt-seed` di repo kamu (`build-pzqqt.yml` otomatis mengambilnya).
 7. Buka tab **Actions**, pilih workflow di bawah ini, lalu klik **Run workflow**.
 
@@ -46,7 +46,7 @@ Atur fitur wajib dan opsional melalui **Settings → Secrets and variables → A
 | Repo Git kernel eksternal atau repo manifest apa pun | **Build Kernel Custom** | `build-custom.yml` | Arahkan ke `owner/repo#branch` dengan pipeline patch, Kconfig, menu, dan OTA lengkap. |
 | Pzqqt `Bouquet` (AOSP) atau `Melt` (HyperOS) | **Build Kernel Bouquet / Melt** | `build-pzqqt.yml` | Builder Pzqqt terpadu dengan menu Stock + KernelSU + SUSFS, auto-deteksi `melt-seed`, pilihan toolchain, dan toggle `uname_hash`. |
 | Update harian otomatis hanya saat upstream berubah | **Smart Auto-Build** | `auto-build.yml` | Cek sidik jari `git ls-remote` tanpa clone; dilewati dalam ~15 detik jika tak berubah, langsung build + terbitkan `ota.json` jika ada update. Lihat [`docs/auto-build/README.id.md`](docs/auto-build/README.id.md). |
-| Cek cepat patch & defconfig (satu atau matriks paralel `all`) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Uji satu source atau semua 7 source sekaligus (`kernel_source=all`), terapkan patch + `olddefconfig` + audit, hasilkan tabel matriks ✅/❌ + ringkasan Telegram opsional. |
+| Cek cepat patch & defconfig (satu atau matriks paralel `all`) | **Fast Dry-Run (Patch & Config Check)** | `dry-run.yml` | Uji satu source atau semua 7 source sekaligus (`kernel_source=all`), terapkan patch + `olddefconfig` + audit, hasilkan tabel matriks PASS/FAIL + ringkasan Telegram opsional. |
 | Guard pre-flight patch, SUSFS & Kconfig tanpa kompilasi (~60 dtk) | **Pre-Flight Conflict Guard** | `preflight.yml` | Cek cepat Kconfig, patch lokal/opsional, dan kompatibilitas SUSFS via sparse-checkout; juga jalan otomatis di `auto-build.yml` dan Telegram `/preflight`. |
 | Build ulang rilis atau run lama dalam 1 klik | **Reproduce Build** | `reproduce.yml` | Masukkan tag Release atau Run ID (plus override opsional) untuk otomatis menjalankan workflow yang persis sama via `reproduce.json`. |
 | Tambah perangkat Android baru dari template SoC | **Add Device (Auto-PR)** | `add-device.yml` | Membuat `config/devices/<codename>.env` dari `config/device-templates.json` (SM8450/SM8550/SM8650/GKI 6.6/single-defconfig), menyinkronkan workflow, Bot `DEVICES`, dan Hub, lalu membuka PR. |
@@ -160,18 +160,18 @@ Setiap workflow membagi kompilasi ke dalam step Actions yang terpisah agar error
 Tambahkan secrets berikut di GitHub untuk menerima notifikasi saat build mulai serta ringkasan saat build selesai (beserta ZIP siap flash selama ukurannya ≤ 50 MB):
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID` *(channel publik atau chat untuk rilis ZIP sukses; mendukung daftar dipisah koma; tambahkan `:<topic_id>` seperti `-1001234567890:42` untuk topik forum supergroup)*
-- `TELEGRAM_ADMIN_CHAT_ID` *(secret atau variable opsional — mengarahkan alert `🚀 Build started`, `❌ Build failed`, `⚠️ Build cancelled`, `preflight`, `auto-retry`, `check-updates`, `dry-run`, dan admin `weekly-digest` ke chat admin pribadi, ditambah DM ringkas saat build selesai sukses tanpa upload ulang ZIP; `preflight` dan `auto-retry` mewajibkan `TELEGRAM_ADMIN_CHAT_ID` dan menolak fallback ke `TELEGRAM_CHAT_ID` publik)*
+- `TELEGRAM_ADMIN_CHAT_ID` *(secret atau variable opsional — mengarahkan alert `Build started`, `Build failed`, `Build cancelled`, `preflight`, `auto-retry`, `check-updates`, `dry-run`, dan admin `weekly-digest` ke chat admin pribadi, ditambah DM ringkas saat build selesai sukses tanpa upload ulang ZIP; `preflight` dan `auto-retry` mewajibkan `TELEGRAM_ADMIN_CHAT_ID` dan menolak fallback ke `TELEGRAM_CHAT_ID` publik)*
 - `TELEGRAM_TOPIC_ID` *(secret atau repository variable opsional untuk `message_thread_id` forum default)*
 
 Repository variables opsional:
-- `TELEGRAM_NOTIFY_START` — set ke `false` untuk mematikan notifikasi `🚀 Build started` saat build workflow baru dimulai (default `true`).
+- `TELEGRAM_NOTIFY_START` — set ke `false` untuk mematikan notifikasi `Build started` saat build workflow baru dimulai (default `true`).
 - `TELEGRAM_ADMIN_NOTIFY_SUCCESS` — set ke `false` untuk mematikan DM pribadi ke `TELEGRAM_ADMIN_CHAT_ID` saat build selesai sukses (default `true`).
 - `WEEKLY_DIGEST_ENABLED` — set ke `true` untuk mengaktifkan post otomatis **Weekly Upstream Digest** tiap hari Minggu di Telegram (default `false`).
 - `TELEGRAM_AUTO_PIN` — otomatis silent-pin pesan build sukses terbaru di Telegram (default `true`; set `false` untuk mematikan).
 - `TELEGRAM_HASHTAGS` — tambahkan 1 baris hashtag filter ROM/fitur (mis. `#marble #aospa #ksu #susfs #ntsync`) di akhir caption build sukses (default `true`; set `false` untuk mematikan).
 - `TELEGRAM_TOPIC_MAP` — arahkan tiap source ke topik forum berbeda (mis. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
-- `TELEGRAM_INLINE_BUTTONS` — set ke `false` untuk menonaktifkan tombol URL inline (`[📦 Releases]` / `[🌐 Hub]` / `[📋 Run Logs]`) pada DM admin & notifikasi start/gagal (post channel publik tidak pernah menyertakan tombol link GitHub/Hub; default `true`).
-- `KERNEL_HUB_URL` — URL GitHub Pages Kernel Hub kamu agar tombol `[🌐 Hub]` muncul.
+- `TELEGRAM_INLINE_BUTTONS` — set ke `false` untuk menonaktifkan tombol URL inline (`[Releases]` / `[Hub]` / `[Run Logs]`) pada DM admin & notifikasi start/gagal (post channel publik tidak pernah menyertakan tombol link GitHub/Hub; default `true`).
+- `KERNEL_HUB_URL` — URL GitHub Pages Kernel Hub kamu agar tombol `[Hub]` muncul.
 - `TELEGRAM_SEND_ZIP=false` — kirim pesan teks saja tanpa mengunggah file ZIP.
 - `TELEGRAM_PROMOTE_ONLY` — set ke `true` untuk menahan ZIP awal semua build di DM Admin dengan tombol otomatis **Promote to Public** (default `false`: mengikuti `draft_release=true` per build).
 - `AUTO_RETRY_ENABLED` / `AUTO_RETRY_FALLBACK_THIN` — atur pemulihan otomatis saat runner terputus/OOM (`auto-retry.yml`; keduanya default `true`; set `AUTO_RETRY_FALLBACK_THIN=false` agar retry tetap memakai `lto=full`).

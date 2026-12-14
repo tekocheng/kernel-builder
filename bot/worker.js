@@ -1855,6 +1855,8 @@ function extractReleaseSha256(body, zipName) {
   if (!text) return "";
   if (zipName) {
     const escaped = zipName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const shaFirst = text.match(new RegExp(`^[ \\t]*([0-9a-f]{64})[ \\t]+\\*?${escaped}[ \\t]*$`, "im"));
+    if (shaFirst) return shaFirst[1].toLowerCase();
     const sections = text.split(/^###\s+/m);
     for (const sec of sections) {
       if (!new RegExp(`^\\s*\`?${escaped}\`?\\b`, "i").test(sec)) continue;
@@ -1867,7 +1869,9 @@ function extractReleaseSha256(body, zipName) {
       const secSha = nonBoot.match(/\b([0-9a-f]{64})\b/i);
       if (secSha) return secSha[1].toLowerCase();
     }
-    const byName = text.match(new RegExp(`${escaped}[\\s\\S]{0,1600}?([0-9a-f]{64})`, "i"));
+    const sameLine = text.match(new RegExp(`${escaped}[^\\n]*?\\b([0-9a-f]{64})\\b`, "i"));
+    if (sameLine) return sameLine[1].toLowerCase();
+    const byName = text.match(new RegExp(`${escaped}[\\s\\S]{0,1600}?\\b([0-9a-f]{64})\\b`, "i"));
     if (byName) return byName[1].toLowerCase();
   }
   const anySha = text.match(/\b([0-9a-f]{64})\b/i);
@@ -3272,7 +3276,7 @@ export function parseCompatUname(raw) {
   const mVer = cleaned.match(/^(\d+\.\d+)\.(\d+)/);
   if (!mVer) return { error: `Could not parse kernel version from '${cleaned}'. Paste full uname -r output.` };
   const majorMinor = mVer[1];
-  const mAospa = cleaned.match(/-(calcite|beryl|vauxite)-([0-9a-f]{7,12})(?:-m[0-9a-f]{6,12}-d[0-9a-f]{6,12})?/i);
+  const mAospa = cleaned.match(/-(calcite|beryl|vauxite)-g?([0-9a-f]{7,12})(?:-m[0-9a-f]{6,12}-d[0-9a-f]{6,12})?/i);
   const aospaBranch = mAospa ? mAospa[1].toLowerCase() : "";
   const aospaSha = mAospa ? mAospa[2].toLowerCase() : "";
   return {
