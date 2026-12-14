@@ -843,6 +843,92 @@ class TelegramChannelManagerTests(unittest.TestCase):
         self.assertIn("Note:", caption)
         self.assertIn("a" * 64, caption)
 
+    @unittest.skipUnless(NODE, "node is required to test bot/worker.js")
+    def test_bot_channel_paginates_past_100_releases(self) -> None:
+        script = """
+        import worker from './bot/worker.js';
+
+        const state = {
+          v: 1,
+          updated_at: '2026-12-14T12:00:00Z',
+          targets: {
+            '-100555': {
+              chat_id: '-100555',
+              chat_username: 'paged_chan',
+              index_message_id: 99,
+              slots: {
+                'marble:aospa-shadedark:kernelsu': {
+                  tag: 'marble-aospa-r101',
+                  title: 'marble-AOSPA-KSU',
+                  message_id: 300,
+                  link: 'https://t.me/paged_chan/300',
+                  promoted_at: '2026-12-14T11:00:00Z',
+                },
+              },
+            },
+          },
+          posts_by_tag: {},
+        };
+        const stateRel = {
+          tag_name: 'telegram-channel-state',
+          draft: true,
+          body: '<!-- telegram-channel-state:' + JSON.stringify(state) + ' -->',
+        };
+        const page1 = Array.from({ length: 100 }, (_, i) => ({ tag_name: `rel-${i}`, draft: false, body: '' }));
+
+        const calls = [];
+        globalThis.fetch = async (url, init) => {
+          const u = String(url);
+          const body = init && init.body ? JSON.parse(init.body) : null;
+          calls.push({ url: u, body });
+          if (u.includes('/releases?per_page=100&page=2')) {
+            return new Response(JSON.stringify([stateRel]), { status: 200 });
+          }
+          if (u.includes('/releases?per_page=100')) {
+            return new Response(JSON.stringify(page1), { status: 200 });
+          }
+          return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200 });
+        };
+
+        const env = {
+          TELEGRAM_BOT_TOKEN: '123:TOK',
+          TELEGRAM_WEBHOOK_SECRET: 'sec_page',
+          ALLOWED_USER_IDS: '777',
+          GH_TOKEN: 'ghp_test',
+          GH_REPO: 'tekocheng/kernel-builder',
+        };
+
+        await worker.fetch(new Request('https://w.example/', {
+          method: 'POST',
+          headers: { 'X-Telegram-Bot-Api-Secret-Token': 'sec_page', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: { chat: { id: 777 }, from: { id: 777 }, text: '/channel' } }),
+        }), env);
+
+        console.log(JSON.stringify({ calls }));
+        """
+        proc = subprocess.run([NODE, "--input-type=module", "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        gh_urls = [c["url"] for c in out["calls"] if "/releases?per_page=100" in c["url"]]
+        self.assertEqual(len(gh_urls), 2)
+        self.assertTrue(gh_urls[1].endswith("&page=2"))
+        tg_sends = [c for c in out["calls"] if "/sendMessage" in c["url"]]
+        self.assertEqual(len(tg_sends), 1)
+        self.assertIn("@paged_chan", tg_sends[0]["body"]["text"])
+        self.assertIn("https://t.me/paged_chan/300", tg_sends[0]["body"]["text"])
+
+    def test_admin_alert_scripts_honor_telegram_admin_chat_id(self) -> None:
+        for script_name in (
+            "check_susfs_updates.py",
+            "check_upstream_updates.py",
+            "check_nomount_and_managers.py",
+            "check_patch_conflicts.py",
+            "summarize_dry_run.py",
+            "susfs_sandbox.py",
+        ):
+            txt = (ROOT / "scripts" / script_name).read_text(encoding="utf-8")
+            self.assertIn("TELEGRAM_ADMIN_CHAT_ID", txt, f"{script_name} must honor TELEGRAM_ADMIN_CHAT_ID")
+
 
 if __name__ == "__main__":
     unittest.main()

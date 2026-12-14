@@ -3586,10 +3586,19 @@ export function summarizeChannelTag(state, tag) {
 
 async function fetchChannelState(env) {
   const repo = repoFromEnv(env);
-  const res = await ghFetch(env, `/repos/${repo}/releases?per_page=100`);
-  if (!res.ok) return { ok: false, status: res.status, state: null, repo };
-  const releases = await res.json();
-  return { ok: true, status: 200, state: parseChannelStateFromReleases(releases), repo };
+  for (let page = 1; page <= 4; page += 1) {
+    const suffix = page === 1 ? "" : `&page=${page}`;
+    const res = await ghFetch(env, `/repos/${repo}/releases?per_page=100${suffix}`);
+    if (!res.ok) return { ok: false, status: res.status, state: null, repo };
+    const releases = await res.json();
+    if (!Array.isArray(releases) || releases.length === 0) break;
+    const found = releases.find((r) => r && String(r.tag_name || "").toLowerCase() === CHANNEL_STATE_TAG);
+    if (found) {
+      return { ok: true, status: 200, state: parseChannelStateFromReleases([found]), repo };
+    }
+    if (releases.length < 100) break;
+  }
+  return { ok: true, status: 200, state: { v: 1, updated_at: "", targets: {}, posts_by_tag: {} }, repo };
 }
 
 async function renderChannelMessage(env, tag = "") {

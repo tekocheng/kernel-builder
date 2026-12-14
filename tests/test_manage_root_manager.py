@@ -86,6 +86,11 @@ class ManageRootManagerTests(unittest.TestCase):
                 aospa_txt.index("manager_ref:"),
                 "New manager checkbox must be grouped before manager_ref (not after build_boot_img)",
             )
+            self.assertLess(
+                aospa_txt.index("BUILD_WILDKSU:"),
+                aospa_txt.index("plan.py normalize-managers"),
+                "BUILD_WILDKSU must be wired inside Normalize manager selections (not after BUILD_SCOPE)",
+            )
             ab_txt = (repo_copy / ".github" / "workflows" / "auto-build.yml").read_text(encoding="utf-8")
             self.assertIn("- wildksu", ab_txt)
             menu_txt = (repo_copy / ".github" / "actions" / "build-menu-kernel" / "action.yml").read_text(encoding="utf-8")
@@ -119,6 +124,23 @@ class ManageRootManagerTests(unittest.TestCase):
                 self.assertEqual(parsed["dryrun"]["inputs"]["manager"], "wildksu")
                 self.assertEqual(parsed["rebuild"]["inputs"]["override_manager"], "wildksu")
                 self.assertEqual(parsed["lkm"]["inputs"]["ksu_variant"], "WildKSU")
+
+    def test_susfs_false_manager_skips_menu_susfs_step(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy = Path(td)
+            self._copy_minimal_repo(repo_copy)
+            mrm.add_or_update_manager(
+                root=repo_copy,
+                key="nosusfs",
+                display="NoSusfs",
+                repo="example/NoSusfs",
+                ref="main",
+                susfs_supported=False,
+                skip_probe=True,
+            )
+            menu_txt = (repo_copy / ".github" / "actions" / "build-menu-kernel" / "action.yml").read_text(encoding="utf-8")
+            self.assertIn("Build NoSusfs\n", menu_txt)
+            self.assertNotIn("Build NoSusfs + SUSFS", menu_txt)
 
     def test_bot_managers_and_presets_stay_in_sync_with_config(self) -> None:
         mgrs = json.loads((ROOT / "config" / "managers.json").read_text(encoding="utf-8"))
