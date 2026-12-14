@@ -1,0 +1,120 @@
+name: Telegram Channel Manager
+
+# Manage promoted posts and the live pinned Latest Releases Index in the public
+# Telegram channel without re-uploading ZIP archives.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Channel management action to perform"
+        type: choice
+        required: true
+        default: refresh-index
+        options:
+          - refresh-index
+          - repin-index
+          - sync-caption
+          - edit-caption
+          - remove-slot
+      tag:
+        description: "GitHub Release tag (required for sync-caption / edit-caption)"
+        type: string
+        required: false
+        default: ""
+      note:
+        description: "Optional Note line for edit-caption / sync-caption (zero emojis, zero GitHub links)"
+        type: string
+        required: false
+        default: ""
+      clear_note:
+        description: "Clear any existing Note line when editing/syncing caption"
+        type: boolean
+        required: false
+        default: false
+      slot:
+        description: "Index slot key or release tag to remove (required for remove-slot)"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Preview generated caption or index without modifying Telegram or state"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: telegram-channel-manager
+  cancel-in-progress: false
+
+jobs:
+  manage:
+    name: Channel ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
+
+      - name: Run Telegram Channel Manager
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ inputs.action }}
+          TAG: ${{ inputs.tag }}
+          NOTE: ${{ inputs.note }}
+          CLEAR_NOTE: ${{ inputs.clear_note }}
+          SLOT: ${{ inputs.slot }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
+          TELEGRAM_INDEX_TITLE: ${{ vars.TELEGRAM_INDEX_TITLE || 'Latest Releases Index' }}
+          TELEGRAM_HASHTAGS: ${{ vars.TELEGRAM_HASHTAGS }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          case "${ACTION}" in
+            edit-caption|sync-caption)
+              if [[ -z "${TAG}" ]]; then
+                echo "::error::Input 'tag' is required for ${ACTION}" >&2
+                exit 1
+              fi
+              args+=("${ACTION}" --tag "${TAG}")
+              if [[ "${CLEAR_NOTE}" == "true" ]]; then
+                args+=(--clear-note)
+              elif [[ -n "${NOTE}" ]]; then
+                args+=(--note "${NOTE}")
+              fi
+              ;;
+            refresh-index|repin-index)
+              args+=("${ACTION}" --index-title "${TELEGRAM_INDEX_TITLE}")
+              ;;
+            remove-slot)
+              if [[ -z "${SLOT}" ]]; then
+                echo "::error::Input 'slot' is required for remove-slot" >&2
+                exit 1
+              fi
+              args+=(remove-slot --slot "${SLOT}" --index-title "${TELEGRAM_INDEX_TITLE}")
+              ;;
+            *)
+              echo "::error::Unsupported action '${ACTION}'" >&2
+              exit 1
+              ;;
+          esac
+          python3 scripts/telegram_channel_manager.py "${args[@]}"

@@ -388,6 +388,34 @@ export const OPS_ACTIONS = [
     },
   },
   {
+    id: "channel-refresh-index",
+    label: "Channel Refresh Index",
+    summary: "Rebuild and update the live pinned Latest Releases Index in place",
+    workflow: "channel-manager.yml",
+    inputs: {
+      action: "refresh-index",
+      tag: "",
+      note: "",
+      clear_note: "false",
+      slot: "",
+      dry_run: "false",
+    },
+  },
+  {
+    id: "channel-repin-index",
+    label: "Channel Re-Pin Index",
+    summary: "Refresh and re-pin the Latest Releases Index message in the public channel",
+    workflow: "channel-manager.yml",
+    inputs: {
+      action: "repin-index",
+      tag: "",
+      note: "",
+      clear_note: "false",
+      slot: "",
+      dry_run: "false",
+    },
+  },
+  {
     id: "preflight",
     label: "Pre-Flight Guard",
     summary: "Fast ~20s patch, SUSFS & Kconfig conflict check (evolutionx)",
@@ -1025,6 +1053,7 @@ export function renderRootMenu() {
         [
           { text: "Stats", callback_data: "stats:f:" },
           { text: "Latest Releases", callback_data: "latest:refresh" },
+          { text: "Channel", callback_data: "chan:view" },
         ],
       ],
     },
@@ -1890,7 +1919,7 @@ export function summarizeLatestReleases(releases, repo, filterQuery = "") {
   const latestByRom = new Map();
   for (const rel of list) {
     if (!rel || rel.draft) continue;
-    if (String(rel.tag_name || "").toLowerCase() === "melt-seed") continue;
+    if (isProtectedInternalTag(rel.tag_name)) continue;
     const rom = classifyReleaseRom(rel);
     if (!latestByRom.has(rom)) latestByRom.set(rom, rel);
   }
@@ -2008,7 +2037,7 @@ export function summarizeRomReleases(releases, repo, filterQuery = "") {
   const matched = [];
   for (const rel of list) {
     if (!rel || rel.draft) continue;
-    if (String(rel.tag_name || "").toLowerCase() === "melt-seed") continue;
+    if (isProtectedInternalTag(rel.tag_name)) continue;
     const rom = classifyReleaseRom(rel);
     if (filterLow) {
       const ok = mappedFilter ? rom === mappedFilter : rom.toLowerCase().includes(filterLow);
@@ -2159,7 +2188,7 @@ export function selectReleasesForDiff(releases, filterQuery = "") {
   const pub = [];
   for (const rel of list) {
     if (!rel || rel.draft) continue;
-    if (String(rel.tag_name || "").toLowerCase() === "melt-seed") continue;
+    if (isProtectedInternalTag(rel.tag_name)) continue;
     pub.push({ rel, rom: classifyReleaseRom(rel) });
   }
   const filterLow = String(filterQuery || "").trim().toLowerCase();
@@ -2660,7 +2689,7 @@ export function summarizeBuildStats(runs, releases, repo, filterQuery = "") {
   const relsByRom = new Map();
   for (const rel of relList) {
     if (!rel || rel.draft) continue;
-    if (String(rel.tag_name || "").toLowerCase() === "melt-seed") continue;
+    if (isProtectedInternalTag(rel.tag_name)) continue;
     const rom = classifyReleaseRom(rel);
     if (filterLow) {
       const romMatch = mappedRomFilter ? rom === mappedRomFilter : rom.toLowerCase().includes(filterLow);
@@ -2912,7 +2941,7 @@ async function renderQueueMessage(env) {
 
 export function isValidRollbackTag(tag) {
   const clean = String(tag || "").trim();
-  if (!clean || clean.toLowerCase() === "melt-seed") return false;
+  if (!clean || isProtectedInternalTag(clean)) return false;
   return /^[A-Za-z0-9._-]{1,48}$/.test(clean);
 }
 
@@ -3242,6 +3271,9 @@ function helpText() {
     "- /check — On-device Termux kernel health check command (+ --doctor safe auto-fix)",
     "- /compat <uname> — Match uname -r against compatible kernel & AOSPA LKM releases",
     "- /promote <tag> [dry] — Promote draft/beta release to stable & publish ZIP to channel",
+    "- /channel — Inspect live pinned channel index slots and manage promoted posts",
+    "- /editcaption <tag> [--sync | --clear | <note>] — Edit/sync public channel caption without re-uploading",
+    "- /pinindex [repin] [dry] — Refresh or re-pin the public channel Latest Releases Index",
     "- /logs [run_id] — Inspect failed jobs, steps, and errors (latest failed run if omitted)",
     "- /latest [rom] — Latest public release per ROM with ZIP link and SHA-256",
     "- /releases [rom] — Last 5 releases (per ROM or all) with 1-tap Rebuild buttons",
@@ -3296,7 +3328,7 @@ export async function renderCompatMessage(env, raw) {
   if (!res.ok) return { text: `Failed to fetch releases (HTTP ${res.status}).` };
   const rawReleases = await res.json();
   const releases = (Array.isArray(rawReleases) ? rawReleases : []).filter(
-    (r) => r && !r.draft && String(r.tag_name || "").toLowerCase() !== "melt-seed",
+    (r) => r && !r.draft && !isProtectedInternalTag(r.tag_name),
   );
 
   const lkmMatches = [];
@@ -3365,13 +3397,283 @@ export async function renderCompatMessage(env, raw) {
   return { text: lines.join("\n"), parse_mode: "HTML", reply_markup: { inline_keyboard: kb } };
 }
 
+const CHANNEL_STATE_TAG = "telegram-channel-state";
+const CHANNEL_STATE_MARKER_RE = /<!--\s*telegram-channel-state:(\{[\s\S]*?\})\s*-->/;
+const PUBLIC_GITHUB_URL_RE = /https?:\/\/[^\s<>"']*?(?:github\.com|githubusercontent\.com|github\.io)[^\s<>"']*/i;
+
+export function isProtectedInternalTag(tag) {
+  const clean = String(tag || "").trim().toLowerCase();
+  return clean === "melt-seed" || clean === CHANNEL_STATE_TAG;
+}
+
+export function parseChannelStateFromReleases(releases) {
+  const list = Array.isArray(releases) ? releases : [];
+  const stateRel = list.find((r) => r && String(r.tag_name || "").toLowerCase() === CHANNEL_STATE_TAG);
+  if (!stateRel || !stateRel.body) {
+    return { v: 1, updated_at: "", targets: {}, posts_by_tag: {} };
+  }
+  const body = String(stateRel.body);
+  const m = body.match(CHANNEL_STATE_MARKER_RE);
+  try {
+    const parsed = JSON.parse(m ? m[1] : body);
+    if (parsed && typeof parsed === "object") {
+      return {
+        v: parsed.v || 1,
+        updated_at: String(parsed.updated_at || ""),
+        targets: parsed.targets && typeof parsed.targets === "object" ? parsed.targets : {},
+        posts_by_tag: parsed.posts_by_tag && typeof parsed.posts_by_tag === "object" ? parsed.posts_by_tag : {},
+      };
+    }
+  } catch {
+    // fall through to empty state
+  }
+  return { v: 1, updated_at: "", targets: {}, posts_by_tag: {} };
+}
+
+export function summarizeChannelState(state, repo) {
+  const targets = state && state.targets && typeof state.targets === "object" ? state.targets : {};
+  const postsByTag = state && state.posts_by_tag && typeof state.posts_by_tag === "object" ? state.posts_by_tag : {};
+  const targetKeys = Object.keys(targets).sort();
+  const lines = [`<b>Telegram Channel Manager</b> (${escapeHtml(repo)})`, ""];
+
+  const trackedTags = [];
+  const seenTags = new Set();
+
+  if (targetKeys.length === 0) {
+    lines.push("No promoted channel posts tracked yet.");
+    lines.push("Promote a release with /promote <tag> to populate the live pinned index.");
+  } else {
+    for (const tkey of targetKeys.slice(0, 3)) {
+      const t = targets[tkey] || {};
+      const slots = t.slots && typeof t.slots === "object" ? t.slots : {};
+      const slotKeys = Object.keys(slots).sort();
+      const idxMid = t.index_message_id ? `#${t.index_message_id}` : "not pinned yet";
+      const label = t.chat_username ? `@${t.chat_username}` : tkey;
+      lines.push(`<b>Channel:</b> <code>${escapeHtml(label)}</code> (Index msg: <code>${escapeHtml(idxMid)}</code>)`);
+      if (slotKeys.length === 0) {
+        lines.push("- No active index slots.");
+      } else {
+        for (const sk of slotKeys.slice(0, 10)) {
+          const slot = slots[sk] || {};
+          const tag = String(slot.tag || "").trim();
+          const title = String(slot.title || tag || sk);
+          const mid = slot.message_id ? `#${slot.message_id}` : "";
+          const when = String(slot.promoted_at || "").slice(0, 10);
+          const meta = [mid, when].filter(Boolean).join(" | ");
+          if (slot.link && String(slot.link).startsWith("https://t.me/")) {
+            lines.push(`- <a href="${escapeHtml(slot.link)}">${escapeHtml(title)}</a> (${escapeHtml(meta || tag)})`);
+          } else {
+            lines.push(`- <b>${escapeHtml(title)}</b> (${escapeHtml(meta || tag)})`);
+          }
+          if (tag && !seenTags.has(tag)) {
+            seenTags.add(tag);
+            trackedTags.push(tag);
+          }
+        }
+      }
+      lines.push("");
+    }
+  }
+
+  for (const tag of Object.keys(postsByTag)) {
+    if (tag && !seenTags.has(tag)) {
+      seenTags.add(tag);
+      trackedTags.push(tag);
+    }
+  }
+
+  if (state && state.updated_at) {
+    lines.push(`State updated: <code>${escapeHtml(String(state.updated_at).replace("T", " ").replace("Z", " UTC"))}</code>`);
+  }
+  lines.push("Tip: /editcaption &lt;tag&gt; &lt;note&gt; or /editcaption &lt;tag&gt; --sync");
+
+  const kb = [];
+  for (const tag of trackedTags.slice(0, 6)) {
+    const cb = `chan:tag:${tag}`;
+    if (new TextEncoder().encode(cb).length <= 64) {
+      kb.push([{ text: `Manage: ${tag.slice(0, 34)}`, callback_data: cb }]);
+    }
+  }
+  kb.push([
+    { text: "Refresh Index", callback_data: "chan:act:refresh-index" },
+    { text: "Re-Pin Index", callback_data: "chan:act:repin-index" },
+  ]);
+  kb.push([
+    { text: "Reload", callback_data: "chan:view" },
+    { text: "Menu", callback_data: "menu:root" },
+  ]);
+  return { text: lines.join("\n").trim(), parse_mode: "HTML", reply_markup: { inline_keyboard: kb } };
+}
+
+export function summarizeChannelTag(state, tag) {
+  const postsByTag = state && state.posts_by_tag && typeof state.posts_by_tag === "object" ? state.posts_by_tag : {};
+  const posts = Array.isArray(postsByTag[tag]) ? postsByTag[tag] : [];
+  const lines = [`<b>Channel Post: ${escapeHtml(tag)}</b>`, ""];
+  let hasNote = false;
+  if (posts.length === 0) {
+    lines.push("No promoted channel message is recorded for this tag.");
+  } else {
+    for (const p of posts.slice(0, 5)) {
+      const target = p.chat_username ? `@${p.chat_username}` : String(p.chat_id || "?");
+      const mid = p.message_id ? `#${p.message_id}` : "?";
+      lines.push(`- Target: <code>${escapeHtml(target)}</code> | Msg: <code>${escapeHtml(mid)}</code> (${escapeHtml(p.kind || "document")})`);
+      if (p.file) lines.push(`  File: <code>${escapeHtml(p.file)}</code>`);
+      if (p.slot_key) lines.push(`  Slot: <code>${escapeHtml(p.slot_key)}</code>`);
+      if (p.custom_note) {
+        hasNote = true;
+        lines.push(`  Note: ${escapeHtml(p.custom_note)}`);
+      }
+      if (p.link && String(p.link).startsWith("https://t.me/")) {
+        lines.push(`  Link: ${escapeHtml(p.link)}`);
+      }
+    }
+  }
+  lines.push("", `To set a custom note: <code>/editcaption ${escapeHtml(tag)} your note here</code>`);
+
+  const kb = [];
+  const syncCb = `chan:sync:${tag}`;
+  const clrCb = `chan:clr:${tag}`;
+  const rmAskCb = `chan:rmask:${tag}`;
+  const row1 = [];
+  if (new TextEncoder().encode(syncCb).length <= 64) {
+    row1.push({ text: "Sync Caption", callback_data: syncCb });
+  }
+  if (hasNote && new TextEncoder().encode(clrCb).length <= 64) {
+    row1.push({ text: "Clear Note", callback_data: clrCb });
+  }
+  if (row1.length > 0) kb.push(row1);
+  if (new TextEncoder().encode(rmAskCb).length <= 64) {
+    kb.push([{ text: "Remove From Index", callback_data: rmAskCb }]);
+  }
+  kb.push([
+    { text: "Back to Channel", callback_data: "chan:view" },
+    { text: "Menu", callback_data: "menu:root" },
+  ]);
+  return { text: lines.join("\n"), parse_mode: "HTML", reply_markup: { inline_keyboard: kb } };
+}
+
+async function fetchChannelState(env) {
+  const repo = repoFromEnv(env);
+  const res = await ghFetch(env, `/repos/${repo}/releases?per_page=100`);
+  if (!res.ok) return { ok: false, status: res.status, state: null, repo };
+  const releases = await res.json();
+  return { ok: true, status: 200, state: parseChannelStateFromReleases(releases), repo };
+}
+
+async function renderChannelMessage(env, tag = "") {
+  const fetched = await fetchChannelState(env);
+  if (!fetched.ok) {
+    return {
+      text: `Failed to read channel state (HTTP ${fetched.status}).`,
+      reply_markup: { inline_keyboard: [[{ text: "Retry", callback_data: "chan:view" }]] },
+    };
+  }
+  if (tag) {
+    return summarizeChannelTag(fetched.state, tag);
+  }
+  return summarizeChannelState(fetched.state, fetched.repo);
+}
+
+export function parseEditCaptionCommand(rest) {
+  const raw = String(rest || "").trim();
+  if (!raw) {
+    return { error: "Format: /editcaption <tag> [--sync | --clear | <note>] [dry]" };
+  }
+  const firstSpace = raw.search(/\s/);
+  const tag = firstSpace === -1 ? raw : raw.slice(0, firstSpace);
+  const tail = firstSpace === -1 ? "" : raw.slice(firstSpace + 1).trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(tag) || isProtectedInternalTag(tag)) {
+    return { error: `Invalid or protected release tag '${tag}'.` };
+  }
+  if (!tail) {
+    return {
+      workflow: "channel-manager.yml",
+      label: `Sync Channel Caption (${tag})`,
+      inputs: {
+        action: "sync-caption",
+        tag,
+        note: "",
+        clear_note: "false",
+        slot: "",
+        dry_run: "false",
+      },
+    };
+  }
+
+  const tokens = tail.split(/\s+/).filter(Boolean);
+  let dry_run = "false";
+  let clear_note = "false";
+  let syncMode = false;
+  const noteParts = [];
+  for (const tok of tokens) {
+    const low = tok.toLowerCase();
+    if (low === "--dry" || low === "dry_run") {
+      dry_run = "true";
+    } else if (low === "--sync" || low === "sync") {
+      syncMode = true;
+    } else if (low === "--clear" || low === "--clear-note" || low === "clear") {
+      clear_note = "true";
+    } else {
+      noteParts.push(tok);
+    }
+  }
+  const note = noteParts.join(" ").trim();
+  if (note && PUBLIC_GITHUB_URL_RE.test(note)) {
+    return { error: "Public channel notes cannot contain GitHub links." };
+  }
+  const action = syncMode && !note && clear_note !== "true" ? "sync-caption" : "edit-caption";
+  const label =
+    action === "sync-caption"
+      ? `Sync Channel Caption (${tag})${dry_run === "true" ? " (dry-run)" : ""}`
+      : clear_note === "true"
+        ? `Clear Caption Note (${tag})${dry_run === "true" ? " (dry-run)" : ""}`
+        : `Edit Channel Caption (${tag})${dry_run === "true" ? " (dry-run)" : ""}`;
+  return {
+    workflow: "channel-manager.yml",
+    label,
+    inputs: {
+      action,
+      tag,
+      note: clear_note === "true" ? "" : note,
+      clear_note,
+      slot: "",
+      dry_run,
+    },
+  };
+}
+
+export function parsePinIndexCommand(rest) {
+  const tokens = String(rest || "").trim().split(/\s+/).filter(Boolean);
+  let action = "refresh-index";
+  let dry_run = "false";
+  for (const tok of tokens) {
+    const low = tok.toLowerCase();
+    if (low === "repin" || low === "--repin" || low === "pin") action = "repin-index";
+    else if (low === "refresh" || low === "--refresh") action = "refresh-index";
+    else if (low === "dry" || low === "--dry" || low === "dry_run") dry_run = "true";
+    else return { error: `Unknown /pinindex option '${tok}'. Use repin or dry.` };
+  }
+  return {
+    workflow: "channel-manager.yml",
+    label: `${action === "repin-index" ? "Re-Pin" : "Refresh"} Channel Index${dry_run === "true" ? " (dry-run)" : ""}`,
+    inputs: {
+      action,
+      tag: "",
+      note: "",
+      clear_note: "false",
+      slot: "",
+      dry_run,
+    },
+  };
+}
+
 export function parsePromoteCommand(rest) {
   const tokens = String(rest || "").trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) {
     return { error: "Format: /promote <tag> [dry] [nopublic] [force]" };
   }
   const tag = tokens[0];
-  if (!/^[A-Za-z0-9._-]+$/.test(tag) || tag === "melt-seed") {
+  if (!/^[A-Za-z0-9._-]+$/.test(tag) || isProtectedInternalTag(tag)) {
     return { error: `Invalid or protected release tag '${tag}'.` };
   }
   let dry_run = "false";
@@ -3585,6 +3887,51 @@ async function handleMessage(msg, env) {
         text: dispatched.ok
           ? `Promotion started: ${parsed.label}\nWorkflow: promote-release.yml`
           : `Failed to dispatch promote-release.yml: ${dispatched.error}`,
+        ...(dispatched.ok ? { reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] } } : {}),
+      });
+      return;
+    }
+
+    if (cmd === "channel" || cmd === "chan") {
+      const view = await renderChannelMessage(env, rest.trim());
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
+      });
+      return;
+    }
+
+    if (cmd === "editcaption" || cmd === "caption") {
+      const parsed = parseEditCaptionCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: dispatched.ok
+          ? `Channel update started: ${parsed.label}\nWorkflow: channel-manager.yml`
+          : `Failed to dispatch channel-manager.yml: ${dispatched.error}`,
+        ...(dispatched.ok ? { reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] } } : {}),
+      });
+      return;
+    }
+
+    if (cmd === "pinindex" || cmd === "index") {
+      const parsed = parsePinIndexCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: dispatched.ok
+          ? `Channel index job started: ${parsed.label}\nWorkflow: channel-manager.yml`
+          : `Failed to dispatch channel-manager.yml: ${dispatched.error}`,
         ...(dispatched.ok ? { reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] } } : {}),
       });
       return;
@@ -3865,12 +4212,178 @@ async function handleCallback(cb, env) {
       return;
     }
 
+    if (data.startsWith("chan:")) {
+      if (data === "chan:view") {
+        const view = await renderChannelMessage(env);
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: view.text,
+          ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+          reply_markup: view.reply_markup,
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+
+      if (data.startsWith("chan:tag:")) {
+        const tag = data.slice("chan:tag:".length).trim();
+        if (!tag || !/^[A-Za-z0-9._-]+$/.test(tag) || isProtectedInternalTag(tag)) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid tag.", show_alert: true });
+          return;
+        }
+        const view = await renderChannelMessage(env, tag);
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: view.text,
+          ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+          reply_markup: view.reply_markup,
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+
+      if (data === "chan:act:refresh-index" || data === "chan:act:repin-index") {
+        const action = data.endsWith("repin-index") ? "repin-index" : "refresh-index";
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "channel-manager.yml",
+          label: action === "repin-index" ? "Re-Pin Channel Index" : "Refresh Channel Index",
+          inputs: { action, tag: "", note: "", clear_note: "false", slot: "", dry_run: "false" },
+        });
+        if (dispatched.ok) {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Dispatched ${action}...`,
+          });
+          await tgApi(env, "sendMessage", {
+            chat_id: msg.chat.id,
+            ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}),
+            text: `Channel index job started (${action}).\nWorkflow: channel-manager.yml`,
+            disable_web_page_preview: true,
+            reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
+          });
+        } else {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+        }
+        return;
+      }
+
+      if (data.startsWith("chan:sync:") || data.startsWith("chan:clr:")) {
+        const clearNote = data.startsWith("chan:clr:");
+        const tag = data.slice(clearNote ? "chan:clr:".length : "chan:sync:".length).trim();
+        if (!tag || !/^[A-Za-z0-9._-]+$/.test(tag) || isProtectedInternalTag(tag)) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid tag.", show_alert: true });
+          return;
+        }
+        const action = clearNote ? "edit-caption" : "sync-caption";
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "channel-manager.yml",
+          label: `${clearNote ? "Clear Caption Note" : "Sync Caption"} (${tag})`,
+          inputs: {
+            action,
+            tag,
+            note: "",
+            clear_note: clearNote ? "true" : "false",
+            slot: "",
+            dry_run: "false",
+          },
+        });
+        if (dispatched.ok) {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Dispatched ${action} for ${tag}...`,
+          });
+          await tgApi(env, "sendMessage", {
+            chat_id: msg.chat.id,
+            ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}),
+            text: `Channel caption job started for ${tag} (${action}).\nWorkflow: channel-manager.yml`,
+            disable_web_page_preview: true,
+            reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
+          });
+        } else {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+        }
+        return;
+      }
+
+      if (data.startsWith("chan:rmask:")) {
+        const tag = data.slice("chan:rmask:".length).trim();
+        if (!tag || !/^[A-Za-z0-9._-]+$/.test(tag) || isProtectedInternalTag(tag)) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid tag.", show_alert: true });
+          return;
+        }
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: `<b>Confirm Remove Slot</b>\n\nRemove <code>${escapeHtml(tag)}</code> from the live pinned Latest Releases Index?\n(This does not delete the ZIP message in the channel.)`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "Confirm Remove", callback_data: `chan:rmgo:${tag}` },
+                { text: "Cancel", callback_data: `chan:tag:${tag}` },
+              ],
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+
+      if (data.startsWith("chan:rmgo:")) {
+        const tag = data.slice("chan:rmgo:".length).trim();
+        if (!tag || !/^[A-Za-z0-9._-]+$/.test(tag) || isProtectedInternalTag(tag)) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid tag.", show_alert: true });
+          return;
+        }
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "channel-manager.yml",
+          label: `Remove Channel Index Slot (${tag})`,
+          inputs: {
+            action: "remove-slot",
+            tag: "",
+            note: "",
+            clear_note: "false",
+            slot: tag,
+            dry_run: "false",
+          },
+        });
+        if (dispatched.ok) {
+          await tgApi(env, "editMessageText", {
+            ...editBase,
+            text: `Remove slot job started for <code>${escapeHtml(tag)}</code>.\nWorkflow: channel-manager.yml`,
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "Open Actions", url: dispatched.actionsUrl }],
+                [{ text: "Back to Channel", callback_data: "chan:view" }],
+              ],
+            },
+          });
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Removing ${tag} from index...` });
+        } else {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+        }
+        return;
+      }
+    }
+
     if (data.startsWith("promote:")) {
       const firstColon = data.indexOf(":");
       const secondColon = data.indexOf(":", firstColon + 1);
       const action = secondColon > firstColon ? data.slice(firstColon + 1, secondColon) : "";
       const tag = secondColon > firstColon ? data.slice(secondColon + 1).trim() : "";
-      if (!tag || !/^[A-Za-z0-9._-]+$/.test(tag) || tag === "melt-seed") {
+      if (!tag || !/^[A-Za-z0-9._-]+$/.test(tag) || isProtectedInternalTag(tag)) {
         await tgApi(env, "answerCallbackQuery", {
           callback_query_id: cb.id,
           text: "Invalid or protected release tag.",

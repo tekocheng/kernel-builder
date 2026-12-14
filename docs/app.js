@@ -2,7 +2,7 @@
 ((root) => {
   const SOURCES = ["All", "AOSPA", "AOSPA LKM", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Lunaris", "Bouquet", "Melt", "Custom"];
   const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "Menu"];
-  const IGNORED_TAGS = new Set(["melt-seed"]);
+  const IGNORED_TAGS = new Set(["melt-seed", "telegram-channel-state"]);
 
   const FALLBACK_DEVICES = ["marble"];
 
