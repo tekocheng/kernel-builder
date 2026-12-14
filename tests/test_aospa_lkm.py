@@ -738,6 +738,120 @@ class AospaLkmTests(unittest.TestCase):
         aospa_sh = AOSPA_LKM_SH.read_text(encoding="utf-8")
         self.assertIn("rm -rf KernelSU KernelSU-Next drivers/kernelsu", aospa_sh)
 
+    def test_ksu_version_tag_flows_to_zip_release_title_notes_and_telegram(self) -> None:
+        import stat
+
+        # 1. setup-ksu detects exact version tag (v3.3.2) and writes KSU_TAG to GITHUB_ENV
+        kdir = self.dir / "ksu_tag_kernel"
+        kdir.mkdir()
+        ksu_origin = self.dir / "ksu_origin"
+        ksu_origin.mkdir()
+        subprocess.run(["git", "-C", str(ksu_origin), "init", "-b", "main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(ksu_origin), "config", "user.name", "t"], check=True)
+        subprocess.run(["git", "-C", str(ksu_origin), "config", "user.email", "t@e"], check=True)
+        (ksu_origin / "kernel").mkdir()
+        (ksu_origin / "kernel" / "Kconfig").write_text("config KSU\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(ksu_origin), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(ksu_origin), "commit", "-m", "v3.3.2"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(ksu_origin), "tag", "v3.3.2"], check=True)
+
+        fake_setup = self.dir / "fake_setup.sh"
+        fake_setup.write_text(
+            f"#!/usr/bin/env bash\nset -euo pipefail\ngit clone -q '{ksu_origin}' KernelSU\ngit -C KernelSU checkout -q \"$1\"\n",
+            encoding="utf-8",
+        )
+        fake_setup.chmod(0o755)
+        gh_env = self.dir / "ksu_tag.env"
+        env = dict(os.environ)
+        env.update(
+            {
+                "KERNEL_TREE": str(kdir),
+                "KSU_REPO": "tiann/KernelSU",
+                "KSU_BRANCH": "main",
+                "KSU_REF_OVERRIDE": "v3.3.2",
+                "SETUP_SCRIPT_PATH": str(fake_setup),
+                "GITHUB_ENV": str(gh_env),
+            }
+        )
+        res = subprocess.run(["bash", str(AOSPA_LKM_SH), "setup-ksu"], capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        env_map = dict(line.split("=", 1) for line in gh_env.read_text(encoding="utf-8").splitlines() if "=" in line)
+        self.assertEqual(env_map.get("KSU_TAG"), "v3.3.2")
+
+        # 2. lkm_release includes tag in ZIP name, release title, release notes, and meta JSON
+        art = self.dir / "tagged_art" / "lkm-KernelSU-Official"
+        art.mkdir(parents=True)
+        (art / "kernelsu.ko").write_bytes(b"\x7fELFksu")
+        (art / "NoMount-marble-calcite-v2.3.1.zip").write_bytes(b"PK\x03\x04nm")
+        (art / "build-info.txt").write_text(
+            "KernelSU variant: KernelSU-Official\n"
+            "KernelSU tag: v3.3.2\n"
+            "KernelSU version: 32767\n"
+            "Vermagic: 5.10.272-calcite-4512be1ce8 SMP\n"
+            "NoMount tag: v2.3.1\n"
+            "Module LKM: lkm/nomount-android12-5.10.ko\n",
+            encoding="utf-8",
+        )
+        rel_dir = self.dir / "tagged_rel"
+        notes = self.dir / "tagged_notes.md"
+        meta_out = self.dir / "tagged_meta.json"
+        assets = lkm_release.prepare_lkm_release(
+            artifacts_dir=self.dir / "tagged_art",
+            release_dir=rel_dir,
+            notes_file=notes,
+            source_branch="calcite",
+            run_number="7",
+            meta_out=meta_out,
+        )
+        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-v3.3.2.zip", assets)
+        meta = json.loads(meta_out.read_text(encoding="utf-8"))
+        self.assertEqual(meta["release_title"], "AOSPA Marble LKM (calcite | KernelSU-Official v3.3.2)")
+        self.assertEqual(meta["variants"][0]["tag"], "v3.3.2")
+        notes_txt = notes.read_text(encoding="utf-8")
+        self.assertIn("- **KernelSU:** `KernelSU-Official v3.3.2` (`32767`)", notes_txt)
+        self.assertIn("`v3.3.2 (32767)`", notes_txt)
+
+        # 3. notify_lkm_telegram.sh includes v3.3.2 in Telegram caption
+        bin_dir = self.dir / "bin_tag"
+        bin_dir.mkdir(exist_ok=True)
+        curl_log = self.dir / "tag-curl.log"
+        curl_stub = bin_dir / "curl"
+        curl_stub.write_text(
+            "#!/usr/bin/env bash\n"
+            f'printf "%s\\n" "$@" >> "{curl_log}"\n'
+            f'echo "---" >> "{curl_log}"\n'
+            "cat >/dev/null || true\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        curl_stub.chmod(curl_stub.stat().st_mode | stat.S_IXUSR)
+        tg_env = dict(os.environ)
+        tg_env["PATH"] = f"{bin_dir}:{tg_env.get('PATH', '')}"
+        tg_env.update(
+            {
+                "TELEGRAM_BOT_TOKEN": "123:TOK",
+                "TELEGRAM_CHAT_ID": "@publicchannel",
+                "RELEASE_TAG": "lkm-calcite-r7",
+                "RELEASE_META_JSON": str(meta_out),
+                "RELEASE_ASSETS_DIR": str(rel_dir),
+                "JOB_STATUS": "success",
+                "SOURCE_BRANCH": "calcite",
+                "KSU_VARIANT": "KernelSU-Official",
+                "INCLUDE_NOMOUNT": "true",
+                "RUN_NUMBER": "7",
+            }
+        )
+        res_tg = subprocess.run(["bash", str(NOTIFY_LKM_SH)], capture_output=True, text=True, env=tg_env)
+        self.assertEqual(res_tg.returncode, 0, res_tg.stderr)
+        tg_log = curl_log.read_text(encoding="utf-8")
+        self.assertIn("v3.3.2", tg_log)
+        self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-v3.3.2.zip", tg_log)
+
+        # 4. build-aospa-lkm.yml reads release_title from lkm-release-meta.json
+        wf = (ROOT / ".github" / "workflows" / "build-aospa-lkm.yml").read_text(encoding="utf-8")
+        self.assertIn("lkm-release-meta.json", wf)
+        self.assertIn("release_title", wf)
+
 
 if __name__ == "__main__":
     unittest.main()

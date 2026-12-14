@@ -95,14 +95,14 @@ gh workflow run build-aospa-lkm.yml -R tekocheng/kernel-builder \
 
 Build yang sukses akan menerbitkan GitHub Release bertag `lkm-<branch>-r<run_number>` (dan muncul di tab filter **AOSPA LKM** pada Web Kernel Hub) berisi:
 
-- **`kernelsu-lkm-<variant>-<branch>.zip`** — arsip bundle berisi `kernelsu.ko`, `build-info.txt` (info `vermagic`, SHA-256, revisi commit, package/hash manager), `resolved-manifest.xml`, serta `nomount.ko` (bila aktif).
+- **`kernelsu-lkm-<variant>-<branch>[-<ksu_tag>].zip`** — arsip bundle berisi `kernelsu.ko`, `build-info.txt` (info `vermagic`, SHA-256, revisi commit, package/hash manager), `resolved-manifest.xml`, serta `nomount.ko` (bila aktif).
 - **`NoMount-marble-*.zip`** — ZIP metamodule NoMount siap flash hasil repack dengan `lkm/nomount-android12-5.10.ko`.
 - **`SHA256SUMS.txt`** — daftar checksum SHA-256 untuk seluruh asset.
 
 ### Cara Pasang `kernelsu.ko` (Root LKM)
 > File `kernelsu-lkm-*.zip` **bukan** ZIP flashable AnyKernel3.
 
-1. Ekstrak `kernelsu.ko` dari `kernelsu-lkm-<variant>-<branch>.zip`.
+1. Ekstrak `kernelsu.ko` dari `kernelsu-lkm-<variant>-<branch>[-<ksu_tag>].zip`.
 2. Siapkan `init_boot.img` bawaan yang sesuai dengan versi ROM AOSPA yang terpasang.
 3. Patch `init_boot.img` memakai aplikasi KernelSU Manager yang sesuai (pilih custom LKM / `kernelsu.ko`) atau via CLI `ksud boot-patch -b init_boot.img -m kernelsu.ko`.
 4. Flash hasil patch lewat fastboot:

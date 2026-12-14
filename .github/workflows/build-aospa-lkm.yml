@@ -450,6 +450,10 @@ jobs:
           [[ "${#assets[@]}" -gt 0 ]] || { echo "No release assets found" >&2; exit 1; }
           tag="lkm-${SOURCE_BRANCH}-r${RUN_NUMBER}"
           title="AOSPA Marble LKM (${SOURCE_BRANCH} | ${KSU_VARIANT})"
+          if [[ -s lkm-release-meta.json ]]; then
+            meta_title="$(python3 -c 'import json; print(json.load(open("lkm-release-meta.json", encoding="utf-8")).get("release_title") or "")' 2>/dev/null || true)"
+            [[ -n "${meta_title}" ]] && title="${meta_title}"
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --clobber
             gh release edit "$tag" --title "$title" --notes-file release-notes.md
