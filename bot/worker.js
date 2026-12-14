@@ -34,7 +34,10 @@ export const MANAGERS = [
   { bit: 2, key: "kernelsu-next", input: "build_kernelsu_next", label: "KSU-Next" },
   { bit: 4, key: "sukisu-nova", input: "build_sukisu_nova", label: "SukiSU" },
   { bit: 8, key: "bakasu", input: "build_bakasu", label: "BakaSU" },
+  { bit: 16, key: "kowsu", input: "build_kowsu", label: "KowSU" },
 ];
+const MANAGER_MAX_MASK = MANAGERS.reduce((acc, m) => acc | m.bit, 0);
+const MANAGER_BITS = new Set(MANAGERS.map((m) => m.bit));
 
 export const KCONFIG_PRESETS = [
   { bit: 1, key: "bbr", label: "bbr" },
@@ -88,6 +91,7 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "false",
       build_bakasu: "false",
+      build_kowsu: "false",
       susfs: "latest",
       nomount: "none",
       droidspaces: "false",
@@ -110,6 +114,7 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "false",
       build_bakasu: "false",
+      build_kowsu: "false",
       susfs: "stable",
       nomount: "stable",
       droidspaces: "true",
@@ -132,6 +137,7 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "true",
       build_bakasu: "false",
+      build_kowsu: "false",
       susfs: "latest",
       nomount: "none",
       droidspaces: "false",
@@ -155,6 +161,7 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "false",
       build_bakasu: "false",
+      build_kowsu: "false",
       susfs: "latest",
       nomount: "none",
       droidspaces: "false",
@@ -178,6 +185,7 @@ export const BUILD_PRESETS = [
       build_kernelsu_next: "true",
       build_sukisu_nova: "false",
       build_bakasu: "false",
+      build_kowsu: "false",
       susfs: "latest",
       nomount: "none",
       droidspaces: "false",
@@ -809,7 +817,7 @@ export function decodeState(data) {
     const m = Number.parseInt(parts[1], 10);
     const f = parts[2];
     const k = Number.parseInt(parts[3], 10);
-    if (!Number.isInteger(m) || m < 1 || m > 15 || (f.length !== 7 && f.length !== 8)) return null;
+    if (!Number.isInteger(m) || m < 1 || m > MANAGER_MAX_MASK || (f.length !== 7 && f.length !== 8)) return null;
     if (!Number.isInteger(k) || k < 0 || k > 15) return null;
     const [s, nm, d, l, sc, h, dr, tw = "0"] = f;
     if (!SUSFS_CODES[s] || !NOMOUNT_CODES[nm] || !LTO_CODES[l] || !SCOPE_CODES[sc]) return null;
@@ -824,7 +832,7 @@ export function decodeState(data) {
     const f = parts[3];
     const k = Number.parseInt(parts[4], 10);
     if (!Number.isInteger(src) || src < 0 || src >= AOSP_SOURCES.length) return null;
-    if (!Number.isInteger(m) || m < 1 || m > 15 || (f.length !== 7 && f.length !== 8)) return null;
+    if (!Number.isInteger(m) || m < 1 || m > MANAGER_MAX_MASK || (f.length !== 7 && f.length !== 8)) return null;
     if (!Number.isInteger(k) || k < 0 || k > 15) return null;
     const [s, nm, d, l, sc, h, dr, tw = "0"] = f;
     if (!SUSFS_CODES[s] || !NOMOUNT_CODES[nm] || !LTO_CODES[l] || !SCOPE_CODES[sc]) return null;
@@ -881,7 +889,7 @@ export function applyStateAction(st, action) {
   }
   if (action.startsWith("m")) {
     const bit = Number.parseInt(action.slice(1), 10);
-    if ([1, 2, 4, 8].includes(bit)) {
+    if (MANAGER_BITS.has(bit)) {
       const toggled = next.m ^ bit;
       if (toggled !== 0) next.m = toggled;
     }
@@ -926,13 +934,15 @@ export function buildWorkflowPayload(st, overrides = {}) {
   const extraKconfig =
     overrides.extra_kconfig !== undefined ? overrides.extra_kconfig : extraKconfigFromMask(st.k);
 
+  const managerInputs = {};
+  for (const mgr of MANAGERS) {
+    managerInputs[mgr.input] = (st.m & mgr.bit) ? "true" : "false";
+  }
+
   if (st.kind === "p") {
     const inputs = {
       device: overrides.device || "marble",
-      build_kernelsu: (st.m & 1) ? "true" : "false",
-      build_kernelsu_next: (st.m & 2) ? "true" : "false",
-      build_sukisu_nova: (st.m & 4) ? "true" : "false",
-      build_bakasu: (st.m & 8) ? "true" : "false",
+      ...managerInputs,
       susfs: SUSFS_CODES[st.s],
       nomount: NOMOUNT_CODES[st.nm],
       droidspaces: st.d ? "true" : "false",
@@ -958,10 +968,7 @@ export function buildWorkflowPayload(st, overrides = {}) {
     const inputs = {
       device: overrides.device || "marble",
       kernel_source: source,
-      build_kernelsu: (st.m & 1) ? "true" : "false",
-      build_kernelsu_next: (st.m & 2) ? "true" : "false",
-      build_sukisu_nova: (st.m & 4) ? "true" : "false",
-      build_bakasu: (st.m & 8) ? "true" : "false",
+      ...managerInputs,
       susfs: SUSFS_CODES[st.s],
       nomount: NOMOUNT_CODES[st.nm],
       droidspaces: st.d ? "true" : "false",
@@ -1127,10 +1134,15 @@ export function renderMenu(st) {
     };
   }
 
-  const mgrRow = MANAGERS.map((m) => ({
+  const mgrBtns = MANAGERS.map((m) => ({
     text: `${(st.m & m.bit) ? "[x]" : "[ ]"} ${m.label}`,
     callback_data: encodeState(st, `m${m.bit}`),
   }));
+  const mgrRows = [];
+  const perRow = mgrBtns.length > 4 ? 3 : 4;
+  for (let i = 0; i < mgrBtns.length; i += perRow) {
+    mgrRows.push(mgrBtns.slice(i, i + perRow));
+  }
 
   const isAosp = st.kind === "a";
   const title = isAosp
@@ -1150,7 +1162,7 @@ export function renderMenu(st) {
     rows.push([{ text: `ROM Source: ${AOSP_SOURCES[st.src]} >`, callback_data: encodeState(st, "src") }]);
   }
   rows.push(
-    mgrRow,
+    ...mgrRows,
     [
       { text: `SUSFS: ${SUSFS_CODES[st.s]}`, callback_data: encodeState(st, "s") },
       { text: `NoMount: ${NOMOUNT_CODES[st.nm]}`, callback_data: encodeState(st, "nm") },
@@ -1231,6 +1243,9 @@ export function parseQuickCommand(cmd, argsText) {
     nova: 4,
     bakasu: 8,
     baka: 8,
+    kowsu: 16,
+    kowx: 16,
+    kowx712: 16,
   };
   const revSusfs = { latest: "l", stable: "s", none: "n", off: "n" };
   const revNomount = { none: "n", off: "n", stable: "s", dev: "d" };
@@ -1372,6 +1387,7 @@ export function parseLkmCommand(argsText) {
     "sukisu-nova": "SukiSU-Nova",
     bakasu: "BakaSU",
     baka: "BakaSU",
+    kowsu: "KOWX712",
     kowx: "KOWX712",
     kowx712: "KOWX712",
     "nomount-only": "NoMount-only",
@@ -1460,7 +1476,7 @@ export function parseLkmCommand(argsText) {
 }
 
 export const DRYRUN_SOURCES = ["all", "aospa-shadedark", ...AOSP_SOURCES];
-const DRYRUN_MANAGERS = ["none", "kernelsu", "kernelsu-next", "sukisu-nova", "bakasu"];
+const DRYRUN_MANAGERS = ["none", "kernelsu", "kernelsu-next", "sukisu-nova", "bakasu", "kowsu"];
 
 function mergeKconfigTokens(argsText) {
   const rawTokens = String(argsText || "")
@@ -1517,8 +1533,11 @@ export function parseRebuildCommand(argsText) {
     bakasu: "bakasu",
     baka: "bakasu",
     all: "all",
+    kowsu: "kowsu",
+    kowx: "kowsu",
+    kowx712: "kowsu",
   };
-  const allowedRebuildMgrs = new Set(["kernelsu", "kernelsu-next", "sukisu-nova", "bakasu", "all"]);
+  const allowedRebuildMgrs = new Set([...MANAGERS.map((m) => m.key), "all"]);
   const kconfigParts = [];
 
   for (const raw of tokens) {
@@ -1547,7 +1566,7 @@ export function parseRebuildCommand(argsText) {
       for (const part of rawParts) {
         const norm = mgrMap[part] || part;
         if (!allowedRebuildMgrs.has(norm)) {
-          return { error: `Invalid manager: '${part}'. Choices: kernelsu, kernelsu-next, sukisu-nova, bakasu, all` };
+          return { error: `Invalid manager: '${part}'. Choices: ${[...allowedRebuildMgrs].join(", ")}` };
         }
         if (!mapped.includes(norm)) mapped.push(norm);
       }
@@ -1604,6 +1623,9 @@ export function parseDryRunCommand(argsText) {
     nova: "sukisu-nova",
     bakasu: "bakasu",
     baka: "bakasu",
+    kowsu: "kowsu",
+    kowx: "kowsu",
+    kowx712: "kowsu",
   };
   const srcAlias = {
     aospa: "aospa-shadedark",
@@ -3283,14 +3305,14 @@ function helpText() {
     "- /rollback [rom] — 2-step fast rollback (re-post verified release or pinned rebuild)",
     "- /cancel <run_id> — Cancel a running workflow",
     "- /rebuild <tag|run_id> [susfs=...] [manager=...] [kconfig=...] [dry] — Rebuild a previous release",
-    "- /dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|none] [susfs=...] [kconfig=...] — Fast patch & config check",
+    "- /dryrun [rom|all] [ksu|ksu-next|sukisu|bakasu|kowsu|none] [susfs=...] [kconfig=...] — Fast patch & config check",
     "- /preflight [rom] [susfs=latest|stable|none] [kconfig=...] [ref=...] — Fast ~20s pre-flight patch & Kconfig guard",
     "- /testsusfs [rom] [manager] [susfs=latest|stable] [susfs_ref=<sha>] [ksu_ref=<sha>] — Fast ~60s SUSFS patch sandbox",
     "- /matrix [both|latest|stable] — Fast ROM x Manager x SUSFS compatibility matrix",
     "- /id — Show your numeric Telegram User ID (for TELEGRAM_ADMIN_CHAT_ID)",
     "",
     "Quick dispatch:",
-    "- /aospa [ksu|ksu-next|sukisu|bakasu] [susfs=stable] [nomount=stable] [droidspaces] [lto=full] [scope=image-only] [kconfig=ntsync,mglru] [tweaks] [nohash] [draft]",
+    "- /aospa [ksu|ksu-next|sukisu|bakasu|kowsu] [susfs=stable] [nomount=stable] [droidspaces] [lto=full] [scope=image-only] [kconfig=ntsync,mglru] [tweaks] [nohash] [draft]",
     "- /lkm [ksu|ksu-next|sukisu|bakasu|kowx|nomount-only|all] [branch=calcite|beryl|vauxite] [nomount=true|false] [ref=<sha|uname>] [draft]",
     "- /aosp <rom> [same options as /aospa]",
     `  ROMs: ${AOSP_SOURCES.join(", ")}`,
@@ -3721,6 +3743,9 @@ function parseTestSusfsCommand(rest) {
     "sukisu-nova": "sukisu-nova",
     baka: "bakasu",
     bakasu: "bakasu",
+    kowsu: "kowsu",
+    kowx: "kowsu",
+    kowx712: "kowsu",
   };
   const validSources = new Set(["aospa-shadedark", ...AOSP_SOURCES, "bouquet", "melt"]);
 

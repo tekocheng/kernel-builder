@@ -29,6 +29,7 @@ class ManageRootManagerTests(unittest.TestCase):
             ".github/workflows/build-aospa-lkm.yml",
             ".github/actions/build-menu-kernel/action.yml",
             "docs/index.html",
+            "docs/app.js",
             "bot/worker.js",
         ):
             src = ROOT / rel
@@ -70,6 +71,8 @@ class ManageRootManagerTests(unittest.TestCase):
             self.assertNotIn(".github/workflows/build-custom.yml", res["touched_files"])
             self.assertIn("config/aospa-lkm.json", res["touched_files"])
             self.assertIn(".github/workflows/build-aospa-lkm.yml", res["touched_files"])
+            self.assertIn("docs/app.js", res["touched_files"])
+            self.assertIn("bot/worker.js", res["touched_files"])
 
             mgrs = json.loads((repo_copy / "config" / "managers.json").read_text(encoding="utf-8"))
             self.assertIn("wildksu", mgrs)
@@ -78,10 +81,83 @@ class ManageRootManagerTests(unittest.TestCase):
             aospa_txt = (repo_copy / ".github" / "workflows" / "build-aospa.yml").read_text(encoding="utf-8")
             self.assertIn("build_wildksu:", aospa_txt)
             self.assertIn("BUILD_WILDKSU:", aospa_txt)
+            self.assertLess(
+                aospa_txt.index("build_wildksu:"),
+                aospa_txt.index("manager_ref:"),
+                "New manager checkbox must be grouped before manager_ref (not after build_boot_img)",
+            )
             ab_txt = (repo_copy / ".github" / "workflows" / "auto-build.yml").read_text(encoding="utf-8")
             self.assertIn("- wildksu", ab_txt)
             menu_txt = (repo_copy / ".github" / "actions" / "build-menu-kernel" / "action.yml").read_text(encoding="utf-8")
             self.assertIn("Build WildKSU + SUSFS", menu_txt)
+
+            node = shutil.which("node")
+            if node:
+                worker_copy = repo_copy / "bot" / "worker.js"
+                chk = subprocess.run([node, "--check", str(worker_copy)], capture_output=True, text=True)
+                self.assertEqual(chk.returncode, 0, chk.stderr)
+                app_chk = subprocess.run([node, "--check", str(repo_copy / "docs" / "app.js")], capture_output=True, text=True)
+                self.assertEqual(app_chk.returncode, 0, app_chk.stderr)
+
+                probe_js = (
+                    f"import * as w from {json.dumps(worker_copy.as_uri())}; "
+                    "console.log(JSON.stringify({"
+                    "presets: w.BUILD_PRESETS, "
+                    "managers: w.MANAGERS, "
+                    "quick: w.parseQuickCommand('aospa', 'wild'), "
+                    "dryrun: w.parseDryRunCommand('aospa wksu'), "
+                    "rebuild: w.parseRebuildCommand('v1 manager=wild'), "
+                    "lkm: w.parseLkmCommand('wildksu')"
+                    "}));"
+                )
+                run_res = subprocess.run([node, "--input-type=module", "-e", probe_js], capture_output=True, text=True)
+                self.assertEqual(run_res.returncode, 0, run_res.stderr)
+                parsed = json.loads(run_res.stdout)
+                cfg_presets = json.loads((repo_copy / "config" / "presets.json").read_text(encoding="utf-8"))["presets"]
+                self.assertEqual(parsed["presets"], cfg_presets)
+                self.assertEqual(parsed["quick"]["inputs"]["build_wildksu"], "true")
+                self.assertEqual(parsed["dryrun"]["inputs"]["manager"], "wildksu")
+                self.assertEqual(parsed["rebuild"]["inputs"]["override_manager"], "wildksu")
+                self.assertEqual(parsed["lkm"]["inputs"]["ksu_variant"], "WildKSU")
+
+    def test_kowsu_manager_and_bot_presets_sync_end_to_end(self) -> None:
+        mgrs = json.loads((ROOT / "config" / "managers.json").read_text(encoding="utf-8"))
+        self.assertIn("kowsu", mgrs)
+        kowsu = mgrs["kowsu"]
+        self.assertEqual(kowsu["display"], "KowSU")
+        self.assertEqual(kowsu["repo"], "KOWX712/KernelSU")
+        self.assertEqual(kowsu["ref"], "master")
+        self.assertEqual(kowsu["apk"], "https://t.me/kowsu_build")
+        self.assertFalse(kowsu["susfs"])
+
+        node = shutil.which("node")
+        if node:
+            worker = ROOT / "bot" / "worker.js"
+            probe_js = (
+                f"import * as w from {json.dumps(worker.as_uri())}; "
+                "const menu = w.renderMenu({ kind: 'p', m: 31, s: 'l', nm: 'n', d: 0, l: 't', sc: 'm', h: 1, dr: 0, tw: 0, k: 0 }); "
+                "console.log(JSON.stringify({"
+                "quickAospa: w.parseQuickCommand('aospa', 'kowsu'), "
+                "quickAosp: w.parseQuickCommand('aosp', 'evolutionx kowx'), "
+                "dryrun: w.parseDryRunCommand('aospa kowsu'), "
+                "lkm: w.parseLkmCommand('kowsu'), "
+                "toggled: w.applyStateAction({ kind: 'p', m: 1, s: 'l', nm: 'n', d: 0, l: 't', sc: 'i', h: 1, dr: 0, tw: 0, k: 0 }, 'm16'), "
+                "decoded: w.decodeState(w.encodeState({ kind: 'p', m: 31, s: 'l', nm: 'n', d: 0, l: 't', sc: 'm', h: 1, dr: 0, tw: 0, k: 0 }, 'go')), "
+                "callbacks: menu.reply_markup.inline_keyboard.flat().map((b) => b.callback_data).filter(Boolean)"
+                "}));"
+            )
+            run_res = subprocess.run([node, "--input-type=module", "-e", probe_js], capture_output=True, text=True)
+            self.assertEqual(run_res.returncode, 0, run_res.stderr)
+            out = json.loads(run_res.stdout)
+            self.assertEqual(out["quickAospa"]["inputs"]["build_kowsu"], "true")
+            self.assertEqual(out["quickAosp"]["inputs"]["build_kowsu"], "true")
+            self.assertEqual(out["dryrun"]["inputs"]["manager"], "kowsu")
+            self.assertEqual(out["lkm"]["inputs"]["ksu_variant"], "KOWX712")
+            self.assertEqual(out["toggled"]["m"], 17)
+            self.assertIsNotNone(out["decoded"])
+            self.assertEqual(out["decoded"]["state"]["m"], 31)
+            for cb in out["callbacks"]:
+                self.assertLessEqual(len(cb.encode("utf-8")), 64, cb)
 
     def test_rejects_broken_setup_script_and_duplicate_alias(self) -> None:
         with tempfile.TemporaryDirectory() as td:

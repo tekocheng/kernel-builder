@@ -41,6 +41,7 @@ on:
           - kernelsu-next
           - sukisu-nova
           - bakasu
+          - kowsu
       manager_ref:
         description: "Optional manager branch, tag, or commit override"
         type: string

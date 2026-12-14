@@ -7,7 +7,9 @@
     "susfs": false
   },
   "kernelsu": {
-    "aliases": ["ksu"],
+    "aliases": [
+      "ksu"
+    ],
     "display": "KernelSU",
     "repo": "tiann/KernelSU",
     "apk": "https://t.me/KernelSU_group/3234",
@@ -17,7 +19,10 @@
     "notes": "Official KernelSU. SUSFS is the gki-android12-5.10 kernel patch plus 10_enable_susfs_for_ksu.patch from the same commit."
   },
   "kernelsu-next": {
-    "aliases": ["ksunext", "next"],
+    "aliases": [
+      "ksunext",
+      "next"
+    ],
     "display": "KernelSU-Next",
     "repo": "pershoot/KernelSU-Next",
     "apk": "https://t.me/ksunext_ci",
@@ -27,7 +32,11 @@
     "notes": "Always built from pershoot's dev-susfs fork. That branch already carries manager-side KSU_SUSFS, so the official SUSFS patch is not needed (it did not apply to KernelSU-Next's own dev)."
   },
   "sukisu-nova": {
-    "aliases": ["sukisu", "suki", "nova"],
+    "aliases": [
+      "sukisu",
+      "suki",
+      "nova"
+    ],
     "display": "SukiSU Nova",
     "repo": "SukiSU-Nova/SukiSU-Nova",
     "apk": "https://t.me/Sukiksu/7114",
@@ -38,7 +47,9 @@
     "notes": "SUSFS builds check out the builtin branch, which already carries manager-side KSU_SUSFS."
   },
   "bakasu": {
-    "aliases": ["baka"],
+    "aliases": [
+      "baka"
+    ],
     "display": "BakaSU",
     "repo": "Baka-SU/BakaSU",
     "apk": "https://t.me/BakaSU_Grp/4",
@@ -46,5 +57,18 @@
     "setup": "kernel/setup.sh",
     "susfs": true,
     "notes": "Official main already contains manager-side KSU_SUSFS."
+  },
+  "kowsu": {
+    "aliases": [
+      "kowx",
+      "kowx712"
+    ],
+    "display": "KowSU",
+    "repo": "KOWX712/KernelSU",
+    "apk": "https://t.me/kowsu_build",
+    "ref": "master",
+    "setup": "kernel/setup.sh",
+    "susfs": false,
+    "notes": "KOWX712 KernelSU fork (master). Built without SUSFS unless a SUSFS-enabled ref is specified."
   }
 }
