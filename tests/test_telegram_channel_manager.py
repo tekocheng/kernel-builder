@@ -519,7 +519,10 @@ class TelegramChannelManagerTests(unittest.TestCase):
 
         const parsed = {
           editNote: w.parseEditCaptionCommand('marble-aospa-r40 Hotfix WiFi driver'),
+          editProseWords: w.parseEditCaptionCommand('marble-aospa-r40 Clear Dalvik cache and fix audio sync'),
           editSync: w.parseEditCaptionCommand('marble-aospa-r40 --sync'),
+          editSyncBareDry: w.parseEditCaptionCommand('marble-aospa-r40 --sync dry'),
+          editBareDryOnly: w.parseEditCaptionCommand('marble-aospa-r40 dry'),
           editClear: w.parseEditCaptionCommand('marble-aospa-r40 --clear --dry'),
           editGithubBlocked: w.parseEditCaptionCommand('marble-aospa-r40 see https://github.com/a/b'),
           editProtected: w.parseEditCaptionCommand('telegram-channel-state hello'),
@@ -623,7 +626,17 @@ class TelegramChannelManagerTests(unittest.TestCase):
             self.assertEqual(set(p["inputs"].keys()) - declared, set())
 
         self.assertEqual(out["parsed"]["editNote"]["inputs"]["note"], "Hotfix WiFi driver")
+        self.assertEqual(out["parsed"]["editProseWords"]["inputs"]["action"], "edit-caption")
+        self.assertEqual(out["parsed"]["editProseWords"]["inputs"]["clear_note"], "false")
+        self.assertEqual(
+            out["parsed"]["editProseWords"]["inputs"]["note"],
+            "Clear Dalvik cache and fix audio sync",
+        )
         self.assertEqual(out["parsed"]["editSync"]["inputs"]["action"], "sync-caption")
+        self.assertEqual(out["parsed"]["editSyncBareDry"]["inputs"]["action"], "sync-caption")
+        self.assertEqual(out["parsed"]["editSyncBareDry"]["inputs"]["dry_run"], "true")
+        self.assertEqual(out["parsed"]["editBareDryOnly"]["inputs"]["action"], "sync-caption")
+        self.assertEqual(out["parsed"]["editBareDryOnly"]["inputs"]["dry_run"], "true")
         self.assertEqual(out["parsed"]["editClear"]["inputs"]["clear_note"], "true")
         self.assertEqual(out["parsed"]["editClear"]["inputs"]["dry_run"], "true")
         self.assertIn("error", out["parsed"]["editGithubBlocked"])
@@ -640,6 +653,112 @@ class TelegramChannelManagerTests(unittest.TestCase):
         self.assertEqual(dispatches[1]["body"]["inputs"]["action"], "repin-index")
         self.assertEqual(dispatches[2]["body"]["inputs"]["action"], "remove-slot")
         self.assertEqual(dispatches[2]["body"]["inputs"]["slot"], "marble-aospa-multi-r41")
+
+    def test_refresh_index_and_remove_slot_resolve_username_and_tracked_topics(self) -> None:
+        mock_tg = _MockTelegramServer()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                state_path = Path(td) / "state.json"
+                store = tcm.LocalFileStateStore(state_path)
+                tcm.handle_record_promote(
+                    store,
+                    tag="marble-aospa-multi-r80",
+                    posts=[
+                        {
+                            "chat_id": "-100999888777",
+                            "chat_username": "cloudpeople_builds",
+                            "topic_id": "42",
+                            "message_id": 310,
+                            "kind": "document",
+                            "file": "marble-aospa-multi-20261214.zip",
+                            "device": "marble",
+                            "source": "aospa-shadedark",
+                            "variant": "multi",
+                            "title": "marble-AOSPA-multi",
+                        }
+                    ],
+                    pin_mode="index",
+                    token="123:TOK",
+                    api_base=mock_tg.base_url,
+                )
+                mock_tg.calls.clear()
+
+                # Default refresh with fallback TELEGRAM_CHAT_ID=@username must update the existing
+                # numeric+topic target instead of spawning a duplicate empty "@cloudpeople_builds" target.
+                res = tcm.handle_refresh_index(
+                    store,
+                    chat_id="",
+                    fallback_chat_id="@cloudpeople_builds",
+                    token="123:TOK",
+                    api_base=mock_tg.base_url,
+                )
+                self.assertEqual(len(res["results"]), 1)
+                self.assertEqual(res["results"][0]["target"], "-100999888777:42")
+                self.assertEqual([c["method"] for c in mock_tg.calls], ["editMessageText"])
+                self.assertIn("https://t.me/cloudpeople_builds/42/310", mock_tg.calls[0]["payload"]["text"])
+                saved = json.loads(state_path.read_text(encoding="utf-8"))
+                self.assertEqual(list(saved["targets"].keys()), ["-100999888777:42"])
+
+                # Explicit @username targeting on refresh-index and remove-slot must resolve to the tracked target.
+                mock_tg.calls.clear()
+                res_explicit = tcm.handle_refresh_index(
+                    store,
+                    chat_id="@CLOUDPEOPLE_BUILDS",
+                    token="123:TOK",
+                    api_base=mock_tg.base_url,
+                )
+                self.assertEqual(res_explicit["results"][0]["target"], "-100999888777:42")
+
+                rm = tcm.handle_remove_slot(
+                    store,
+                    slot="marble-aospa-multi-r80",
+                    chat_id="@cloudpeople_builds",
+                    token="123:TOK",
+                    api_base=mock_tg.base_url,
+                )
+                self.assertEqual(len(rm["removed"]), 1)
+                self.assertEqual(rm["removed"][0]["target"], "-100999888777:42")
+        finally:
+            mock_tg.close()
+
+    def test_multi_zip_lkm_variant_inference_and_long_note_caption_clamping(self) -> None:
+        self.assertEqual(
+            tcm.infer_variant_from_release(
+                "AOSPA LKM (calcite) - KernelSU-Next + NoMount",
+                "NoMount-marble-calcite-20261214.zip",
+                "aospa-lkm",
+            ),
+            "nomount",
+        )
+        self.assertEqual(
+            tcm.infer_variant_from_release(
+                "AOSPA LKM (calcite) - All",
+                "KernelSU-LKM-marble-calcite-KOWX712-20261214.zip",
+                "aospa-lkm",
+            ),
+            "kowsu",
+        )
+
+        # Very long custom_note must be clamped so Telegram editMessageCaption stays <= 1020 UTF-16 units.
+        rel = {
+            "tag_name": "marble-aospa-r99",
+            "name": "marble-AOSPA-KowSU",
+            "draft": False,
+            "prerelease": False,
+            "body": "Kernel `uname` | `5.10.226-calcite-g1234567`\n",
+            "assets": [{"name": "marble-aospa-kowsu-20261214.zip"}],
+        }
+        long_note = ("Fixed scheduler & GPU thermal throttling <test> " * 35).strip()
+        caption = tcm.render_promote_caption(
+            "marble-aospa-r99",
+            rel,
+            zip_name="marble-aospa-kowsu-20261214.zip",
+            sha256="a" * 64,
+            note=long_note,
+        )
+        self.assertLessEqual(tcm.u16len(caption), 1020)
+        self.assertIn("Note:", caption)
+        self.assertIn("a" * 64, caption)
 
 
 if __name__ == "__main__":

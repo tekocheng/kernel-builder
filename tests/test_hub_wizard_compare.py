@@ -219,6 +219,22 @@ class TestHubWizardCompare(unittest.TestCase):
         codes = {w["code"] for w in res["warnings"]}
         self.assertEqual(codes, {"kmi_regression", "image_growth", "zip_growth"})
 
+    def test_kowsu_manager_filter_and_kowx_alias_matching(self):
+        res = run_node_json(
+            """
+            return {
+              managers: hub.MANAGERS,
+              matchKowsu: hub.matchManager("marble-aospa-kowsu-20261214.zip", "KowSU"),
+              matchKowx: hub.matchManager("kernelsu-lkm-marble-calcite-kowx712-20261214.zip", "KowSU"),
+              matchOther: hub.matchManager("marble-aospa-bakasu-20261214.zip", "KowSU"),
+            };
+            """
+        )
+        self.assertIn("KowSU", res["managers"])
+        self.assertTrue(res["matchKowsu"])
+        self.assertTrue(res["matchKowx"])
+        self.assertFalse(res["matchOther"])
+
 
 if __name__ == "__main__":
     unittest.main()

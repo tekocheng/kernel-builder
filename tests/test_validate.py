@@ -143,7 +143,7 @@ class WorkflowConsistencyTests(unittest.TestCase):
                     continue
                 self.assertNotRegex(
                     stripped,
-                    r"^(?:export|local)\s+[A-Za-z_][A-Za-z0-9_]*=\"?\$\(",
+                    r"^(?:export|local|readonly)\s+[A-Za-z_][A-Za-z0-9_]*=.*\$\(",
                     f"{script.name}:{lineno} combines declaration/export with command substitution (SC2155)",
                 )
 

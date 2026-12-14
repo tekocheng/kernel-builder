@@ -3623,17 +3623,26 @@ export function parseEditCaptionCommand(rest) {
   }
 
   const tokens = tail.split(/\s+/).filter(Boolean);
+  const explicitDry = new Set(["--dry", "--dry-run", "dry_run"]);
+  const explicitSync = new Set(["--sync"]);
+  const explicitClear = new Set(["--clear", "--clear-note"]);
+  const bareFlagWords = new Set(["dry", "sync", "clear"]);
+  const allFlagOnly = tokens.every((tok) => {
+    const low = tok.toLowerCase();
+    return explicitDry.has(low) || explicitSync.has(low) || explicitClear.has(low) || bareFlagWords.has(low);
+  });
+
   let dry_run = "false";
   let clear_note = "false";
   let syncMode = false;
   const noteParts = [];
   for (const tok of tokens) {
     const low = tok.toLowerCase();
-    if (low === "--dry" || low === "dry_run") {
+    if (explicitDry.has(low) || (allFlagOnly && low === "dry")) {
       dry_run = "true";
-    } else if (low === "--sync" || low === "sync") {
+    } else if (explicitSync.has(low) || (allFlagOnly && low === "sync")) {
       syncMode = true;
-    } else if (low === "--clear" || low === "--clear-note" || low === "clear") {
+    } else if (explicitClear.has(low) || (allFlagOnly && low === "clear")) {
       clear_note = "true";
     } else {
       noteParts.push(tok);
@@ -3643,7 +3652,9 @@ export function parseEditCaptionCommand(rest) {
   if (note && PUBLIC_GITHUB_URL_RE.test(note)) {
     return { error: "Public channel notes cannot contain GitHub links." };
   }
-  const action = syncMode && !note && clear_note !== "true" ? "sync-caption" : "edit-caption";
+  const action = (syncMode || (!note && clear_note !== "true")) && !note && clear_note !== "true"
+    ? "sync-caption"
+    : "edit-caption";
   const label =
     action === "sync-caption"
       ? `Sync Channel Caption (${tag})${dry_run === "true" ? " (dry-run)" : ""}`
