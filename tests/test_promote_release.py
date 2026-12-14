@@ -247,50 +247,59 @@ class PromoteReleaseTests(unittest.TestCase):
             self.assertIn("Manager APK: https://t.me/KernelSU_group/3234", curl_log)
             self.assertNotIn("github.com", curl_log)
 
-        # 2. New <br>-formatted multi-manager release notes
+        # 2. New <br>-formatted multi-manager release notes match notify_telegram.sh multi layout
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04multi-new")
             rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
             rel["name"] = "marble-AOSPA-multi"
             rel["body"] = (
+                "| **Device** | `marble` (`marble` / `marblein`) |\n"
                 "| **Kernel `uname`** | `5.10.272-calcite-4512be1ce8-m228ad48b-d3c821dc3` |\n"
                 "| **Root Manager** | KernelSU-Next (`v1.0.9` · `6f53fa665f1c` · ver `33764`) · APK: [KernelSU-Next](https://t.me/ksunext_ci)<br>"
                 "SukiSU Nova (`v3.2.0` · `1439545f12bf` · ver `35192` · +SUSFS `v3.1.0` · `4bec532dd447` · ver `30007`) · APK: [SukiSU Nova](https://t.me/Sukiksu/7114) |\n"
+                "| **SUSFS** | `gki-android12-5.10` · `v2.4.0` · (`cfa08c385724`) |\n"
+                "| **Extra Patches** | NoMount (`v2.3.1 dcd77d031234`) · Droidspaces (`kabi-6_7_8+mq-1`) |\n"
+                "| **Build Stats** | duration `1h 43m 29s` · ccache `99.2%` (13913/14028 hits, 0.6 / 4.0 GB (14.97%)) |\n"
             )
             (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
             env.update({"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@publicchannel", "SEND_PUBLIC": "true"})
             proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
-            self.assertIn("Managers:\n", curl_log)
-            self.assertIn("- KernelSU-Next (v1.0.9 · 6f53fa665f1c · ver 33764) | APK: https://t.me/ksunext_ci", curl_log)
-            self.assertIn(
-                "- SukiSU Nova (v3.2.0 · 1439545f12bf · ver 35192 | +SUSFS: v3.1.0 · 4bec532dd447 · ver 30007) | APK: https://t.me/Sukiksu/7114",
-                curl_log,
-            )
+            self.assertIn("KernelSU-Next app: https://t.me/ksunext_ci (v1.0.9 · 33764)", curl_log)
+            self.assertIn("SukiSU Nova app: https://t.me/Sukiksu/7114 (v3.2.0 · 35192)", curl_log)
+            self.assertIn("SUSFS: v2.4.0 (cfa08c38)", curl_log)
+            self.assertIn("NoMount: v2.3.1 (dcd77d03)", curl_log)
+            self.assertIn("Droidspaces: kabi-6_7_8+mq-1", curl_log)
+            self.assertIn("Build: duration 1h 43m 29s · ccache 99.2% (13913/14028 hits, 0.6 / 4.0 GB (14.97%))", curl_log)
+            self.assertIn("\n\nInstall: flash this ZIP in recovery or a flasher app.", curl_log)
+            self.assertIn("#marble #aospa #ksunext #sukisu #menu #susfs #nomount #droidspaces", curl_log)
             self.assertNotIn(") , SukiSU Nova", curl_log)
             self.assertNotIn("kernelsu-next=", curl_log)
             self.assertNotIn("github.com", curl_log)
 
-        # 3. Legacy messy multi-manager release notes promoted cleanly without duplicate names
+        # 3. Legacy messy multi-manager release notes promoted cleanly in matching app-link layout
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04multi-legacy")
             rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
             rel["name"] = "marble-AOSPA-multi"
             rel["body"] = (
+                "| **Device** | `marble` (`marble` / `marblein`) |\n"
                 "| **Kernel `uname`** | `5.10.272-calcite-4512be1ce8-m228ad48b-d3c821dc3` |\n"
                 "| **Root Manager** | KernelSU-Next, SukiSU Nova (`kernelsu-next=6f53fa665f1c, sukisu-nova=1439545f12bf, sukisu-nova-susfs=4bec532dd447` · ver `kernelsu-next=33764,sukisu-nova=35192,sukisu-nova-susfs=30007`) · APK: [KernelSU-Next](https://t.me/ksunext_ci), [SukiSU Nova](https://t.me/Sukiksu/7114) |\n"
+                "| **SUSFS** | `gki-android12-5.10` · `v2.4.0` · (`cfa08c385724`) |\n"
             )
             (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
             env.update({"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@publicchannel", "SEND_PUBLIC": "true"})
             proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
-            self.assertIn("Managers:\n", curl_log)
-            self.assertIn("- KernelSU-Next (6f53fa665f1c · ver 33764) | APK: https://t.me/ksunext_ci", curl_log)
-            self.assertIn("- SukiSU Nova (1439545f12bf · ver 35192 | +SUSFS: 4bec532dd447 · ver 30007) | APK: https://t.me/Sukiksu/7114", curl_log)
+            self.assertIn("KernelSU-Next app: https://t.me/ksunext_ci (33764)", curl_log)
+            self.assertIn("SukiSU Nova app: https://t.me/Sukiksu/7114 (35192)", curl_log)
+            self.assertIn("SUSFS: v2.4.0 (cfa08c38)", curl_log)
+            self.assertIn("#marble #aospa #ksunext #sukisu #menu #susfs", curl_log)
             self.assertNotIn(") , SukiSU Nova", curl_log)
             self.assertNotIn("kernelsu-next=", curl_log)
             self.assertNotIn("github.com", curl_log)
