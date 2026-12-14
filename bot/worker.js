@@ -310,8 +310,6 @@ export const OPS_ACTIONS = [
       keep_latest: "0",
       dry_run: "true",
       prune_ccache: "true",
-      prune_releases: "false",
-      keep_releases_per_source: "5",
     },
   },
   {
@@ -323,8 +321,6 @@ export const OPS_ACTIONS = [
       keep_latest: "0",
       dry_run: "false",
       prune_ccache: "true",
-      prune_releases: "false",
-      keep_releases_per_source: "5",
     },
   },
   {

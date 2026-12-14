@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/prune_releases.py and cleanup.yml release retention."""
+"""Unit tests for scripts/prune_releases.py and clean-releases.yml release pruning."""
 
 from __future__ import annotations
 
@@ -84,13 +84,13 @@ class PruneReleasesTests(unittest.TestCase):
         md = pr.render_step_summary(live)
         self.assertIn("`marble/evolutionx`", md)
 
-    def test_cleanup_workflow_wires_prune_releases(self) -> None:
+    def test_cleanup_workflow_does_not_overlap_clean_releases(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "cleanup.yml").read_text(encoding="utf-8")
-        self.assertIn("prune_releases:", wf)
-        self.assertIn("keep_releases_per_source:", wf)
-        self.assertIn("RELEASE_RETENTION_KEEP", wf)
-        self.assertIn("scripts/prune_releases.py", wf)
-        self.assertIn("contents: write", wf)
+        self.assertNotIn("prune_releases:", wf)
+        self.assertNotIn("keep_releases_per_source:", wf)
+        self.assertNotIn("RELEASE_RETENTION_KEEP", wf)
+        self.assertNotIn("scripts/prune_releases.py", wf)
+        self.assertNotIn("contents: write", wf)
 
     def test_global_latest_mode_keeps_only_github_latest_and_protected_tags(self) -> None:
         releases = [
