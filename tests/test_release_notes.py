@@ -311,6 +311,104 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertIn("Resource not accessible by integration|HTTP 403", pub_action)
         self.assertIn('--target "${fallback_target}"', pub_action)
 
+    def test_renders_ksu_tags_and_clean_multi_manager_cell(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            art = tmp / "artifacts"
+            (art / "single").mkdir(parents=True)
+            (art / "multi").mkdir(parents=True)
+            (art / "pzqqt").mkdir(parents=True)
+
+            (art / "single" / "build-manifest.json").write_text(
+                json.dumps(
+                    {
+                        "device": {"key": "marble", "name1": "marble", "name2": "marblein"},
+                        "source": {"display": "AOSPA", "rom": "PA", "repository": "o/r", "requested_revision": "calcite", "commit": "a" * 40},
+                        "manager": {
+                            "key": "kernelsu",
+                            "display": "KernelSU",
+                            "tag": "v3.3.2",
+                            "commit": "fdd2012b81180000000000000000000000000000",
+                            "version": "32767",
+                        },
+                        "features": {"susfs": False},
+                        "toolchain": {"name": "android-r596125"},
+                        "build": {"scope": "image-only", "lto": "thin", "kernel_release": "5.10.272-calcite"},
+                        "artifacts": [{"name": "marble-aospa-kernelsu.zip", "size_bytes": 22 * 1024 * 1024, "sha256": "1" * 64}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (art / "multi" / "build-manifest.json").write_text(
+                json.dumps(
+                    {
+                        "device": {"key": "marble", "name1": "marble", "name2": "marblein"},
+                        "source": {"display": "AOSPA", "rom": "PA", "repository": "o/r", "requested_revision": "calcite", "commit": "a" * 40},
+                        "manager": {
+                            "key": "kernelsu-next,sukisu-nova",
+                            "display": "KernelSU-Next, SukiSU Nova",
+                            "tag": "kernelsu-next=v1.0.9,sukisu-nova=v3.2.0,sukisu-nova-susfs=v3.1.0",
+                            "commit": "kernelsu-next=6f53fa665f1c0000000000000000000000000000,"
+                            "sukisu-nova=1439545f12bf0000000000000000000000000000,"
+                            "sukisu-nova-susfs=4bec532dd4470000000000000000000000000000",
+                            "version": "kernelsu-next=33764,sukisu-nova=35192,sukisu-nova-susfs=30007",
+                        },
+                        "features": {"susfs": True, "susfs_branch": "gki-android12-5.10"},
+                        "toolchain": {"name": "android-r596125"},
+                        "build": {"scope": "image-only", "lto": "thin", "kernel_release": "5.10.272-calcite", "menu_variants": "`kernelsu-next.p`"},
+                        "artifacts": [{"name": "marble-aospa-multi.zip", "size_bytes": 45 * 1024 * 1024, "sha256": "2" * 64}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (art / "pzqqt" / "pzqqt-manifest.json").write_text(
+                json.dumps(
+                    {
+                        "variant_label": "Melt",
+                        "rom": "HyperOS",
+                        "kernel_repository": "Pzqqt/android_kernel_xiaomi_marble",
+                        "kernel_ref": "melt",
+                        "short_sha": "abc123def456",
+                        "kernel_release": "5.10.275-Glow",
+                        "ksu_repo": "tiann/KernelSU",
+                        "ksu_ref": "main",
+                        "ksu_tag": "v3.3.2",
+                        "ksu_commit": "bbbbbbbbbbbb",
+                        "ksu_version": "32767",
+                        "ksu_susfs_tag": "v3.2.0",
+                        "ksu_susfs_commit": "019a3c0103a8",
+                        "ksu_susfs_version": "32598",
+                        "susfs_included": True,
+                        "ak3_repo": "Pzqqt/AnyKernel3",
+                        "ak3_ref": "Marble-Melt",
+                        "zip_name": "Melt-marble.zip",
+                        "zip_size_bytes": 40 * 1024 * 1024,
+                        "zip_sha256": "3" * 64,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out = tmp / "notes.md"
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--artifacts-dir", str(art), "--output", str(out)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            md = out.read_text(encoding="utf-8")
+            self.assertIn(
+                "KernelSU (`v3.3.2` · `fdd2012b8118` · ver `32767`) · APK: [KernelSU](https://t.me/KernelSU_group/3234)",
+                md,
+            )
+            self.assertIn(
+                "KernelSU-Next (`v1.0.9` · `6f53fa665f1c` · ver `33764`) · APK: [KernelSU-Next](https://t.me/ksunext_ci)<br>"
+                "SukiSU Nova (`v3.2.0` · `1439545f12bf` · ver `35192` · +SUSFS `v3.1.0` · `4bec532dd447` · ver `30007`) · APK: [SukiSU Nova](https://t.me/Sukiksu/7114)",
+                md,
+            )
+            self.assertNotIn("kernelsu-next=6f53fa665f1c", md)
+            self.assertIn("`tiann/KernelSU@main` (`v3.3.2` · `bbbbbbbbbbbb` · ver `32767`) · +SUSFS pin `v3.2.0` · `019a3c0103a8` · ver `32598`", md)
+
 
 if __name__ == "__main__":
     unittest.main()

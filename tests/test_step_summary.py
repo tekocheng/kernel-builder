@@ -94,7 +94,10 @@ class StepSummaryTests(unittest.TestCase):
             self.assertIn(f"### {zip_name}", md)
             self.assertIn("| Field | Value |", md)
             self.assertIn("`image-menu`", md)
-            self.assertIn("kernelsu=aaaaaaaaaaaa, kernelsu-susfs=019a3c0103a8", md)
+            self.assertIn(
+                "| **Root Manager** | KernelSU (`aaaaaaaaaaaa` · ver `32700` · +SUSFS `019a3c0103a8` · ver `32620`) |",
+                md,
+            )
             self.assertIn("`v2.4.0`", md)
             self.assertIn("NoMount (`dev`) · Droidspaces (`gki-kabi`)", md)
             self.assertIn("Extra Kconfig (`bbr`, 5/5 kept)", md)

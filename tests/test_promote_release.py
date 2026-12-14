@@ -226,6 +226,109 @@ class PromoteReleaseTests(unittest.TestCase):
             self.assertIn("NoMount-marble-calcite-v2.3.1.zip", curl_log)
             self.assertNotIn("github.com", curl_log)
 
+    def test_promotes_single_and_multi_manager_with_tags_apk_links_and_clean_layout(self) -> None:
+        # 1. Single manager with tag + Telegram APK link
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04single-ksu")
+            rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
+            rel["name"] = "marble-AOSPA-kernelsu"
+            rel["body"] = (
+                "| **Kernel `uname`** | `5.10.272-calcite-4512be1ce8-m61b331ee-d3c821dc3` |\n"
+                "| **Root Manager** | KernelSU (`v3.3.2` · `fdd2012b8118` · ver `32767`) · APK: [KernelSU](https://t.me/KernelSU_group/3234) |\n"
+                "| **SUSFS** | `gki-android12-5.10` · `v2.4.0` · (`cfa08c385724`) |\n"
+            )
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            env.update({"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@publicchannel", "SEND_PUBLIC": "true"})
+            proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertIn("Manager: KernelSU (v3.3.2 · fdd2012b8118 · ver 32767)", curl_log)
+            self.assertIn("Manager APK: https://t.me/KernelSU_group/3234", curl_log)
+            self.assertNotIn("github.com", curl_log)
+
+        # 2. New <br>-formatted multi-manager release notes
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04multi-new")
+            rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
+            rel["name"] = "marble-AOSPA-multi"
+            rel["body"] = (
+                "| **Kernel `uname`** | `5.10.272-calcite-4512be1ce8-m228ad48b-d3c821dc3` |\n"
+                "| **Root Manager** | KernelSU-Next (`v1.0.9` · `6f53fa665f1c` · ver `33764`) · APK: [KernelSU-Next](https://t.me/ksunext_ci)<br>"
+                "SukiSU Nova (`v3.2.0` · `1439545f12bf` · ver `35192` · +SUSFS `v3.1.0` · `4bec532dd447` · ver `30007`) · APK: [SukiSU Nova](https://t.me/Sukiksu/7114) |\n"
+            )
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            env.update({"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@publicchannel", "SEND_PUBLIC": "true"})
+            proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertIn("Managers:\n", curl_log)
+            self.assertIn("- KernelSU-Next (v1.0.9 · 6f53fa665f1c · ver 33764) | APK: https://t.me/ksunext_ci", curl_log)
+            self.assertIn(
+                "- SukiSU Nova (v3.2.0 · 1439545f12bf · ver 35192 | +SUSFS: v3.1.0 · 4bec532dd447 · ver 30007) | APK: https://t.me/Sukiksu/7114",
+                curl_log,
+            )
+            self.assertNotIn(") , SukiSU Nova", curl_log)
+            self.assertNotIn("kernelsu-next=", curl_log)
+            self.assertNotIn("github.com", curl_log)
+
+        # 3. Legacy messy multi-manager release notes promoted cleanly without duplicate names
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04multi-legacy")
+            rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
+            rel["name"] = "marble-AOSPA-multi"
+            rel["body"] = (
+                "| **Kernel `uname`** | `5.10.272-calcite-4512be1ce8-m228ad48b-d3c821dc3` |\n"
+                "| **Root Manager** | KernelSU-Next, SukiSU Nova (`kernelsu-next=6f53fa665f1c, sukisu-nova=1439545f12bf, sukisu-nova-susfs=4bec532dd447` · ver `kernelsu-next=33764,sukisu-nova=35192,sukisu-nova-susfs=30007`) · APK: [KernelSU-Next](https://t.me/ksunext_ci), [SukiSU Nova](https://t.me/Sukiksu/7114) |\n"
+            )
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            env.update({"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@publicchannel", "SEND_PUBLIC": "true"})
+            proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertIn("Managers:\n", curl_log)
+            self.assertIn("- KernelSU-Next (6f53fa665f1c · ver 33764) | APK: https://t.me/ksunext_ci", curl_log)
+            self.assertIn("- SukiSU Nova (1439545f12bf · ver 35192 | +SUSFS: 4bec532dd447 · ver 30007) | APK: https://t.me/Sukiksu/7114", curl_log)
+            self.assertNotIn(") , SukiSU Nova", curl_log)
+            self.assertNotIn("kernelsu-next=", curl_log)
+            self.assertNotIn("github.com", curl_log)
+
+        # 4. GitHub APK fallback links are strictly stripped from public captions
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04gh-strip")
+            rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
+            rel["body"] = (
+                "| **Root Manager** | CustomSU (`v1.0.0` · `deadbeef1234`) · APK: [CustomSU](https://github.com/owner/custom/releases) |\n"
+            )
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            env.update({"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@publicchannel", "SEND_PUBLIC": "true"})
+            proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertIn("Manager: CustomSU (v1.0.0 · deadbeef1234)", curl_log)
+            self.assertNotIn("github.com", curl_log)
+
+        # 5. LKM release gets Manager APK link from config/managers.json without leaking github.com
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04lkm-apk")
+            rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
+            rel["body"] = (
+                "- **Vermagic:** `5.10.272-calcite-4512be1ce8`\n"
+                "- **KernelSU:** `KernelSU-Official v3.3.2` (`32767`)\n"
+            )
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            env.update({"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@publicchannel", "SEND_PUBLIC": "true"})
+            proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "lkm-calcite-r12"], capture_output=True, text=True, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertIn("KernelSU: KernelSU-Official v3.3.2 (32767)", curl_log)
+            self.assertIn("Manager APK: https://t.me/KernelSU_group/3234", curl_log)
+            self.assertNotIn("github.com", curl_log)
+
 
 if __name__ == "__main__":
     unittest.main()

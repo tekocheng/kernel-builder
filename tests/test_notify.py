@@ -1101,6 +1101,61 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertFalse((tmp / "args.txt").exists(), "Must not call Telegram API when admin ID is missing")
 
+    def test_manager_tags_shown_for_single_and_multi_builds(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            rel = self.make_release(tmp).parent
+            (rel / "manager-tag.txt").write_text("v3.3.2\n", encoding="utf-8")
+            (rel / "manager-version.txt").write_text("32767\n", encoding="utf-8")
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="success",
+                SEND_ZIP="false",
+                MANAGER="kernelsu",
+                MANAGERS_JSON=self.managers_file(tmp),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("KernelSU app: https://example.invalid/ksu (v3.3.2 · 32767)", (tmp / "args.txt").read_text())
+
+            multi = Path(d) / "multi"
+            multi.mkdir()
+            m_rel = self.make_release(multi).parent
+            m_cfg = multi / "managers.json"
+            m_cfg.write_text(
+                json.dumps(
+                    {
+                        "kernelsu-next": {"display": "KernelSU-Next", "repo": "o/next", "apk": "https://t.me/ksunext_ci"},
+                        "sukisu-nova": {"display": "SukiSU Nova", "repo": "o/nova", "apk": "https://t.me/Sukiksu/7114"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (m_rel / "manager-tag.txt").write_text(
+                "kernelsu-next=v1.0.9,sukisu-nova=v3.2.0,sukisu-nova-susfs=v3.1.0\n",
+                encoding="utf-8",
+            )
+            (m_rel / "manager-version.txt").write_text(
+                "kernelsu-next=33764,sukisu-nova=35192,sukisu-nova-susfs=30007\n",
+                encoding="utf-8",
+            )
+            res2 = self.run_script(
+                multi,
+                JOB_STATUS="success",
+                BUILD_SCOPE="image-menu",
+                SEND_ZIP="false",
+                MANAGER="kernelsu-next,sukisu-nova",
+                MANAGERS_JSON=str(m_cfg),
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="1",
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            args2 = (multi / "args.txt").read_text()
+            self.assertIn("KernelSU-Next app: https://t.me/ksunext_ci (v1.0.9 · 33764)", args2)
+            self.assertIn("SukiSU Nova app: https://t.me/Sukiksu/7114 (v3.2.0 · 35192)", args2)
+            self.assertIn("SukiSU Nova (+SUSFS pin): v3.1.0 · 30007", args2)
+
 
 if __name__ == "__main__":
     unittest.main()

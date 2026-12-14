@@ -280,6 +280,7 @@ class AospaLkmTests(unittest.TestCase):
             self.assertNotIn("github.com", pc, "Public channel caption must not include GitHub links")
             self.assertIsNone(emoji_re.search(pc))
         self.assertIn("32400", pub_calls[0])
+        self.assertIn("Manager APK: https://t.me/KernelSU_group/3234", pub_calls[0])
         self.assertIn("github.com/tekocheng/kernel-builder/actions/runs/999", adm_calls[0])
 
         # Failure goes strictly to admin chat, never public channel
