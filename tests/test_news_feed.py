@@ -801,6 +801,89 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "empty"):
                 nf.run_announce_action(announce_text="\U0001f525", announce_target="news")
 
+    def test_per_page_expansion_never_backfills_and_kernel_org_branch_updates_still_post(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cfg_path = tmp / "news.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "defaults": {"max_posts_per_run": 2, "auto_directory": False},
+                        "feeds": [
+                            {"id": "kernelsu", "type": "github_release", "repo": "tiann/KernelSU", "title": "KernelSU Update", "enabled": True, "hashtags": ["#KernelSU"]},
+                            {"id": "kernel-org", "type": "rss", "url": "https://www.kernel.org/feeds/kdist.xml", "title": "Linux Kernel Update", "format_style": "kernel_org", "enabled": True, "hashtags": ["#KernelOrg"]},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            store = nf.FileStateStore(tmp / "state.json")
+            store.save(
+                {
+                    "v": 1,
+                    "feeds": {
+                        "kernelsu": {"seen_ids": ["rel:v3.3.2", "rel:v3.3.1"], "last_id": "rel:v3.3.2"},
+                        "kernel-org": {
+                            "seen_ids": ["rss:kernel.org,mainline,7.4-rc7,2026-12-13", "rss:kernel.org,longterm,6.6.165,2026-12-14"],
+                            "last_id": "rss:kernel.org,mainline,7.4-rc7,2026-12-13",
+                        },
+                    },
+                }
+            )
+
+            def mk_rel(tag: str) -> dict[str, Any]:
+                return {"tag_name": tag, "draft": False, "prerelease": False, "published_at": "2026-12-16T00:00:00Z", "html_url": f"https://example.org/{tag}", "assets": []}
+
+            korg_xml = b"""<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel><title>Latest Linux Kernel Versions</title>
+  <item>
+    <title>7.4-rc7: mainline</title>
+    <link>https://www.kernel.org/</link>
+    <description>&lt;table&gt;&lt;tr&gt;&lt;th&gt;Version:&lt;/th&gt;&lt;td&gt;7.4-rc7 (mainline)&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</description>
+    <guid>kernel.org,mainline,7.4-rc7,2026-12-13</guid>
+  </item>
+  <item>
+    <title>6.6.166: longterm</title>
+    <link>https://www.kernel.org/</link>
+    <description>&lt;table&gt;&lt;tr&gt;&lt;th&gt;Version:&lt;/th&gt;&lt;td&gt;6.6.166 (longterm)&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</description>
+    <guid>kernel.org,longterm,6.6.166,2026-12-16</guid>
+  </item>
+</channel></rss>
+"""
+            # 1. Expanded per_page reveals v3.0.0 & v2.1.2 below already-seen v3.3.2 -> MUST NOT backfill.
+            # Meanwhile kernel.org publishes 6.6.166 below unchanged mainline 7.4-rc7 -> MUST post 6.6.166!
+            posted: list[str] = []
+            res1 = nf.run_news_feed(
+                config_path=cfg_path,
+                state_store=store,
+                bot_token="123:TOK",
+                targets=[("@chan", "")],
+                api_getter=lambda u, headers=None: json.dumps([mk_rel("v3.3.2"), mk_rel("v3.3.1"), mk_rel("v3.0.0"), mk_rel("v2.1.2")]).encode("utf-8"),
+                raw_getter=lambda u, headers=None: korg_xml,
+                tg_poster=lambda u, p: (posted.append(p.get("text", "")) or {"ok": True, "result": {"message_id": len(posted)}}),
+                post_delay=0,
+            )
+            self.assertEqual(res1["rows"][0]["status"], "up-to-date")
+            self.assertEqual(res1["posted"], 1)
+            self.assertEqual(len(posted), 1)
+            self.assertIn("6.6.166 (longterm)", posted[0])
+
+            # 2. Genuine new release v3.3.3 above v3.3.2 -> posts ONLY v3.3.3.
+            posted.clear()
+            res2 = nf.run_news_feed(
+                config_path=cfg_path,
+                state_store=store,
+                feed_filter="kernelsu",
+                bot_token="123:TOK",
+                targets=[("@chan", "")],
+                api_getter=lambda u, headers=None: json.dumps([mk_rel("v3.3.3"), mk_rel("v3.3.2"), mk_rel("v3.3.1"), mk_rel("v3.0.0")]).encode("utf-8"),
+                tg_poster=lambda u, p: (posted.append(p.get("text", "")) or {"ok": True, "result": {"message_id": len(posted)}}),
+                post_delay=0,
+            )
+            self.assertEqual(res2["posted"], 1)
+            self.assertIn(">v3.3.3<", posted[0])
+            self.assertNotIn("v3.0.0", posted[0])
+
 
 @unittest.skipUnless(NODE is not None, "node is required for Cloudflare bot worker tests")
 class TestNewsFeedBotWorker(unittest.TestCase):
