@@ -1611,6 +1611,83 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(retry_body["caption"], "Hi & <tag>")
         self.assertTrue(out["res"]["ok"])
 
+    def test_android12_kmi_compat_and_fix_and_lkm_go_callbacks(self) -> None:
+        worker_url = WORKER.resolve().as_uri()
+        out = self.run_node(
+            f"""
+            import worker, {{ parseCompatUname }} from {json.dumps(worker_url)};
+
+            const compatNew = parseCompatUname('5.10.272-android12-calcite-ad050a7306-ma71cee43-d3c821dc3');
+
+            const calls = [];
+            globalThis.fetch = async (url, init) => {{
+              const u = String(url);
+              const method = (init && init.method) || 'GET';
+              const body = init && init.body ? JSON.parse(init.body) : null;
+              calls.push({{ url: u, method, body }});
+              if (u.includes('/dispatches') || u.includes('/rerun-failed-jobs')) {{
+                return new Response(null, {{ status: 204 }});
+              }}
+              return new Response(JSON.stringify({{ ok: true, result: {{}} }}), {{ status: 200 }});
+            }};
+
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+            }};
+
+            const failMsg = {{
+              chat: {{ id: 777 }},
+              message_id: 201,
+              reply_markup: {{
+                inline_keyboard: [
+                  [{{ text: 'Retry ThinLTO', callback_data: 'fix:thin:888999' }}],
+                  [{{ text: 'Run Logs', url: 'https://github.com/tekocheng/kernel-builder/actions/runs/888999' }}],
+                ],
+              }},
+            }};
+
+            for (const [cid, msg, cdata] of [
+              ['cb_thin', failMsg, 'fix:thin:888999'],
+              ['cb_same', failMsg, 'fix:same:888999'],
+              ['cb_lkm_go', {{ chat: {{ id: 777 }}, message_id: 202, reply_markup: {{ inline_keyboard: [[{{ text: 'Build', callback_data: 'lkm:go:calcite:ad050a7306-ma71cee43-d3c821dc3' }}]] }} }}, 'lkm:go:calcite:ad050a7306-ma71cee43-d3c821dc3'],
+              ['cb_bad_fix', failMsg, 'fix:badcode:888999'],
+              ['cb_bad_lkm', failMsg, 'lkm:go:calcite:not-a-triple'],
+            ]) {{
+              await worker.fetch(new Request('https://w.example/', {{
+                method: 'POST',
+                headers: {{ 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+                body: JSON.stringify({{ callback_query: {{ id: cid, from: {{ id: 777 }}, message: msg, data: cdata }} }}),
+              }}), env);
+            }}
+
+            console.log(JSON.stringify({{ compatNew, calls }}));
+            """
+        )
+
+        self.assertEqual(out["compatNew"]["kmiTag"], "android12")
+        self.assertEqual(out["compatNew"]["aospaBranch"], "calcite")
+        self.assertEqual(out["compatNew"]["aospaSha"], "ad050a7306")
+
+        dispatches = [c for c in out["calls"] if "/dispatches" in c["url"]]
+        self.assertEqual(len(dispatches), 2)
+        self.assertIn("reproduce.yml", dispatches[0]["url"])
+        self.assertEqual(dispatches[0]["body"]["inputs"]["run_id"], "888999")
+        self.assertEqual(dispatches[0]["body"]["inputs"]["override_lto"], "thin")
+
+        self.assertIn("build-aospa-lkm.yml", dispatches[1]["url"])
+        self.assertEqual(dispatches[1]["body"]["inputs"]["source_branch"], "calcite")
+        self.assertEqual(dispatches[1]["body"]["inputs"]["ksu_variant"], "All")
+        self.assertEqual(dispatches[1]["body"]["inputs"]["kernel_ref"], "ad050a7306-ma71cee43-d3c821dc3")
+
+        reruns = [c for c in out["calls"] if "/actions/runs/888999/rerun-failed-jobs" in c["url"]]
+        self.assertEqual(len(reruns), 1)
+
+        alerts = [c for c in out["calls"] if "/answerCallbackQuery" in c["url"] and c["body"].get("show_alert")]
+        self.assertEqual(len(alerts), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

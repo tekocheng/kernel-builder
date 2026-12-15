@@ -27,6 +27,14 @@ on:
         description: "Optional override for susfs channel (none, latest, stable; leave blank to keep original)"
         type: string
         default: ""
+      override_nomount:
+        description: "Optional override for nomount channel (none, stable, dev; leave blank to keep original)"
+        type: string
+        default: ""
+      override_lto:
+        description: "Optional override for LTO mode (thin, none, full; leave blank to keep original)"
+        type: string
+        default: ""
       override_extra_kconfig:
         description: "Optional override for extra_kconfig (leave blank to keep original)"
         type: string
@@ -66,6 +74,8 @@ jobs:
           IN_ARTIFACT_INDEX: ${{ inputs.artifact_index }}
           IN_OVERRIDE_MANAGER: ${{ inputs.override_manager }}
           IN_OVERRIDE_SUSFS: ${{ inputs.override_susfs }}
+          IN_OVERRIDE_NOMOUNT: ${{ inputs.override_nomount }}
+          IN_OVERRIDE_LTO: ${{ inputs.override_lto }}
           IN_OVERRIDE_EXTRA_KCONFIG: ${{ inputs.override_extra_kconfig }}
           IN_DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -75,13 +85,31 @@ jobs:
             --ref "${GITHUB_REF_NAME}"
             --step-summary "${GITHUB_STEP_SUMMARY}"
           )
-          [[ -n "${IN_RELEASE_TAG}" ]] && args+=(--release-tag "${IN_RELEASE_TAG}")
-          [[ -n "${IN_RUN_ID}" ]] && args+=(--run-id "${IN_RUN_ID}")
+          if [[ -n "${IN_RELEASE_TAG}" ]]; then
+            args+=(--release-tag "${IN_RELEASE_TAG}")
+          fi
+          if [[ -n "${IN_RUN_ID}" ]]; then
+            args+=(--run-id "${IN_RUN_ID}")
+          fi
           if [[ "${IN_ARTIFACT_INDEX}" =~ ^[0-9]+$ && "${IN_ARTIFACT_INDEX}" -ge 1 ]]; then
             args+=(--artifact-index "${IN_ARTIFACT_INDEX}")
           fi
-          [[ -n "${IN_OVERRIDE_MANAGER}" ]] && args+=(--override-manager "${IN_OVERRIDE_MANAGER}")
-          [[ -n "${IN_OVERRIDE_SUSFS}" ]] && args+=(--override-susfs "${IN_OVERRIDE_SUSFS}")
-          [[ -n "${IN_OVERRIDE_EXTRA_KCONFIG}" ]] && args+=(--override-extra-kconfig "${IN_OVERRIDE_EXTRA_KCONFIG}")
-          [[ "${IN_DRY_RUN}" == "true" ]] && args+=(--dry-run)
+          if [[ -n "${IN_OVERRIDE_MANAGER}" ]]; then
+            args+=(--override-manager "${IN_OVERRIDE_MANAGER}")
+          fi
+          if [[ -n "${IN_OVERRIDE_SUSFS}" ]]; then
+            args+=(--override-susfs "${IN_OVERRIDE_SUSFS}")
+          fi
+          if [[ -n "${IN_OVERRIDE_NOMOUNT}" ]]; then
+            args+=(--override-nomount "${IN_OVERRIDE_NOMOUNT}")
+          fi
+          if [[ -n "${IN_OVERRIDE_LTO}" ]]; then
+            args+=(--override-lto "${IN_OVERRIDE_LTO}")
+          fi
+          if [[ -n "${IN_OVERRIDE_EXTRA_KCONFIG}" ]]; then
+            args+=(--override-extra-kconfig "${IN_OVERRIDE_EXTRA_KCONFIG}")
+          fi
+          if [[ "${IN_DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
           python3 scripts/dispatch_reproduce.py "${args[@]}"

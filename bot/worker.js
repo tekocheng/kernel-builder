@@ -1492,7 +1492,7 @@ export function parseRebuildCommand(argsText) {
   const tokens = mergeKconfigTokens(argsText);
   if (tokens.length === 0) {
     return {
-      error: "Format: /rebuild <tag|run_id> [manager=...] [susfs=stable|latest|none] [kconfig=...] [index=1] [dry]",
+      error: "Format: /rebuild <tag|run_id> [manager=...] [susfs=stable|latest|none] [nomount=stable|dev|none] [lto=thin|none|full] [kconfig=...] [index=1] [dry]",
     };
   }
   const target = tokens.shift();
@@ -1506,6 +1506,8 @@ export function parseRebuildCommand(argsText) {
     artifact_index: "1",
     override_manager: "",
     override_susfs: "",
+    override_nomount: "",
+    override_lto: "",
     override_extra_kconfig: "",
     dry_run: "false",
   };
@@ -1546,6 +1548,17 @@ export function parseRebuildCommand(argsText) {
         return { error: `Invalid SUSFS: '${val}'. Choices: none, latest, stable` };
       }
       inputs.override_susfs = mapped;
+    } else if (key === "nomount" || key === "override_nomount") {
+      const mapped = valLow === "off" ? "none" : valLow;
+      if (!["none", "dev", "stable"].includes(mapped)) {
+        return { error: `Invalid NoMount: '${val}'. Choices: none, dev, stable` };
+      }
+      inputs.override_nomount = mapped;
+    } else if (key === "lto" || key === "override_lto") {
+      if (!["thin", "none", "full"].includes(valLow)) {
+        return { error: `Invalid LTO: '${val}'. Choices: thin, none, full` };
+      }
+      inputs.override_lto = valLow;
     } else if (key === "manager" || key === "mgr" || key === "override_manager") {
       const rawParts = val.split(",").map((p) => p.trim().toLowerCase()).filter(Boolean);
       if (rawParts.length === 0) return { error: "Manager override cannot be empty." };
@@ -3341,16 +3354,18 @@ export function parseCompatUname(raw) {
     .replace(/^Linux\s+\S+\s+/i, "")
     .trim()
     .split(/\s+/)[0] || "";
-  if (!cleaned) return { error: "Format: /compat <uname -r> (e.g. /compat 5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3)" };
+  if (!cleaned) return { error: "Format: /compat <uname -r> (e.g. /compat 5.10.272-android12-calcite-ad050a7306-ma71cee43-d3c821dc3)" };
   const mVer = cleaned.match(/^(\d+\.\d+)\.(\d+)/);
   if (!mVer) return { error: `Could not parse kernel version from '${cleaned}'. Paste full uname -r output.` };
   const majorMinor = mVer[1];
-  const mAospa = cleaned.match(/-(calcite|beryl|vauxite)-g?([0-9a-f]{7,12})(?:-m[0-9a-f]{6,12}-d[0-9a-f]{6,12})?/i);
-  const aospaBranch = mAospa ? mAospa[1].toLowerCase() : "";
-  const aospaSha = mAospa ? mAospa[2].toLowerCase() : "";
+  const mAospa = cleaned.match(/-(?:(android\d+)-)?(calcite|beryl|vauxite)-g?([0-9a-f]{7,12})(?:-m[0-9a-f]{6,12}-d[0-9a-f]{6,12})?/i);
+  const kmiTag = mAospa && mAospa[1] ? mAospa[1].toLowerCase() : "";
+  const aospaBranch = mAospa ? mAospa[2].toLowerCase() : "";
+  const aospaSha = mAospa ? mAospa[3].toLowerCase() : "";
   return {
     uname: cleaned,
     majorMinor,
+    kmiTag,
     aospaBranch,
     aospaSha,
     isAospa: Boolean(aospaBranch),
@@ -4554,6 +4569,108 @@ async function handleCallback(cb, env) {
         },
       });
       await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith("fix:") || data.startsWith("lkm:go:")) {
+      const stripAndNotify = async (prefix, text, actionsUrl, toastText) => {
+        const remainingRows = Array.isArray(msg.reply_markup?.inline_keyboard)
+          ? msg.reply_markup.inline_keyboard.filter(
+              (row) => Array.isArray(row) && !row.some((btn) => String(btn?.callback_data || "").startsWith(prefix)),
+            )
+          : [];
+        await tgApi(env, "editMessageReplyMarkup", {
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          reply_markup: { inline_keyboard: remainingRows },
+        });
+        await tgApi(env, "sendMessage", {
+          chat_id: msg.chat.id,
+          ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}),
+          text,
+          disable_web_page_preview: true,
+          reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: actionsUrl }]] },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: toastText });
+      };
+
+      if (data.startsWith("fix:")) {
+        const parts = data.split(":");
+        const code = String(parts[1] || "").trim();
+        const runId = String(parts[2] || "").trim();
+        const fixSpecs = {
+          thin: { label: "Retry with ThinLTO", overrides: { override_lto: "thin" } },
+          sus_s: { label: "Retry with SUSFS=stable", overrides: { override_susfs: "stable" } },
+          sus_0: { label: "Retry without SUSFS", overrides: { override_susfs: "none" } },
+          nm_0: { label: "Retry without NoMount", overrides: { override_nomount: "none" } },
+          same: { label: "Retry Failed Jobs", overrides: {} },
+        };
+        const spec = Object.prototype.hasOwnProperty.call(fixSpecs, code) ? fixSpecs[code] : null;
+        if (!spec || !/^\d+$/.test(runId)) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid recovery action or run ID.", show_alert: true });
+          return;
+        }
+        const repo = repoFromEnv(env);
+        let ok = false;
+        let errMsg = "";
+        let mode = "reproduce.yml";
+        let actionsUrl = `https://github.com/${repo}/actions/runs/${encodeURIComponent(runId)}`;
+        if (code === "same") {
+          try {
+            const rerunRes = await ghFetch(
+              env,
+              `/repos/${repo}/actions/runs/${encodeURIComponent(runId)}/rerun-failed-jobs`,
+              { method: "POST" },
+            );
+            if (rerunRes.ok || rerunRes.status === 201) {
+              ok = true;
+              mode = "rerun-failed-jobs";
+            }
+          } catch {
+            // Fall back to reproduce.yml below.
+          }
+        }
+        if (!ok) {
+          const dispatched = await dispatchWorkflow(env, {
+            workflow: "reproduce.yml",
+            label: `${spec.label} (#${runId})`,
+            inputs: { run_id: runId, ...spec.overrides },
+          });
+          ok = dispatched.ok;
+          errMsg = dispatched.error || "";
+          if (dispatched.actionsUrl) actionsUrl = dispatched.actionsUrl;
+        }
+        if (ok) {
+          await stripAndNotify("fix:", `Recovery started: ${spec.label} (run #${runId})\nMode: ${mode}`, actionsUrl, `${spec.label}...`);
+        } else {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Recovery failed: ${String(errMsg || "unknown").slice(0, 140)}`, show_alert: true });
+        }
+        return;
+      }
+
+      const parts = data.split(":");
+      const branch = String(parts[2] || "").trim().toLowerCase();
+      const triple = String(parts[3] || "").trim().toLowerCase();
+      if (!LKM_BRANCHES.includes(branch) || !/^[0-9a-f]{7,12}-m[0-9a-f]{6,12}-d[0-9a-f]{6,12}$/.test(triple)) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid AOSPA LKM branch or triple.", show_alert: true });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, {
+        workflow: "build-aospa-lkm.yml",
+        label: `AOSPA LKM (${branch} @ ${triple})`,
+        inputs: {
+          source_branch: branch,
+          ksu_variant: "All",
+          include_nomount: "true",
+          kernel_ref: triple,
+          draft_release: "true",
+        },
+      });
+      if (dispatched.ok) {
+        await stripAndNotify("lkm:go:", `AOSPA LKM All build started (${branch} @ ${triple})\nWorkflow: build-aospa-lkm.yml`, dispatched.actionsUrl, `Dispatched LKM (${branch})...`);
+      } else {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Failed to dispatch LKM: ${String(dispatched.error || "unknown").slice(0, 140)}`, show_alert: true });
+      }
       return;
     }
 

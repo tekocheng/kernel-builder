@@ -144,6 +144,70 @@ class QualityGateTests(unittest.TestCase):
             self.assertEqual(len(rep["warnings"]), 1)
             self.assertIn("soft warning threshold", rep["warnings"][0])
 
+    def test_release_diff_anomaly_guard_catches_spikes_and_skips_image_only_module_switch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rdir = root / "release"
+            self._write_real_release(
+                rdir,
+                config_text="CONFIG_KSU=y\nCONFIG_KSU_SUSFS=y\n",
+                image_size_bytes=58 * 1024 * 1024,
+                scope="full",
+                nomount=False,
+            )
+            diff_file = root / "release-diff.json"
+
+            # 1. Image grew +40% and modules dropped 40 -> 10 in full mode: MUST BLOCK
+            diff_file.write_text(
+                json.dumps(
+                    {
+                        "previous_tag": "marble-aospa-r47",
+                        "rows": [{"key": "aospa/ksu", "prev_img": 50 * 1024 * 1024, "cur_img": 70 * 1024 * 1024, "prev_mod": 40, "cur_mod": 10}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            rep_fail = qg.evaluate_release_dir(rdir, release_diff_path=diff_file)
+            self.assertFalse(rep_fail["passed"])
+            joined = "\n".join(rep_fail["failures"])
+            self.assertIn("+40.0%", joined)
+            self.assertIn("40 -> 10", joined)
+
+            # 2. Image shrank -30%: MUST BLOCK
+            diff_file.write_text(
+                json.dumps(
+                    {
+                        "previous_tag": "marble-aospa-r47",
+                        "rows": [{"key": "aospa/ksu", "prev_img": 60 * 1024 * 1024, "cur_img": 42 * 1024 * 1024, "prev_mod": 20, "cur_mod": 20}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            rep_shrink = qg.evaluate_release_dir(rdir, release_diff_path=diff_file)
+            self.assertFalse(rep_shrink["passed"])
+            self.assertIn("-30.0%", rep_shrink["failures"][0])
+
+            # 3. Switching from full (40 modules) to image-only (0 modules) with normal Image size: MUST PASS
+            rdir_imgonly = root / "release_imgonly"
+            self._write_real_release(
+                rdir_imgonly,
+                config_text="CONFIG_KSU=y\nCONFIG_KSU_SUSFS=y\n",
+                image_size_bytes=52 * 1024 * 1024,
+                scope="image-only",
+                nomount=False,
+            )
+            diff_file.write_text(
+                json.dumps(
+                    {
+                        "previous_tag": "marble-aospa-r47",
+                        "rows": [{"key": "aospa/ksu", "prev_img": 50 * 1024 * 1024, "cur_img": 52 * 1024 * 1024, "prev_mod": 40, "cur_mod": 0}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            rep_ok = qg.evaluate_release_dir(rdir_imgonly, release_diff_path=diff_file)
+            self.assertTrue(rep_ok["passed"], rep_ok)
+
 
 if __name__ == "__main__":
     unittest.main()

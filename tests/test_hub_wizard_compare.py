@@ -219,6 +219,22 @@ class TestHubWizardCompare(unittest.TestCase):
         codes = {w["code"] for w in res["warnings"]}
         self.assertEqual(codes, {"kmi_regression", "image_growth", "zip_growth"})
 
+    def test_parse_wizard_android12_kmi_and_clean_readmes(self):
+        res = run_node_json(
+            """
+            return hub.parseWizardUname("5.10.272-android12-calcite-ad050a7306-ma71cee43-d3c821dc3");
+            """
+        )
+        self.assertTrue(res["valid"])
+        self.assertEqual(res["kmiTag"], "android12")
+        self.assertEqual(res["aospaBranch"], "calcite")
+        self.assertEqual(res["commitSha"], "ad050a7306")
+
+        for fname in ("README.md", "README.id.md"):
+            txt = (ROOT / fname).read_text(encoding="utf-8")
+            self.assertNotIn("](LICENSE)", txt, f"{fname} must not link to removed LICENSE file")
+            self.assertIn("build-aospa-lkm.yml", txt)
+
 
 if __name__ == "__main__":
     unittest.main()

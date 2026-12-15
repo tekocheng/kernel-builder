@@ -199,10 +199,7 @@ jobs:
           if [[ -n "$KERNEL_REF" ]]; then
             bash scripts/aospa_lkm.sh checkout-kernel-ref
           fi
-          cp -f lkm/build.sh kernel_platform/xiaomi/sm8450/build.sh
-          cp -f lkm/setlocalversion kernel_platform/xiaomi/sm8450/scripts/setlocalversion
-          chmod 755 kernel_platform/xiaomi/sm8450/build.sh kernel_platform/xiaomi/sm8450/scripts/setlocalversion
-          sed -i "s/^KERNEL_NAME=.*/KERNEL_NAME=\"${SOURCE_BRANCH}\"/" kernel_platform/xiaomi/sm8450/build.sh
+          SOURCE_BRANCH="${SOURCE_BRANCH}" bash scripts/aospa_lkm.sh prepare-build-script
           mkdir -p device/xiaomi/marble-kernel/dtbs
           printf 'SRC_ROOT=%s\n' "$GITHUB_WORKSPACE" > kernel_platform/xiaomi/sm8450/.build.rc
 

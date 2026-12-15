@@ -196,6 +196,75 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
         tg = cuu.render_telegram_message([], {"latest_release": {}}, manager_rows=mgr_rows)
         self.assertIn("Managers: kernelsu=11112222/v1.0.5, sukisu-nova=11112222", tg)
 
+    def test_upstream_risk_and_aospa_lkm_triple_tracker(self) -> None:
+        sources = {
+            "lineage": {
+                "display": "LineageOS",
+                "repo": "LineageOS/android_kernel_xiaomi_sm8450",
+                "ref": "lineage-24.0",
+            },
+        }
+
+        def fake_getter(url: str, **_kwargs: object) -> str:
+            if "LineageOS/android_kernel_xiaomi_sm8450/commits/" in url:
+                return json.dumps(
+                    {
+                        "sha": "1234567890abcdef1234567890abcdef12345678",
+                        "commit": {"committer": {"date": "2026-12-15T00:00:00Z"}, "message": "fs: update namespace"},
+                        "files": [{"filename": "fs/namespace.c"}],
+                    }
+                )
+            if "aospa-shadedark/android_kernel_xiaomi_sm8450-modules/commits/" in url:
+                return json.dumps({"sha": "bbbbbbbb22222222", "commit": {"committer": {"date": "2026-12-12T00:00:00Z"}, "message": "mod"}})
+            if "aospa-shadedark/android_kernel_xiaomi_sm8450-devicetrees/commits/" in url:
+                return json.dumps({"sha": "cccccccc33333333", "commit": {"committer": {"date": "2026-12-12T00:00:00Z"}, "message": "dt"}})
+            if "aospa-shadedark/android_kernel_xiaomi_sm8450/commits/" in url:
+                return json.dumps(
+                    {
+                        "sha": "ad050a73069999999999",
+                        "commit": {"committer": {"date": "2026-12-12T22:36:27Z"}, "message": "Goodbye in-tree KernelSU"},
+                        "files": [{"filename": "scripts/mod/modpost.c"}],
+                    }
+                )
+            if "tekocheng/kernel-builder/releases?per_page=40" in url:
+                return json.dumps(
+                    [
+                        {
+                            "id": 99,
+                            "tag_name": "lkm-calcite-r12",
+                            "name": "AOSPA Marble LKM (calcite)",
+                            "body": "Old triple 1111111111-m22222222-d33333333",
+                            "published_at": "2026-12-11T00:00:00Z",
+                        }
+                    ]
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        src_rows = cuu.check_sources(sources, getter=fake_getter)
+        self.assertEqual(src_rows[0]["risk"], "HIGH")
+        self.assertIn("fs/namespace.c", src_rows[0]["risk_files"])
+
+        lkm_info = cuu.check_aospa_lkm_triple(branch="calcite", own_repo="tekocheng/kernel-builder", getter=fake_getter)
+        self.assertTrue(lkm_info["has_update"])
+        self.assertEqual(lkm_info["triple"], "ad050a7306-mbbbbbbbb-dcccccccc")
+        self.assertEqual(lkm_info["risk"], "HIGH")
+
+        markup = cuu.build_lkm_reply_markup(lkm_info)
+        self.assertIsNotNone(markup)
+        btn = markup["inline_keyboard"][0][0]
+        self.assertEqual(btn["callback_data"], "lkm:go:calcite:ad050a7306-mbbbbbbbb-dcccccccc")
+        self.assertLessEqual(len(btn["callback_data"].encode("utf-8")), 64)
+
+        md = cuu.render_markdown_summary([], src_rows, {"latest_release": {}, "branches": []}, lkm_info=lkm_info)
+        self.assertIn("### AOSPA LKM Triple Tracker", md)
+        self.assertIn("ad050a7306-mbbbbbbbb-dcccccccc", md)
+        self.assertIn("**HIGH**", md)
+
+        tg = cuu.render_telegram_message([], {"latest_release": {}}, source_rows=src_rows, lkm_info=lkm_info)
+        self.assertIn("High-risk upstream changes:", tg)
+        self.assertIn("fs/namespace.c", tg)
+        self.assertIn("AOSPA LKM (calcite): new triple ad050a7306-mbbbbbbbb-dcccccccc", tg)
+
 
 if __name__ == "__main__":
     unittest.main()

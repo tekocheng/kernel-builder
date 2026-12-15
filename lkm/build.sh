@@ -8,6 +8,7 @@ KP_ROOT="$(realpath ../..)"
 TC_DIR="${TC_DIR:-$KP_ROOT/clang/${CLANG_DIR:-clang-r596125}}"
 PREBUILTS_DIR="$KP_ROOT/prebuilts/kernel-build-tools/linux-x86"
 KERNEL_NAME="${KERNEL_NAME:-calcite}"
+KMI_PREFIX="${KMI_PREFIX:-}"
 MODULES_REPO="sm8450-modules"
 DT_REPO="sm8450-devicetrees"
 
@@ -155,7 +156,8 @@ echo_i "Generating config..."
 m "$DEFCONFIG"
 m ./scripts/kconfig/merge_config.sh "${DEFCONFIGS[@]}" "vendor/${TARGET}_GKI.config"
 
-local_version="-${KERNEL_NAME}$(get_trees_rev)"
+local_prefix="${KMI_PREFIX:+${KMI_PREFIX}-}${KERNEL_NAME}"
+local_version="-${local_prefix}$(get_trees_rev)"
 scripts/config --file out/.config \
   --set-str LOCALVERSION "$local_version" \
   -d LOCALVERSION_AUTO
@@ -174,7 +176,7 @@ fi
 
 if [ "$NO_LTO" = "true" ]; then
   scripts/config --file out/.config \
-    --set-str LOCALVERSION "-${KERNEL_NAME}-nolto$(get_trees_rev)" \
+    --set-str LOCALVERSION "-${local_prefix}-nolto$(get_trees_rev)" \
     -d LTO_CLANG_FULL -e LTO_NONE
   echo_i "Disabled LTO!"
 fi

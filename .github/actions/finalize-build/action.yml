@@ -108,6 +108,7 @@ runs:
         args=(
           --search-dir "${DIAG_SEARCH_DIR}"
           --telegram-out release/build-error-summary.txt
+          --diagnosis-out release/build-diagnosis.json
           --step-summary "${GITHUB_STEP_SUMMARY}"
           --title "${DIAG_TITLE}"
         )
@@ -115,30 +116,6 @@ runs:
           args=(--log "${DIAG_LOG}" "${args[@]}")
         fi
         python3 scripts/extract_build_error.py "${args[@]}"
-
-    - name: Pre-publish quality gate
-      id: qgate
-      if: ${{ inputs.job_status == 'success' }}
-      continue-on-error: true
-      shell: bash
-      run: |
-        if [[ -f release/build-manifest.json || -f release/pzqqt-manifest.json ]]; then
-          python3 scripts/quality_gate.py \
-            --release-dir release \
-            --json-out release/quality-gate.json \
-            --text-out release/quality-gate.txt \
-            --step-summary "${GITHUB_STEP_SUMMARY}" \
-            --github-output "${GITHUB_OUTPUT}" || true
-        fi
-
-    - name: Upload build outputs
-      if: ${{ always() }}
-      uses: actions/upload-artifact@v7
-      with:
-        name: ${{ inputs.artifact_name }}
-        path: release/
-        if-no-files-found: warn
-        retention-days: 14
 
     - name: Config regression and kernel size delta guard
       if: ${{ inputs.job_status == 'success' }}
@@ -151,9 +128,39 @@ runs:
           python3 scripts/diff_release_audit.py \
             --artifacts-dir release \
             --repository "${GITHUB_REPOSITORY}" \
+            --json-out release/release-diff.json \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
             --admin-summary-out release/regression-guard.txt || true
         fi
+
+    - name: Pre-publish quality gate
+      id: qgate
+      if: ${{ inputs.job_status == 'success' }}
+      continue-on-error: true
+      shell: bash
+      run: |
+        if [[ -f release/build-manifest.json || -f release/pzqqt-manifest.json ]]; then
+          qg_args=(
+            --release-dir release
+            --json-out release/quality-gate.json
+            --text-out release/quality-gate.txt
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+            --github-output "${GITHUB_OUTPUT}"
+          )
+          if [[ -s release/release-diff.json ]]; then
+            qg_args+=(--release-diff release/release-diff.json)
+          fi
+          python3 scripts/quality_gate.py "${qg_args[@]}" || true
+        fi
+
+    - name: Upload build outputs
+      if: ${{ always() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact_name }}
+        path: release/
+        if-no-files-found: warn
+        retention-days: 14
 
     - name: Notify Telegram
       if: always()
@@ -176,6 +183,7 @@ runs:
         DEVICE: ${{ inputs.device }}
         SOURCE: ${{ inputs.source }}
         MANAGER: ${{ inputs.manager }}
+        RUN_ID: ${{ github.run_id }}
         RUN_NUMBER: ${{ github.run_number }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         BUILD_SCOPE: ${{ inputs.build_scope }}

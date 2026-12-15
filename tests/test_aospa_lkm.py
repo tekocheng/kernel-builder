@@ -538,9 +538,12 @@ class AospaLkmTests(unittest.TestCase):
             (d / "f").write_text(name, encoding="utf-8")
             subprocess.run(["git", "add", "f"], cwd=d, check=True)
             subprocess.run(["git", "commit", "-qm", "init"], cwd=d, check=True)
+        lines = script.splitlines()
+        start = next(i for i, ln in enumerate(lines) if ln.startswith("get_trees_rev()"))
+        end = lines.index("}", start) + 1
         cmd = (
             'MODULES_REPO="sm8450-modules"; DT_REPO="sm8450-devicetrees"; '
-            + "\n".join(script.splitlines()[67:74])
+            + "\n".join(lines[start:end])
             + "\nget_trees_rev\n"
         )
         res = subprocess.run(["bash", "-euo", "pipefail", "-c", cmd], cwd=self.dir / "kp" / "sm8450", capture_output=True, text=True)
@@ -848,10 +851,94 @@ class AospaLkmTests(unittest.TestCase):
         self.assertIn("v3.3.2", tg_log)
         self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-v3.3.2.zip", tg_log)
 
-        # 4. build-aospa-lkm.yml reads release_title from lkm-release-meta.json
+        # 4. build-aospa-lkm.yml reads release_title from lkm-release-meta.json and uses prepare-build-script
         wf = (ROOT / ".github" / "workflows" / "build-aospa-lkm.yml").read_text(encoding="utf-8")
         self.assertIn("lkm-release-meta.json", wf)
         self.assertIn("release_title", wf)
+        self.assertIn("prepare-build-script", wf)
+
+    def test_prepare_build_script_detects_android12_kmi_and_guards_modpost(self) -> None:
+        ktree = self.dir / "sm8450"
+        (ktree / "scripts" / "mod").mkdir(parents=True)
+        # 1. Simulate post-832e6132d0 & post-ad050a7306 upstream AOSPA tree (-android12-$BRANCH + no kernelsu check_exports bypass)
+        (ktree / "build.sh").write_text(
+            'scripts/config --file out/.config \\\n'
+            '    --set-str LOCALVERSION "-android12-$BRANCH" \\\n'
+            '    -d LOCALVERSION_AUTO\n',
+            encoding="utf-8",
+        )
+        modpost_c = ktree / "scripts" / "mod" / "modpost.c"
+        modpost_c.write_text(
+            "static void check_exports(struct module *mod)\n"
+            "{\n"
+            "\tstruct symbol *s, *exp;\n\n"
+            "\tfor (s = mod->unres; s; s = s->next) {\n"
+            "\t}\n"
+            "}\n",
+            encoding="utf-8",
+        )
+
+        res = self._run_lkm(
+            "prepare-build-script",
+            {"SOURCE_BRANCH": "calcite", "KERNEL_TREE": str(ktree)},
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        stamped = (ktree / "build.sh").read_text(encoding="utf-8")
+        self.assertIn('KERNEL_NAME="calcite"', stamped)
+        self.assertIn('KMI_PREFIX="android12"', stamped)
+        self.assertTrue((ktree / "scripts" / "setlocalversion").is_file())
+        patched_modpost = modpost_c.read_text(encoding="utf-8")
+        self.assertIn('strstr(mod->name, "kernelsu") || strstr(mod->name, "nomount")', patched_modpost)
+
+        # Idempotent second run must not duplicate guard
+        res_again = self._run_lkm(
+            "prepare-build-script",
+            {"SOURCE_BRANCH": "calcite", "KERNEL_TREE": str(ktree)},
+        )
+        self.assertEqual(res_again.returncode, 0, res_again.stderr)
+        self.assertEqual(modpost_c.read_text(encoding="utf-8").count('strstr(mod->name, "kernelsu")'), 1)
+
+        # 2. Pre-832e6132d0 commit (no -android12- in upstream build.sh) leaves KMI_PREFIX empty
+        ktree_legacy = self.dir / "sm8450_legacy"
+        (ktree_legacy / "scripts" / "mod").mkdir(parents=True)
+        (ktree_legacy / "build.sh").write_text(
+            'scripts/config --file out/.config \\\n    --set-str LOCALVERSION "-$BRANCH"\n',
+            encoding="utf-8",
+        )
+        res_leg = self._run_lkm(
+            "prepare-build-script",
+            {"SOURCE_BRANCH": "calcite", "KERNEL_TREE": str(ktree_legacy)},
+        )
+        self.assertEqual(res_leg.returncode, 0, res_leg.stderr)
+        self.assertIn('KMI_PREFIX=""', (ktree_legacy / "build.sh").read_text(encoding="utf-8"))
+
+        # 3. checkout-kernel-ref parses triple from 5.10.272-android12-calcite-<k>-m<m>-d<d>
+        def mk_repo(name: str) -> tuple[Path, str]:
+            rp = self.dir / ("tri_" + name)
+            rp.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=rp, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.test"], cwd=rp, check=True)
+            subprocess.run(["git", "config", "user.name", "T"], cwd=rp, check=True)
+            (rp / "f").write_text("1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "f"], cwd=rp, check=True)
+            subprocess.run(["git", "commit", "-qm", "c1"], cwd=rp, check=True)
+            c1 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=rp, text=True).strip()
+            (rp / "f").write_text("2\n", encoding="utf-8")
+            subprocess.run(["git", "commit", "-qam", "c2"], cwd=rp, check=True)
+            return rp, c1
+
+        tk, k1 = mk_repo("k")
+        tm, m1 = mk_repo("m")
+        td, d1 = mk_repo("d")
+        triple = f"5.10.272-android12-calcite-{k1[:10]}-m{m1[:8]}-d{d1[:8]}"
+        r_tri = self._run_lkm(
+            "checkout-kernel-ref",
+            {"KERNEL_TREE": str(tk), "MODULES_TREE": str(tm), "DT_TREE": str(td), "KERNEL_REF": triple, "GH_API_RESOLVE": "false"},
+        )
+        self.assertEqual(r_tri.returncode, 0, r_tri.stderr)
+        self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tk, text=True).strip(), k1)
+        self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tm, text=True).strip(), m1)
+        self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=td, text=True).strip(), d1)
 
 
 if __name__ == "__main__":

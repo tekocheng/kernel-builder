@@ -62,6 +62,36 @@ class AospaUnameTests(unittest.TestCase):
     def test_empty_project_list_gives_nothing(self) -> None:
         self.assertEqual(run_helper([], "aospa_uname_suffix"), "")
 
+    def test_aospa_kernel_name_detects_android12_kmi_from_upstream_build_sh(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            kdir = Path(td)
+            (kdir / "build.sh").write_text(
+                'scripts/config --file out/.config \\\n    --set-str LOCALVERSION "-android12-$BRANCH"\n',
+                encoding="utf-8",
+            )
+            release = Path(td) / "release"
+            release.mkdir()
+            rows = [
+                f"{path}\thttps://example.invalid/{path}\t{ref}\t{commit}\n"
+                for path, ref, commit in official_rows()
+            ]
+            (release / "project-commits.tsv").write_text("".join(rows), encoding="utf-8")
+            script = (
+                f'RELEASE="{release}"\nKERNEL_PATH="{KERNEL_PATH}"\n'
+                f'KERNEL_DIR="{kdir}"\nMANIFEST_REF="calcite-xiaomi-sm8450"\n'
+                f'{HELPERS}\naospa_kernel_name\n'
+            )
+            out = subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True).stdout
+            self.assertEqual(out, "android12-calcite")
+
+            # Legacy build.sh without -android12- returns plain branch name
+            (kdir / "build.sh").write_text(
+                'scripts/config --file out/.config \\\n    --set-str LOCALVERSION "-$BRANCH"\n',
+                encoding="utf-8",
+            )
+            out_legacy = subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True).stdout
+            self.assertEqual(out_legacy, "calcite")
+
     def test_unknown_style_is_rejected_early(self) -> None:
         result = subprocess.run(["bash", str(ROOT / "scripts" / "build.sh")], env={**os.environ, "USE_UNAME_STYLE": "bogus"}, capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)

@@ -131,6 +131,10 @@ jobs:
     if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') || (github.event_name != 'schedule' && inputs.check_upstream) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      has_lkm_update: ${{ steps.upstream.outputs.has_lkm_update }}
+      lkm_branch: ${{ steps.upstream.outputs.lkm_branch }}
+      lkm_triple: ${{ steps.upstream.outputs.lkm_triple }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -145,6 +149,7 @@ jobs:
           core_ref: ${{ vars.CORE_REF || 'main' }}
 
       - name: Check upstream toolchains, kernel sources, and Melt
+        id: upstream
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -161,10 +166,58 @@ jobs:
             --toolchains config/toolchains.json \
             --sources config/sources.json \
             --managers config/managers.json \
+            --lkm-config config/aospa-lkm.json \
+            --repository "${GITHUB_REPOSITORY}" \
             --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --github-output "${GITHUB_OUTPUT}" \
             --send-telegram \
             --run-url "${RUN_URL}" \
             "${extra_args[@]}"
+
+  dispatch-lkm-autobuild:
+    name: Dispatch AOSPA LKM auto-build on new triple
+    needs: check-upstream
+    if: ${{ needs.check-upstream.outputs.has_lkm_update == 'true' && vars.AUTOBUILD_LKM_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Verify upstream repository & core token
+        env:
+          CURRENT_REPO: ${{ github.repository }}
+          CORE_TOKEN: ${{ secrets.CORE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "${CURRENT_REPO}" != "tekocheng/kernel-builder" ]]; then
+            echo "::error::Fork execution blocked: workflows are restricted to tekocheng/kernel-builder (current: ${CURRENT_REPO})."
+            exit 1
+          fi
+          if [[ -z "${CORE_TOKEN}" ]]; then
+            echo "::error::Missing CORE_REPO_TOKEN secret. Workflows require authorized access to the private core repository."
+            exit 1
+          fi
+
+      - name: Trigger build-aospa-lkm.yml for new upstream triple
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LKM_BRANCH: ${{ needs.check-upstream.outputs.lkm_branch }}
+          LKM_TRIPLE: ${{ needs.check-upstream.outputs.lkm_triple }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${LKM_BRANCH}" || -z "${LKM_TRIPLE}" ]]; then
+            echo "Missing LKM branch or triple output; skipping dispatch."
+            exit 0
+          fi
+          gh workflow run build-aospa-lkm.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            --ref "${GITHUB_REF_NAME}" \
+            -f "source_branch=${LKM_BRANCH}" \
+            -f "ksu_variant=All" \
+            -f "include_nomount=true" \
+            -f "kernel_ref=${LKM_TRIPLE}" \
+            -f "draft_release=true"
+          echo "Dispatched build-aospa-lkm.yml for ${LKM_BRANCH} @ ${LKM_TRIPLE}"
 
   check-nomount-managers:
     name: Monitor NoMount stable & root manager health

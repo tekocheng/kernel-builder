@@ -52,7 +52,9 @@ class ExtractBuildErrorTests(unittest.TestCase):
         self.assertEqual(diag["matched_count"], 0)
         self.assertEqual(diag["telegram_snippet"], "step 27\nstep 28\nstep 29")
 
-    def test_cli_scans_directory_and_writes_telegram_and_summary(self) -> None:
+    def test_cli_scans_directory_and_writes_telegram_diagnosis_and_summary(self) -> None:
+        import json
+
         with tempfile.TemporaryDirectory() as tmp_str:
             tmp = Path(tmp_str)
             out_dir = tmp / "kernel" / "out"
@@ -66,6 +68,7 @@ class ExtractBuildErrorTests(unittest.TestCase):
             (rel / "build-error.log").write_text("::error::CONFIG_KSU_SUSFS did not stay enabled\n", encoding="utf-8")
 
             tg_out = rel / "build-error-summary.txt"
+            diag_out = rel / "build-diagnosis.json"
             summary = tmp / "summary.md"
             proc = subprocess.run(
                 [
@@ -75,6 +78,8 @@ class ExtractBuildErrorTests(unittest.TestCase):
                     str(tmp),
                     "--telegram-out",
                     str(tg_out),
+                    "--diagnosis-out",
+                    str(diag_out),
                     "--step-summary",
                     str(summary),
                     "--title",
@@ -88,10 +93,24 @@ class ExtractBuildErrorTests(unittest.TestCase):
             tg_text = tg_out.read_text(encoding="utf-8")
             self.assertIn("CONFIG_KSU_SUSFS did not stay enabled", tg_text)
             self.assertIn("fatal error: missing.h", tg_text)
+            diag_json = json.loads(diag_out.read_text(encoding="utf-8"))
+            self.assertEqual(diag_json["category"], "SUSFS_CONFLICT")
+            self.assertEqual([a["code"] for a in diag_json["actions"]], ["sus_s", "sus_0"])
             md_text = summary.read_text(encoding="utf-8")
             self.assertIn("### Failure diagnostics (test)", md_text)
+            self.assertIn("SUSFS_CONFLICT", md_text)
             self.assertIn("<details open>", md_text)
             self.assertIn("fatal error: missing.h", md_text)
+
+    def test_classify_failure_covers_all_categories(self) -> None:
+        self.assertEqual(ebe.classify_failure(["ld.lld killed: Cannot allocate memory"])["category"], "OOM_FULL_LTO")
+        self.assertEqual(ebe.classify_failure(["cp: error writing out: No space left on device"])["category"], "DISK_FULL")
+        self.assertEqual(ebe.classify_failure(["Hunk #1 FAILED in fs/namespace.c"])["category"], "SUSFS_CONFLICT")
+        self.assertEqual(ebe.classify_failure(["CONFIG_NOMOUNT did not stay enabled"])["category"], "NOMOUNT_CONFLICT")
+        self.assertEqual(ebe.classify_failure(["CONFIG_NTSYNC did not stay enabled"])["category"], "KCONFIG_DROP")
+        self.assertEqual(ebe.classify_failure(["fatal: unable to access 'https://example.invalid/': Could not resolve host"])["category"], "FETCH_TIMEOUT")
+        self.assertEqual(ebe.classify_failure(["drivers/foo.c:1: error: undeclared"], matched_count=1)["category"], "COMPILE_ERROR")
+        self.assertEqual(ebe.classify_failure(["just some text"], matched_count=0)["category"], "UNKNOWN")
 
 
 if __name__ == "__main__":

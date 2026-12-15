@@ -1156,6 +1156,42 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertIn("SukiSU Nova app: https://t.me/Sukiksu/7114 (v3.2.0 · 35192)", args2)
             self.assertIn("SukiSU Nova (+SUSFS pin): v3.1.0 · 30007", args2)
 
+    def test_failure_notification_attaches_diagnosis_and_one_tap_recovery_buttons(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            rel = tmp / "release"
+            rel.mkdir()
+            (rel / "build-error-summary.txt").write_text("SUSFS patch conflicted\n", encoding="utf-8")
+            (rel / "build-diagnosis.json").write_text(
+                json.dumps(
+                    {
+                        "category": "SUSFS_CONFLICT",
+                        "label": "SUSFS Patch Conflict",
+                        "hint": "SUSFS patch or config conflicted with this kernel tree.",
+                        "actions": [
+                            {"label": "Retry SUSFS=stable", "code": "sus_s"},
+                            {"label": "Retry No SUSFS", "code": "sus_0"},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res = self.run_script(
+                tmp,
+                JOB_STATUS="failure",
+                RUN_ID="777888",
+                RUN_URL="https://github.com/tekocheng/kernel-builder/actions/runs/777888",
+                TELEGRAM_BOT_TOKEN="t",
+                TELEGRAM_CHAT_ID="@publicchannel",
+                TELEGRAM_ADMIN_CHAT_ID="999ADMIN",
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            args = (tmp / "args.txt").read_text(encoding="utf-8")
+            self.assertNotIn("@publicchannel", args)
+            self.assertIn("Diagnosis: <b>SUSFS Patch Conflict</b>", args)
+            self.assertIn("fix:sus_s:777888", args)
+            self.assertIn("fix:sus_0:777888", args)
+
 
 if __name__ == "__main__":
     unittest.main()

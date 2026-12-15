@@ -458,11 +458,13 @@
   function parseWizardUname(raw) {
     const s = String(raw || "").trim();
     if (!s) {
-      return { raw: "", valid: false, linuxVersion: "", kernelSeries: "", aospaBranch: "", commitSha: "" };
+      return { raw: "", valid: false, linuxVersion: "", kernelSeries: "", kmiTag: "", aospaBranch: "", commitSha: "" };
     }
     const verM = s.match(/\b(\d+\.\d+(?:\.\d+)?)\b/);
     const linuxVersion = verM ? verM[1] : "";
     const kernelSeries = linuxVersion ? linuxVersion.split(".").slice(0, 2).join(".") : "";
+    const kmiM = s.match(/(?:^|-)(android\d+)(?:-|$)/i);
+    const kmiTag = kmiM ? kmiM[1].toLowerCase() : "";
     const branchM = s.match(/\b(calcite|beryl|vauxite)\b/i);
     const aospaBranch = branchM ? branchM[1].toLowerCase() : "";
     const shaM =
@@ -470,7 +472,7 @@
       s.match(/\b((?=[0-9a-f]*[a-f])[0-9a-f]{7,12})\b/i);
     const commitSha = shaM ? shaM[1].toLowerCase() : "";
     const valid = Boolean(linuxVersion || aospaBranch || commitSha);
-    return { raw: s, valid, linuxVersion, kernelSeries, aospaBranch, commitSha };
+    return { raw: s, valid, linuxVersion, kernelSeries, kmiTag, aospaBranch, commitSha };
   }
 
   function formatKmiStatusLabel(kmi) {
