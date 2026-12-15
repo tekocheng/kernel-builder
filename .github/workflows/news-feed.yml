@@ -1,8 +1,9 @@
 name: Telegram News Feed
 
-# Polls curated upstream GitHub Releases, Linux/Kernel RSS feeds, and upstream
-# CI runs every 2 hours and posts minimalist English updates to the configured
-# Telegram news channel (TELEGRAM_NEWS_CHAT_ID, falling back to TELEGRAM_CHAT_ID).
+# Polls curated upstream GitHub Releases, SUSFS GitLab commits, Linux/Kernel RSS,
+# Android Security Bulletins, and upstream CI runs every 2 hours. Supports a live
+# pinned APK & Tools Directory, quiet hours for RSS/CI alerts, per-feed mute,
+# per-feed forum topics, and 2-step admin /announce broadcasts.
 # Set Repository Variable NEWS_FEED_ENABLED=false to pause scheduled runs.
 
 on:
@@ -10,23 +11,53 @@ on:
     - cron: "0 */2 * * *"
   workflow_dispatch:
     inputs:
+      action:
+        description: "News action to perform"
+        type: choice
+        required: true
+        default: poll
+        options:
+          - poll
+          - refresh-directory
+          - repin-directory
+          - mute
+          - unmute
+          - announce
       feed_id:
-        description: "Optional single feed ID from config/news-feeds.json (blank = all enabled)"
+        description: "Optional feed ID (required for mute/unmute)"
         type: string
         required: false
         default: ""
       dry_run:
-        description: "Format and preview matching items in Step Summary without posting or saving state"
+        description: "Preview in Step Summary without posting or saving state"
         type: boolean
         required: false
         default: false
       force_post:
-        description: "Post the latest matching item even if already seen (updates state)"
+        description: "Post latest matching item even if already seen (updates state)"
         type: boolean
         required: false
         default: false
       seed_only:
         description: "Seed current upstream items into telegram-news-state without posting"
+        type: boolean
+        required: false
+        default: false
+      announce_target:
+        description: "Target for announce action (news = news channel, channel = main build channel)"
+        type: choice
+        required: false
+        default: news
+        options:
+          - news
+          - channel
+      announce_text:
+        description: "Announcement text for action=announce (zero emojis, zero builder links)"
+        type: string
+        required: false
+        default: ""
+      announce_silent:
+        description: "Send announcement without notification sound"
         type: boolean
         required: false
         default: false
@@ -57,7 +88,7 @@ jobs:
           core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
           core_ref: ${{ vars.CORE_REF || 'main' }}
 
-      - name: Poll upstream feeds & publish news
+      - name: Run Telegram News Feed
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -66,13 +97,22 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          IN_ACTION: ${{ inputs.action || 'poll' }}
           IN_FEED_ID: ${{ inputs.feed_id || '' }}
           IN_DRY_RUN: ${{ inputs.dry_run || false }}
           IN_FORCE_POST: ${{ inputs.force_post || false }}
           IN_SEED_ONLY: ${{ inputs.seed_only || false }}
+          IN_ANNOUNCE_TARGET: ${{ inputs.announce_target || 'news' }}
+          ANNOUNCE_TEXT: ${{ inputs.announce_text || '' }}
+          IN_ANNOUNCE_SILENT: ${{ inputs.announce_silent || false }}
         run: |
           set -euo pipefail
-          args=(--config config/news-feeds.json --step-summary "${GITHUB_STEP_SUMMARY}")
+          args=(
+            --action "${IN_ACTION}"
+            --config config/news-feeds.json
+            --announce-target "${IN_ANNOUNCE_TARGET}"
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+          )
           if [[ -n "${IN_FEED_ID}" ]]; then
             args+=(--feed "${IN_FEED_ID}")
           fi
@@ -84,5 +124,8 @@ jobs:
           fi
           if [[ "${IN_SEED_ONLY}" == "true" ]]; then
             args+=(--seed-only)
+          fi
+          if [[ "${IN_ANNOUNCE_SILENT}" == "true" ]]; then
+            args+=(--announce-silent)
           fi
           python3 scripts/news_feed.py "${args[@]}"

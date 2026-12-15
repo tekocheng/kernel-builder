@@ -437,6 +437,7 @@ export const OPS_ACTIONS = [
     summary: "Poll curated news feeds and publish new updates to Telegram news channel",
     workflow: "news-feed.yml",
     inputs: {
+      action: "poll",
       feed_id: "",
       dry_run: "false",
       force_post: "false",
@@ -449,8 +450,22 @@ export const OPS_ACTIONS = [
     summary: "Preview upstream news feed items in Step Summary without posting",
     workflow: "news-feed.yml",
     inputs: {
+      action: "poll",
       feed_id: "",
       dry_run: "true",
+      force_post: "false",
+      seed_only: "false",
+    },
+  },
+  {
+    id: "news-directory",
+    label: "News Directory",
+    summary: "Refresh and sync pinned Latest APK & Tools Directory in channel",
+    workflow: "news-feed.yml",
+    inputs: {
+      action: "refresh-directory",
+      feed_id: "",
+      dry_run: "false",
       force_post: "false",
       seed_only: "false",
     },
@@ -3382,7 +3397,8 @@ function helpText() {
     "- /compat <uname> — Match uname -r against compatible kernel & AOSPA LKM releases",
     "- /promote <tag> [dry] — Promote draft/beta release to stable & publish ZIP to channel",
     "- /channel — Inspect live pinned channel index slots and manage promoted posts",
-    "- /news [check | dry [feed] | seed [feed] | force <feed> | <feed>] — Automated news channel feeds & triggers",
+    "- /news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>] — Automated news feeds & pinned directory",
+    "- /announce <channel|news> [--silent] <message> — 2-step preview & publish announcement",
     "- /editcaption <tag> [--sync | --clear | <note>] — Edit/sync public channel caption without re-uploading",
     "- /pinindex [repin] [dry] — Refresh or re-pin the public channel Latest Releases Index",
     "- /logs [run_id] — Inspect failed jobs, steps, and errors (latest failed run if omitted)",
@@ -3712,9 +3728,10 @@ function decodeBase64Utf8(b64) {
 
 export function parseNewsStateFromReleases(releases) {
   const list = Array.isArray(releases) ? releases : [];
+  const empty = { v: 1, updated_at: "", feeds: {}, muted_feeds: [], directory_items: {}, directory_messages: {} };
   const stateRel = list.find((r) => r && String(r.tag_name || "").trim().toLowerCase() === NEWS_STATE_TAG);
   if (!stateRel || !stateRel.body) {
-    return { v: 1, updated_at: "", feeds: {} };
+    return empty;
   }
   const body = String(stateRel.body);
   const m = body.match(NEWS_STATE_MARKER_RE);
@@ -3725,12 +3742,18 @@ export function parseNewsStateFromReleases(releases) {
         v: parsed.v || 1,
         updated_at: String(parsed.updated_at || ""),
         feeds: parsed.feeds && typeof parsed.feeds === "object" ? parsed.feeds : {},
+        muted_feeds: Array.isArray(parsed.muted_feeds)
+          ? parsed.muted_feeds.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean)
+          : [],
+        directory_items: parsed.directory_items && typeof parsed.directory_items === "object" ? parsed.directory_items : {},
+        directory_messages:
+          parsed.directory_messages && typeof parsed.directory_messages === "object" ? parsed.directory_messages : {},
       };
     }
   } catch {
     // fall through to empty news state
   }
-  return { v: 1, updated_at: "", feeds: {} };
+  return empty;
 }
 
 export function parseNewsCommand(rest) {
@@ -3741,6 +3764,41 @@ export function parseNewsCommand(rest) {
   const first = tokens[0].toLowerCase();
   const second = tokens[1] ? tokens[1].toLowerCase() : "";
 
+  if (first === "directory" || first === "dir") {
+    const isDry = second === "dry" || second === "--dry";
+    if (tokens.length > 2 || (tokens.length === 2 && !isDry)) {
+      return { error: "Format: /news directory [dry]" };
+    }
+    return {
+      workflow: "news-feed.yml",
+      label: `Refresh APK & Tools Directory${isDry ? " (dry-run)" : ""}`,
+      inputs: { action: "refresh-directory", feed_id: "", dry_run: isDry ? "true" : "false", force_post: "false", seed_only: "false" },
+    };
+  }
+
+  if (first === "repin") {
+    const isDry = second === "dry" || second === "--dry";
+    if (tokens.length > 2 || (tokens.length === 2 && !isDry)) {
+      return { error: "Format: /news repin [dry]" };
+    }
+    return {
+      workflow: "news-feed.yml",
+      label: `Re-Pin APK & Tools Directory${isDry ? " (dry-run)" : ""}`,
+      inputs: { action: "repin-directory", feed_id: "", dry_run: isDry ? "true" : "false", force_post: "false", seed_only: "false" },
+    };
+  }
+
+  if (first === "mute" || first === "unmute") {
+    if (!second || tokens.length > 2 || !VALID_NEWS_FEED_RE.test(second)) {
+      return { error: `Format: /news ${first} <feed_id>` };
+    }
+    return {
+      workflow: "news-feed.yml",
+      label: `${first === "mute" ? "Mute" : "Unmute"} Feed (${second})`,
+      inputs: { action: first, feed_id: second, dry_run: "false", force_post: "false", seed_only: "false" },
+    };
+  }
+
   if (first === "force") {
     if (!second || tokens.length > 2 || !VALID_NEWS_FEED_RE.test(second)) {
       return { error: "Format: /news force <feed_id>" };
@@ -3748,7 +3806,7 @@ export function parseNewsCommand(rest) {
     return {
       workflow: "news-feed.yml",
       label: `News Force Post (${second})`,
-      inputs: { feed_id: second, dry_run: "false", force_post: "true", seed_only: "false" },
+      inputs: { action: "poll", feed_id: second, dry_run: "false", force_post: "true", seed_only: "false" },
     };
   }
 
@@ -3759,7 +3817,7 @@ export function parseNewsCommand(rest) {
     return {
       workflow: "news-feed.yml",
       label: second ? `News Check (${second})` : "News Check (All Feeds)",
-      inputs: { feed_id: second, dry_run: "false", force_post: "false", seed_only: "false" },
+      inputs: { action: "poll", feed_id: second, dry_run: "false", force_post: "false", seed_only: "false" },
     };
   }
 
@@ -3770,7 +3828,7 @@ export function parseNewsCommand(rest) {
     return {
       workflow: "news-feed.yml",
       label: second ? `News Dry-Run (${second})` : "News Dry-Run (All Feeds)",
-      inputs: { feed_id: second, dry_run: "true", force_post: "false", seed_only: "false" },
+      inputs: { action: "poll", feed_id: second, dry_run: "true", force_post: "false", seed_only: "false" },
     };
   }
 
@@ -3781,7 +3839,7 @@ export function parseNewsCommand(rest) {
     return {
       workflow: "news-feed.yml",
       label: second ? `Seed News State (${second})` : "Seed News State (All Feeds)",
-      inputs: { feed_id: second, dry_run: "false", force_post: "false", seed_only: "true" },
+      inputs: { action: "poll", feed_id: second, dry_run: "false", force_post: "false", seed_only: "true" },
     };
   }
 
@@ -3789,12 +3847,98 @@ export function parseNewsCommand(rest) {
     return { mode: "view", feedId: first };
   }
 
-  return { error: "Format: /news [check | dry [feed] | seed [feed] | force <feed> | <feed>]" };
+  return { error: "Format: /news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]" };
+}
+
+function stripNewsEmojis(text) {
+  return String(text || "").replace(/[\u{1F000}-\u{1FAFF}\u2139\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0E\uFE0F]/gu, "");
+}
+
+function hasSelfRepoUrl(text, selfRepo) {
+  const clean = String(selfRepo || "").trim().replace(/^\/+|\/+$/g, "");
+  if (!clean || !clean.includes("/")) return false;
+  const [owner, repo] = clean.split("/", 2);
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const ghRe = new RegExp(`https?://[^\\s<>"']*?(?:github\\.com|githubusercontent\\.com)/${esc(owner)}/${esc(repo)}(?:[/?#]|$)`, "i");
+  const pagesRe = new RegExp(`https?://${esc(owner)}\\.github\\.io/${esc(repo)}(?:[/?#]|$)`, "i");
+  return ghRe.test(text) || pagesRe.test(text);
+}
+
+export function parseAnnounceCommand(rest, selfRepo = "tekocheng/kernel-builder") {
+  const raw = String(rest || "").trim();
+  if (!raw) {
+    return { error: "Format: /announce <channel|news> [--silent] <message>" };
+  }
+  const mTarget = raw.match(/^(channel|news)(?:\s+([\s\S]+))?$/i);
+  if (!mTarget) {
+    return { error: "First argument must be 'channel' or 'news'. Example: /announce channel Maintenance done." };
+  }
+  const target = mTarget[1].toLowerCase();
+  let body = (mTarget[2] || "").trim();
+  let silent = false;
+  const mSilent = body.match(/^(?:--silent|silent)(?:\s+([\s\S]*))?$/i);
+  if (mSilent) {
+    silent = true;
+    body = (mSilent[1] || "").trim();
+  }
+  const cleanText = stripNewsEmojis(body).replace(/[ \t]+\n/g, "\n").trim();
+  if (!cleanText) {
+    return { error: "Announcement message cannot be empty." };
+  }
+  if (cleanText.length > 3500) {
+    return { error: "Announcement message is too long (max 3500 characters)." };
+  }
+  if (hasSelfRepoUrl(cleanText, selfRepo)) {
+    return { error: "Announcements cannot contain links to your own GitHub repository or Hub." };
+  }
+  if (target === "channel" && PUBLIC_GITHUB_URL_RE.test(cleanText)) {
+    return { error: "Public channel announcements cannot contain GitHub links." };
+  }
+  return { target, silent, text: cleanText };
+}
+
+export function renderAnnounceConfirm(parsed) {
+  const targetLabel = parsed.target === "channel" ? "channel (main build channel)" : "news (news channel / fallback)";
+  const soundLabel = parsed.silent ? "silent" : "normal";
+  return {
+    text: [
+      "<b>Confirm Announcement</b>",
+      `Target: <code>${escapeHtml(targetLabel)}</code>`,
+      `Sound: <code>${escapeHtml(soundLabel)}</code>`,
+      "",
+      `<pre>${escapeHtml(parsed.text)}</pre>`,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Send Now", callback_data: `ann:go:${parsed.target}:${parsed.silent ? "1" : "0"}` },
+          { text: "Cancel", callback_data: "ann:cancel" },
+        ],
+      ],
+    },
+  };
+}
+
+export function extractAnnounceFromPreviewMessage(msg) {
+  const text = String((msg && msg.text) || "");
+  const entities = Array.isArray(msg && msg.entities) ? msg.entities : [];
+  const pre = entities.find((e) => e && e.type === "pre" && typeof e.offset === "number" && typeof e.length === "number");
+  if (pre) {
+    return text.slice(pre.offset, pre.offset + pre.length).trim();
+  }
+  const splitIdx = text.indexOf("\n\n");
+  if (splitIdx !== -1) {
+    return text.slice(splitIdx + 2).trim();
+  }
+  return "";
 }
 
 export function summarizeNewsState(state, feeds, repo, focusFeedId = "") {
   const feedList = Array.isArray(feeds) ? feeds.filter((f) => f && f.id) : [];
   const stateFeeds = state && state.feeds && typeof state.feeds === "object" ? state.feeds : {};
+  const mutedSet = new Set(Array.isArray(state && state.muted_feeds) ? state.muted_feeds.map((x) => String(x).toLowerCase()) : []);
+  const dirMsgs = state && state.directory_messages && typeof state.directory_messages === "object" ? state.directory_messages : {};
   const cleanFocus = String(focusFeedId || "").trim().toLowerCase();
 
   if (cleanFocus) {
@@ -3809,12 +3953,15 @@ export function summarizeNewsState(state, feeds, repo, focusFeedId = "") {
         },
       };
     }
+    const isMuted = mutedSet.has(cleanFocus);
     const target = cfg && (cfg.repo || cfg.url) ? String(cfg.repo || cfg.url) : "-";
     const tags = cfg && Array.isArray(cfg.hashtags) ? cfg.hashtags.join(" ") : "-";
     const lines = [
       `<b>News Feed:</b> <code>${escapeHtml(cleanFocus)}</code>`,
       ...(cfg ? [`Title: ${escapeHtml(cfg.title || cleanFocus)} (${escapeHtml(cfg.type || "?")})`] : []),
-      ...(cfg ? [`Status: ${cfg.enabled === false ? "disabled" : "enabled"}`] : []),
+      ...(cfg ? [`Status: ${cfg.enabled === false ? "disabled" : (isMuted ? "muted" : "enabled")}`] : []),
+      ...(cfg && cfg.topic_id ? [`Topic ID: <code>${escapeHtml(cfg.topic_id)}</code>`] : []),
+      ...(cfg && cfg.respect_quiet_hours ? ["Quiet hours: respected"] : []),
       `Source: <code>${escapeHtml(target)}</code>`,
       `Tags: <code>${escapeHtml(tags || "-")}</code>`,
       `Last item: <code>${escapeHtml((stEntry && stEntry.last_id) || "none")}</code>`,
@@ -3835,22 +3982,26 @@ export function summarizeNewsState(state, feeds, repo, focusFeedId = "") {
           ],
           [
             { text: "Force Post Latest", callback_data: `news:force:${cleanFocus}` },
-            { text: "Seed Feed", callback_data: `news:seed:${cleanFocus}` },
+            isMuted
+              ? { text: "Unmute Feed", callback_data: `news:unmute:${cleanFocus}` }
+              : { text: "Mute Feed", callback_data: `news:mute:${cleanFocus}` },
           ],
           [
+            { text: "Seed Feed", callback_data: `news:seed:${cleanFocus}` },
             { text: "Back to News", callback_data: "news:view" },
-            { text: "Menu", callback_data: "menu:root" },
           ],
         ],
       },
     };
   }
 
-  const enabledCount = feedList.filter((f) => f.enabled !== false).length;
+  const enabledCount = feedList.filter((f) => f.enabled !== false && !mutedSet.has(String(f.id).toLowerCase())).length;
+  const dirCount = Object.keys(dirMsgs).length;
   const lines = [
     "<b>Telegram News Feed</b>",
     `Repo: <code>${escapeHtml(repo)}</code>`,
-    `Feeds: ${feedList.length} configured (${enabledCount} enabled)`,
+    `Feeds: ${feedList.length} configured (${enabledCount} active${mutedSet.size ? `, ${mutedSet.size} muted` : ""})`,
+    `Tools Directory: <code>${dirCount > 0 ? `pinned (${dirCount} target)` : "not created yet"}</code>`,
     `Updated: <code>${escapeHtml((state && state.updated_at) || "not seeded yet")}</code>`,
     "",
   ];
@@ -3858,18 +4009,23 @@ export function summarizeNewsState(state, feeds, repo, focusFeedId = "") {
     const fid = String(cfg.id);
     const stEntry = stateFeeds[fid] && typeof stateFeeds[fid] === "object" ? stateFeeds[fid] : null;
     const lastId = stEntry && stEntry.last_id ? stEntry.last_id : "unseeded";
-    const errSuffix = stEntry && stEntry.last_error ? ` [err: ${escapeHtml(String(stEntry.last_error).slice(0, 40))}]` : "";
+    const mutedTag = mutedSet.has(fid.toLowerCase()) ? " [muted]" : "";
+    const errSuffix = stEntry && stEntry.last_error ? ` [err: ${escapeHtml(String(stEntry.last_error).slice(0, 36))}]` : "";
     const enLabel = cfg.enabled === false ? "off" : "on";
-    lines.push(`- <b>${escapeHtml(fid)}</b> (${escapeHtml(cfg.type || "?")}, ${enLabel}): <code>${escapeHtml(lastId)}</code>${errSuffix}`);
+    lines.push(`- <b>${escapeHtml(fid)}</b> (${escapeHtml(cfg.type || "?")}, ${enLabel})${mutedTag}: <code>${escapeHtml(lastId)}</code>${errSuffix}`);
   }
   lines.push("");
-  lines.push("Use /news &lt;feed&gt; or tap a feed button below for details &amp; force-post.");
+  lines.push("Use /news &lt;feed&gt; or tap a feed below; use /announce to broadcast.");
 
   const kb = [
     [
       { text: "Check Now", callback_data: "news:run" },
       { text: "Dry Run", callback_data: "news:dry" },
       { text: "Seed State", callback_data: "news:seed" },
+    ],
+    [
+      { text: "Refresh Directory", callback_data: "news:dir" },
+      { text: "Re-Pin Directory", callback_data: "news:repin" },
     ],
   ];
   for (let i = 0; i < feedList.length; i += 3) {
@@ -5316,6 +5472,22 @@ async function handleMessage(msg, env) {
       return;
     }
 
+    if (cmd === "announce") {
+      const parsed = parseAnnounceCommand(rest, repoFromEnv(env));
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      const confirmView = renderAnnounceConfirm(parsed);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: confirmView.text,
+        parse_mode: confirmView.parse_mode,
+        reply_markup: confirmView.reply_markup,
+      });
+      return;
+    }
+
     if (cmd === "logs" || cmd === "log") {
       const view = await renderLogsMessage(env, rest);
       await tgApi(env, "sendMessage", {
@@ -5787,18 +5959,46 @@ async function handleCallback(cb, env) {
         return;
       }
 
+      if (data === "news:dir" || data === "news:repin") {
+        const action = data === "news:repin" ? "repin-directory" : "refresh-directory";
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "news-feed.yml",
+          label: action === "repin-directory" ? "Re-Pin APK & Tools Directory" : "Refresh APK & Tools Directory",
+          inputs: { action, feed_id: "", dry_run: "false", force_post: "false", seed_only: "false" },
+        });
+        if (dispatched.ok) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Dispatched ${action}...` });
+          await tgApi(env, "sendMessage", {
+            chat_id: msg.chat.id,
+            ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}),
+            text: `News directory job started (${action}).\nWorkflow: news-feed.yml`,
+            disable_web_page_preview: true,
+            reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
+          });
+        } else {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+        }
+        return;
+      }
+
       const parts = data.split(":");
       const op = parts[1] || "";
       const fid = (parts[2] || "").trim().toLowerCase();
-      if ((op === "run" || op === "dry" || op === "seed" || op === "force") && (!fid || VALID_NEWS_FEED_RE.test(fid))) {
-        if (op === "force" && !fid) {
+      if ((op === "run" || op === "dry" || op === "seed" || op === "force" || op === "mute" || op === "unmute") && (!fid || VALID_NEWS_FEED_RE.test(fid))) {
+        if ((op === "force" || op === "mute" || op === "unmute") && !fid) {
           await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Missing feed id.", show_alert: true });
           return;
         }
+        const wfAction = (op === "mute" || op === "unmute") ? op : "poll";
         const dispatched = await dispatchWorkflow(env, {
           workflow: "news-feed.yml",
           label: `News ${op}${fid ? ` (${fid})` : ""}`,
           inputs: {
+            action: wfAction,
             feed_id: fid,
             dry_run: op === "dry" ? "true" : "false",
             force_post: op === "force" ? "true" : "false",
@@ -5817,6 +6017,63 @@ async function handleCallback(cb, env) {
             disable_web_page_preview: true,
             reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
           });
+        } else {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+        }
+        return;
+      }
+    }
+
+    if (data.startsWith("ann:")) {
+      if (data === "ann:cancel") {
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: "Announcement cancelled.",
+          reply_markup: { inline_keyboard: [] },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Cancelled" });
+        return;
+      }
+      const mAnn = data.match(/^ann:go:(channel|news):(0|1)$/);
+      if (mAnn) {
+        const target = mAnn[1];
+        const silent = mAnn[2] === "1";
+        const bodyText = extractAnnounceFromPreviewMessage(msg);
+        if (!bodyText) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Could not read announcement body.", show_alert: true });
+          return;
+        }
+        const rechecked = parseAnnounceCommand(`${target}${silent ? " --silent" : ""} ${bodyText}`, repoFromEnv(env));
+        if (!rechecked || rechecked.error) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: rechecked ? rechecked.error : "Invalid announcement", show_alert: true });
+          return;
+        }
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "news-feed.yml",
+          label: `Announcement (${target}${silent ? ", silent" : ""})`,
+          inputs: {
+            action: "announce",
+            feed_id: "",
+            dry_run: "false",
+            force_post: "false",
+            seed_only: "false",
+            announce_target: target,
+            announce_text: rechecked.text,
+            announce_silent: silent ? "true" : "false",
+          },
+        });
+        if (dispatched.ok) {
+          await tgApi(env, "editMessageText", {
+            ...editBase,
+            text: `<b>Announcement dispatched</b>\nTarget: <code>${escapeHtml(target)}</code> (${silent ? "silent" : "normal"})\n\n<pre>${escapeHtml(rechecked.text)}</pre>`,
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
+          });
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Announcement dispatched!" });
         } else {
           await tgApi(env, "answerCallbackQuery", {
             callback_query_id: cb.id,

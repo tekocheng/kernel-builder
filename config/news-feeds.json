@@ -1,6 +1,14 @@
 {
   "defaults": {
-    "max_posts_per_run": 2
+    "max_posts_per_run": 2,
+    "auto_directory": true,
+    "directory_title": "Latest APK & Tools Directory",
+    "quiet_hours": {
+      "enabled": true,
+      "tz_offset_hours": 7,
+      "start_hour": 23,
+      "end_hour": 7
+    }
   },
   "feeds": [
     {
@@ -9,6 +17,7 @@
       "repo": "llvm/llvm-project",
       "title": "LLVM Update",
       "enabled": true,
+      "directory": true,
       "hashtags": ["#LLVM"],
       "tag_display_strip_prefix": "llvmorg-",
       "tag_display_prefix": "LLVM ",
@@ -29,6 +38,7 @@
       "repo": "tiann/KernelSU",
       "title": "KernelSU Update",
       "enabled": true,
+      "directory": true,
       "hashtags": ["#KernelSU"],
       "highlight_apk": true,
       "assets_inline_max": 5,
@@ -40,6 +50,7 @@
       "repo": "KernelSU-Next/KernelSU-Next",
       "title": "KernelSU-Next Update",
       "enabled": true,
+      "directory": true,
       "hashtags": ["#KernelSU", "#KernelSUNext"],
       "highlight_apk": true,
       "assets_inline_max": 5,
@@ -51,6 +62,7 @@
       "repo": "SukiSU-Nova/SukiSU-Nova",
       "title": "SukiSU Nova Update",
       "enabled": true,
+      "directory": true,
       "hashtags": ["#SukiSU", "#KernelSU"],
       "highlight_apk": true,
       "apk_regex": "(?i)(arm64-v8a|universal).*\\.apk$",
@@ -63,6 +75,7 @@
       "repo": "Baka-SU/BakaSU",
       "title": "BakaSU Update",
       "enabled": true,
+      "directory": true,
       "hashtags": ["#BakaSU", "#KernelSU"],
       "include_prerelease": true,
       "highlight_apk": true,
@@ -76,8 +89,90 @@
       "repo": "maxsteeel/nomount",
       "title": "NoMount Update",
       "enabled": true,
+      "directory": true,
       "hashtags": ["#NoMount"],
       "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "droidspaces",
+      "type": "github_release",
+      "repo": "ravindu644/Droidspaces-OSS",
+      "title": "Droidspaces Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#Droidspaces"],
+      "highlight_apk": true,
+      "apk_regex": "(?i)universal.*\\.apk$",
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "rezygisk",
+      "type": "github_release",
+      "repo": "PerformanC/ReZygisk",
+      "title": "ReZygisk Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#ReZygisk", "#Root"],
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "playintegrityfork",
+      "type": "github_release",
+      "repo": "osm0sis/PlayIntegrityFork",
+      "title": "PlayIntegrityFork Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#PlayIntegrity", "#Root"],
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "magisk",
+      "type": "github_release",
+      "repo": "topjohnwu/Magisk",
+      "title": "Magisk Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#Magisk", "#Root"],
+      "highlight_apk": true,
+      "apk_regex": "(?i)^Magisk-v.*\\.apk$",
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "apatch",
+      "type": "github_release",
+      "repo": "bmax121/APatch",
+      "title": "APatch Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#APatch", "#Root"],
+      "highlight_apk": true,
+      "apk_regex": "(?i)release.*\\.apk$",
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "susfs-510",
+      "type": "gitlab_commits",
+      "repo": "simonpunk/susfs4ksu",
+      "branch": "gki-android12-5.10",
+      "title": "SUSFS 5.10 Update",
+      "enabled": true,
+      "hashtags": ["#SUSFS", "#SUSFS510"],
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "susfs-66",
+      "type": "gitlab_commits",
+      "repo": "simonpunk/susfs4ksu",
+      "branch": "gki-android15-6.6",
+      "title": "SUSFS 6.6 Update",
+      "enabled": true,
+      "hashtags": ["#SUSFS", "#SUSFS66"],
       "max_posts_per_run": 2
     },
     {
@@ -86,6 +181,7 @@
       "repo": "Pzqqt/android_kernel_xiaomi_marble",
       "title": "Bouquet / Melt CI",
       "enabled": true,
+      "respect_quiet_hours": true,
       "hashtags": ["#BouquetKernel"],
       "branch_hashtags": {
         "bouquet_ci": ["#BouquetKernel"],
@@ -103,6 +199,7 @@
       "title": "Phoronix",
       "subtitle": "Linux Kernel",
       "enabled": true,
+      "respect_quiet_hours": true,
       "hashtags": ["#Phoronix", "#LinuxKernel"],
       "include_keywords": [
         "linux ",
@@ -133,6 +230,7 @@
       "title": "Linux Kernel Update",
       "format_style": "kernel_org",
       "enabled": true,
+      "respect_quiet_hours": true,
       "hashtags": ["#KernelOrg", "#LinuxKernel"],
       "include_keywords": [
         "mainline",
@@ -142,6 +240,16 @@
         "6.12."
       ],
       "max_posts_per_run": 2
+    },
+    {
+      "id": "android-security",
+      "type": "asb",
+      "url": "https://source.android.com/docs/security/bulletin/asb-overview",
+      "title": "Android Security Bulletin",
+      "enabled": true,
+      "respect_quiet_hours": true,
+      "hashtags": ["#AndroidSecurity", "#ASB"],
+      "max_posts_per_run": 1
     }
   ]
 }

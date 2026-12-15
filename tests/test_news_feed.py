@@ -544,6 +544,25 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
             with self.assertRaisesRegex(validate_mod.ValidationError, "unsupported type"):
                 validate_mod.validate_news_feeds(bad)
 
+            cfg_bad_qh = copy.deepcopy(cfg)
+            cfg_bad_qh["defaults"]["quiet_hours"]["start_hour"] = 25
+            bad.write_text(json.dumps(cfg_bad_qh), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "start_hour"):
+                validate_mod.validate_news_feeds(bad)
+
+            cfg_bad_topic = copy.deepcopy(cfg)
+            cfg_bad_topic["feeds"][0]["topic_id"] = "abc"
+            bad.write_text(json.dumps(cfg_bad_topic), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "topic_id"):
+                validate_mod.validate_news_feeds(bad)
+
+            cfg_bad_gl = copy.deepcopy(cfg)
+            gl_idx = next(i for i, f in enumerate(cfg_bad_gl["feeds"]) if f["type"] == "gitlab_commits")
+            cfg_bad_gl["feeds"][gl_idx]["branch"] = ""
+            bad.write_text(json.dumps(cfg_bad_gl), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "branch"):
+                validate_mod.validate_news_feeds(bad)
+
         # Protect telegram-news-state everywhere.
         self.assertIn("telegram-news-state", pr.DEFAULT_PROTECTED_TAGS)
         self.assertIn("telegram-news-state", tcm.PROTECTED_INTERNAL_TAGS)
@@ -570,6 +589,218 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
         app_js = (ROOT / "docs" / "app.js").read_text(encoding="utf-8")
         self.assertIn("telegram-news-state", app_js)
 
+    def test_gitlab_commits_and_asb_adapters(self) -> None:
+        gl_feed = {
+            "id": "susfs-510",
+            "type": "gitlab_commits",
+            "repo": "simonpunk/susfs4ksu",
+            "branch": "gki-android12-5.10",
+            "title": "SUSFS 5.10 Update",
+            "enabled": True,
+            "hashtags": ["#SUSFS", "#SUSFS510"],
+        }
+        gl_json = json.dumps(
+            [
+                {
+                    "id": "cfa08c385724de6a7c172a0e024b69ca3cd92953",
+                    "short_id": "cfa08c38",
+                    "created_at": "2026-12-13T16:24:32.000+08:00",
+                    "title": "kernel & KernelSU: Sync with upstream \U0001f680",
+                    "author_name": "simonpunk",
+                    "web_url": "https://gitlab.com/simonpunk/susfs4ksu/-/commit/cfa08c38",
+                }
+            ]
+        ).encode("utf-8")
+        gl_posts = nf.fetch_gitlab_commit_posts(gl_feed, raw_getter=lambda u, headers=None: gl_json)
+        self.assertEqual(len(gl_posts), 1)
+        self.assertEqual(gl_posts[0].item_id, "gl:gki-android12-5.10:cfa08c38")
+        self.assertNotRegex(gl_posts[0].text, EMOJI_RE)
+        self.assertIn("<b>SUSFS 5.10 Update</b>", gl_posts[0].text)
+        self.assertIn("Branch: <code>gki-android12-5.10</code>", gl_posts[0].text)
+        self.assertIn("kernel &amp; KernelSU: Sync with upstream", gl_posts[0].text)
+
+        asb_feed = {
+            "id": "android-security",
+            "type": "asb",
+            "url": "https://source.android.com/docs/security/bulletin/asb-overview",
+            "title": "Android Security Bulletin",
+            "enabled": True,
+            "hashtags": ["#AndroidSecurity", "#ASB"],
+        }
+        asb_html = (
+            '<a href="/docs/security/bulletin/2026/2026-12-01">Dec</a>'
+            '<a href="/docs/security/bulletin/2025-11-01">Nov</a>'
+        ).encode("utf-8")
+        asb_posts = nf.fetch_asb_posts(asb_feed, raw_getter=lambda u, headers=None: asb_html)
+        self.assertEqual(len(asb_posts), 2)
+        self.assertEqual(asb_posts[0].item_id, "asb:2026-12-01")
+        self.assertIn("December 2026 Android Security Bulletin", asb_posts[0].text)
+        self.assertIn("https://source.android.com/docs/security/bulletin/2026/2026-12-01", asb_posts[0].text)
+
+    def test_quiet_hours_and_per_feed_topic_routing(self) -> None:
+        qh = {"enabled": True, "tz_offset_hours": 7, "start_hour": 23, "end_hour": 7}
+        # 17:00 UTC == 00:00 UTC+7 -> inside quiet hours
+        self.assertTrue(nf.is_quiet_hours(qh, now_utc=dt.datetime(2026, 12, 16, 17, 0, tzinfo=dt.timezone.utc)))
+        # 06:00 UTC == 13:00 UTC+7 -> outside quiet hours
+        self.assertFalse(nf.is_quiet_hours(qh, now_utc=dt.datetime(2026, 12, 16, 6, 0, tzinfo=dt.timezone.utc)))
+        self.assertFalse(nf.is_quiet_hours({"enabled": False, "start_hour": 23, "end_hour": 7}))
+        self.assertEqual(nf.apply_feed_topic([("-1001", "10")], "99"), [("-1001", "99")])
+        self.assertEqual(nf.apply_feed_topic([("-1001", "10")], ""), [("-1001", "10")])
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cfg_path = tmp / "news.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "defaults": {"max_posts_per_run": 2, "auto_directory": False, "quiet_hours": qh},
+                        "feeds": [
+                            {"id": "kernelsu", "type": "github_release", "repo": "tiann/KernelSU", "title": "KernelSU Update", "enabled": True, "topic_id": "88", "hashtags": ["#KernelSU"]},
+                            {"id": "phoronix-linux", "type": "rss", "url": "https://www.phoronix.com/rss.php", "title": "Phoronix", "enabled": True, "respect_quiet_hours": True, "topic_id": "99", "hashtags": ["#Phoronix"], "include_keywords": ["kernel"]},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            store = nf.FileStateStore(tmp / "state.json")
+            store.save({"v": 1, "feeds": {"kernelsu": {"seen_ids": ["rel:old"]}, "phoronix-linux": {"seen_ids": ["rss:old"]}}})
+
+            sent_payloads: list[dict[str, Any]] = []
+            res = nf.run_news_feed(
+                config_path=cfg_path,
+                state_store=store,
+                bot_token="123:TOK",
+                targets=[("@chan", "5")],
+                now_utc=dt.datetime(2026, 12, 16, 17, 0, tzinfo=dt.timezone.utc),
+                api_getter=lambda u, headers=None: json.dumps([{"tag_name": "v3.3.2", "draft": False, "prerelease": False, "published_at": "2026-12-16T00:00:00Z", "html_url": "https://example.org/ksu", "assets": []}]).encode("utf-8"),
+                raw_getter=lambda u, headers=None: SAMPLE_PHORONIX_RSS,
+                tg_poster=lambda u, p: (sent_payloads.append({"url": u, "payload": p}) or {"ok": True, "result": {"message_id": len(sent_payloads)}}),
+                post_delay=0,
+            )
+            self.assertEqual(res["posted"], 2)
+            # First feed (KernelSU, respect_quiet_hours=False): topic_id=88, NOT silent
+            self.assertEqual(sent_payloads[0]["payload"].get("message_thread_id"), 88)
+            self.assertNotIn("disable_notification", sent_payloads[0]["payload"])
+            # Second feed (Phoronix, respect_quiet_hours=True): topic_id=99, silent=True
+            self.assertEqual(sent_payloads[1]["payload"].get("message_thread_id"), 99)
+            self.assertTrue(sent_payloads[1]["payload"].get("disable_notification"))
+
+    def test_tools_directory_sync_recovery_and_no_unpin_all(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cfg_path = tmp / "news.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "defaults": {"max_posts_per_run": 2, "auto_directory": True, "directory_title": "Latest APK & Tools Directory"},
+                        "feeds": [
+                            {"id": "kernelsu", "type": "github_release", "repo": "tiann/KernelSU", "title": "KernelSU Update", "enabled": True, "directory": True, "highlight_apk": True, "hashtags": ["#KernelSU"]},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            store = nf.FileStateStore(tmp / "state.json")
+            version = {"tag": "v3.3.2"}
+            calls: list[tuple[str, dict[str, Any]]] = []
+            fail_edit = {"active": False}
+
+            def api_get(u: str, headers: dict[str, str] | None = None) -> bytes:
+                return json.dumps(
+                    [
+                        {
+                            "tag_name": version["tag"],
+                            "draft": False,
+                            "prerelease": False,
+                            "published_at": "2026-12-16T00:00:00Z",
+                            "html_url": f"https://github.com/tiann/KernelSU/releases/tag/{version['tag']}",
+                            "assets": [
+                                {"name": f"KernelSU_{version['tag']}-release.apk", "size": 10 * 1024 * 1024, "browser_download_url": f"https://example.org/{version['tag']}.apk"}
+                            ],
+                        }
+                    ]
+                ).encode("utf-8")
+
+            next_mid = {"val": 50}
+
+            def tg_post(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+                method = url.rsplit("/", 1)[-1]
+                calls.append((method, payload))
+                if method == "editMessageText" and fail_edit["active"]:
+                    raise RuntimeError("Bad Request: message to edit not found")
+                if method == "sendMessage":
+                    next_mid["val"] += 1
+                    return {"ok": True, "result": {"message_id": next_mid["val"]}}
+                return {"ok": True, "result": True}
+
+            # 1. Cold start seeds release AND creates + quietly pins directory (no unpinAll!).
+            nf.run_news_feed(config_path=cfg_path, state_store=store, bot_token="123:TOK", targets=[("@chan", "")], api_getter=api_get, tg_poster=tg_post, post_delay=0)
+            methods1 = [m for m, _ in calls]
+            self.assertEqual(methods1, ["sendMessage", "pinChatMessage"])
+            self.assertNotIn("unpinAllChatMessages", methods1)
+            self.assertIn("<b>Latest APK &amp; Tools Directory</b>", calls[0][1]["text"])
+            self.assertIn("v3.3.2", calls[0][1]["text"])
+
+            # 2. Same version -> 0 Telegram API calls!
+            calls.clear()
+            nf.run_news_feed(config_path=cfg_path, state_store=store, bot_token="123:TOK", targets=[("@chan", "")], api_getter=api_get, tg_poster=tg_post, post_delay=0)
+            self.assertEqual(calls, [])
+
+            # 3. Version bump -> posts new release + edits directory in place without extra pin!
+            version["tag"] = "v3.3.3"
+            nf.run_news_feed(config_path=cfg_path, state_store=store, bot_token="123:TOK", targets=[("@chan", "")], api_getter=api_get, tg_poster=tg_post, post_delay=0)
+            self.assertEqual([m for m, _ in calls], ["sendMessage", "editMessageText"])
+            self.assertEqual(calls[1][1]["message_id"], 51)
+            self.assertIn("v3.3.3", calls[1][1]["text"])
+
+            # 4. Simulate deleted pinned message + manual repin -> auto-recreates and pins!
+            calls.clear()
+            fail_edit["active"] = True
+            res_repin = nf.run_directory_action(config_path=cfg_path, state_store=store, repin=True, bot_token="123:TOK", targets=[("@chan", "")], api_getter=api_get, tg_poster=tg_post)
+            self.assertEqual(res_repin["directory"]["updated"], 1)
+            self.assertEqual([m for m, _ in calls], ["editMessageText", "sendMessage", "pinChatMessage"])
+            self.assertEqual(store.load()["directory_messages"]["@chan"]["message_id"], 53)
+
+    def test_mute_unmute_and_announce_actions(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cfg_path = self._make_config(tmp)
+            store = nf.FileStateStore(tmp / "state.json")
+
+            m1 = nf.run_mute_action(config_path=cfg_path, state_store=store, feed_id="llvm", mute=True)
+            self.assertEqual(m1["muted_feeds"], ["llvm"])
+
+            res = nf.run_news_feed(
+                config_path=cfg_path,
+                state_store=store,
+                feed_filter="llvm",
+                bot_token="123:TOK",
+                targets=[("@news", "")],
+                api_getter=lambda u, headers=None: self.fail("muted feed should not be fetched"),
+            )
+            self.assertEqual(res["rows"][0]["status"], "muted")
+
+            m2 = nf.run_mute_action(config_path=cfg_path, state_store=store, feed_id="llvm", mute=False)
+            self.assertEqual(m2["muted_feeds"], [])
+
+            posted: list[dict[str, Any]] = []
+            ann = nf.run_announce_action(
+                announce_text="Build note \U0001f525 see https://github.com/tekocheng/kernel-builder/releases/tag/r1",
+                announce_target="channel",
+                announce_silent=True,
+                bot_token="123:TOK",
+                targets=[("@main", "42")],
+                self_repo="tekocheng/kernel-builder",
+                tg_poster=lambda u, p: (posted.append(p) or {"ok": True, "result": {"message_id": 1}}),
+            )
+            self.assertEqual(ann["posted"], 1)
+            self.assertNotRegex(posted[0]["text"], EMOJI_RE)
+            self.assertNotIn("tekocheng/kernel-builder", posted[0]["text"])
+            self.assertTrue(posted[0]["disable_notification"])
+            self.assertEqual(posted[0]["message_thread_id"], 42)
+            with self.assertRaisesRegex(ValueError, "empty"):
+                nf.run_announce_action(announce_text="\U0001f525", announce_target="news")
+
 
 @unittest.skipUnless(NODE is not None, "node is required for Cloudflare bot worker tests")
 class TestNewsFeedBotWorker(unittest.TestCase):
@@ -582,6 +813,9 @@ class TestNewsFeedBotWorker(unittest.TestCase):
         import {{
           default as worker,
           parseNewsCommand,
+          parseAnnounceCommand,
+          renderAnnounceConfirm,
+          extractAnnounceFromPreviewMessage,
           parseNewsStateFromReleases,
           summarizeNewsState,
           isProtectedInternalTag,
@@ -599,13 +833,28 @@ class TestNewsFeedBotWorker(unittest.TestCase):
           dryFeed: parseNewsCommand('dry phoronix-linux'),
           seed: parseNewsCommand('seed'),
           force: parseNewsCommand('force bakasu'),
+          mute: parseNewsCommand('mute phoronix-linux'),
+          unmute: parseNewsCommand('unmute phoronix-linux'),
+          dir: parseNewsCommand('directory'),
+          repin: parseNewsCommand('repin dry'),
           forceMissing: parseNewsCommand('force'),
           bad: parseNewsCommand('oops --bad!'),
+          annOk: parseAnnounceCommand('channel --silent Kernel v2 ready \\u{{1F525}}'),
+          annSelfBlocked: parseAnnounceCommand('news Check https://github.com/tekocheng/kernel-builder/releases'),
+          annEmpty: parseAnnounceCommand('news \\u{{1F525}}'),
         }};
+        const annConfirm = renderAnnounceConfirm(parsed.annOk);
+        const samplePreviewText = 'Confirm Announcement\\nTarget: channel\\nSound: silent\\n\\nKernel v2 ready';
+        const extractedAnn = extractAnnounceFromPreviewMessage({{
+          text: samplePreviewText,
+          entities: [{{ type: 'pre', offset: samplePreviewText.indexOf('Kernel v2 ready'), length: 'Kernel v2 ready'.length }}],
+        }});
 
         const stateObj = {{
           v: 1,
           updated_at: '2026-12-16T05:00:00Z',
+          muted_feeds: ['phoronix-linux'],
+          directory_messages: {{ '-100123': {{ message_id: 99, hash: 'abcd', updated_at: '2026-12-16T05:00:00Z' }} }},
           feeds: {{
             llvm: {{
               seen_ids: ['rel:llvmorg-23.1.8'],
@@ -664,21 +913,30 @@ class TestNewsFeedBotWorker(unittest.TestCase):
         await sendUpdate({{ message: {{ chat: {{ id: 777 }}, from: {{ id: 777 }}, text: '/news force kernelsu' }} }});
         await sendUpdate({{ callback_query: {{ id: 'c1', from: {{ id: 777 }}, data: 'news:feed:llvm', message: {{ chat: {{ id: 777 }}, message_id: 10 }} }} }});
         await sendUpdate({{ callback_query: {{ id: 'c2', from: {{ id: 777 }}, data: 'news:dry:llvm', message: {{ chat: {{ id: 777 }}, message_id: 10 }} }} }});
+        await sendUpdate({{ callback_query: {{ id: 'c3', from: {{ id: 777 }}, data: 'news:mute:phoronix-linux', message: {{ chat: {{ id: 777 }}, message_id: 10 }} }} }});
+        await sendUpdate({{ callback_query: {{ id: 'c4', from: {{ id: 777 }}, data: 'news:dir', message: {{ chat: {{ id: 777 }}, message_id: 10 }} }} }});
+        await sendUpdate({{ message: {{ chat: {{ id: 777 }}, from: {{ id: 777 }}, text: '/announce channel --silent System back online' }} }});
+        const sampleCbPreview = 'Confirm Announcement\\nTarget: channel\\nSound: silent\\n\\nSystem back online';
+        await sendUpdate({{ callback_query: {{ id: 'c5', from: {{ id: 777 }}, data: 'ann:go:channel:1', message: {{ chat: {{ id: 777 }}, message_id: 11, text: sampleCbPreview, entities: [{{ type: 'pre', offset: sampleCbPreview.indexOf('System back online'), length: 'System back online'.length }}] }} }} }});
+        await sendUpdate({{ callback_query: {{ id: 'c6', from: {{ id: 777 }}, data: 'ann:cancel', message: {{ chat: {{ id: 777 }}, message_id: 12 }} }} }});
 
         const maxCbLen = Math.max(
           ...overview.reply_markup.inline_keyboard.flat().map((b) => (b.callback_data || '').length),
-          ...detail.reply_markup.inline_keyboard.flat().map((b) => (b.callback_data || '').length)
+          ...detail.reply_markup.inline_keyboard.flat().map((b) => (b.callback_data || '').length),
+          ...annConfirm.reply_markup.inline_keyboard.flat().map((b) => (b.callback_data || '').length)
         );
-        const helpCall = calls.find((c) => c.url.includes('/sendMessage') && c.body && String(c.body.text || '').includes('/news'));
+        const helpCall = calls.find((c) => c.url.includes('/sendMessage') && c.body && String(c.body.text || '').includes('/news') && String(c.body.text || '').includes('/announce'));
 
         console.log(JSON.stringify({{
           parsed,
+          annConfirm,
+          extractedAnn,
           overview,
           detail,
           maxCbLen,
           protectedTag: isProtectedInternalTag('telegram-news-state'),
           rootHasNews: renderRootMenu().reply_markup.inline_keyboard.flat().some((b) => b.callback_data === 'news:view'),
-          opsHasNews: OPS_ACTIONS.some((o) => o.id === 'news-check') && OPS_ACTIONS.some((o) => o.id === 'news-dry'),
+          opsHasNews: OPS_ACTIONS.some((o) => o.id === 'news-check') && OPS_ACTIONS.some((o) => o.id === 'news-dry') && OPS_ACTIONS.some((o) => o.id === 'news-directory'),
           healthHasNews: HEALTH_WORKFLOW_NAMES.includes('Telegram News Feed'),
           helpHasNews: Boolean(helpCall),
           calls,
@@ -696,27 +954,45 @@ class TestNewsFeedBotWorker(unittest.TestCase):
 
         self.assertEqual(out["parsed"]["view"], {"mode": "view", "feedId": ""})
         self.assertEqual(out["parsed"]["feed"], {"mode": "view", "feedId": "llvm"})
-        self.assertEqual(out["parsed"]["checkFeed"]["inputs"], {"feed_id": "kernelsu", "dry_run": "false", "force_post": "false", "seed_only": "false"})
+        self.assertEqual(out["parsed"]["checkFeed"]["inputs"], {"action": "poll", "feed_id": "kernelsu", "dry_run": "false", "force_post": "false", "seed_only": "false"})
         self.assertEqual(out["parsed"]["dryFeed"]["inputs"]["dry_run"], "true")
         self.assertEqual(out["parsed"]["seed"]["inputs"]["seed_only"], "true")
         self.assertEqual(out["parsed"]["force"]["inputs"]["force_post"], "true")
+        self.assertEqual(out["parsed"]["mute"]["inputs"], {"action": "mute", "feed_id": "phoronix-linux", "dry_run": "false", "force_post": "false", "seed_only": "false"})
+        self.assertEqual(out["parsed"]["dir"]["inputs"]["action"], "refresh-directory")
+        self.assertEqual(out["parsed"]["repin"]["inputs"], {"action": "repin-directory", "feed_id": "", "dry_run": "true", "force_post": "false", "seed_only": "false"})
         self.assertIn("error", out["parsed"]["forceMissing"])
         self.assertIn("error", out["parsed"]["bad"])
+        self.assertEqual(out["parsed"]["annOk"], {"target": "channel", "silent": True, "text": "Kernel v2 ready"})
+        self.assertIn("error", out["parsed"]["annSelfBlocked"])
+        self.assertIn("error", out["parsed"]["annEmpty"])
+        self.assertEqual(out["extractedAnn"], "Kernel v2 ready")
 
         self.assertIn("Telegram News Feed", out["overview"]["text"])
+        self.assertIn("Tools Directory: <code>pinned (1 target)</code>", out["overview"]["text"])
+        self.assertIn("[muted]", out["overview"]["text"])
         self.assertIn("rel:llvmorg-23.1.8", out["detail"]["text"])
         self.assertIn("LLVM &lt;Script&gt; &amp; Co", out["detail"]["text"])
 
         dispatches = [c for c in out["calls"] if "/dispatches" in c["url"]]
-        self.assertEqual(len(dispatches), 2)
+        self.assertEqual(len(dispatches), 5)
         self.assertEqual(dispatches[0]["body"]["inputs"]["feed_id"], "kernelsu")
         self.assertEqual(dispatches[0]["body"]["inputs"]["force_post"], "true")
         self.assertEqual(dispatches[1]["body"]["inputs"]["feed_id"], "llvm")
         self.assertEqual(dispatches[1]["body"]["inputs"]["dry_run"], "true")
+        self.assertEqual(dispatches[2]["body"]["inputs"]["action"], "mute")
+        self.assertEqual(dispatches[2]["body"]["inputs"]["feed_id"], "phoronix-linux")
+        self.assertEqual(dispatches[3]["body"]["inputs"]["action"], "refresh-directory")
+        self.assertEqual(dispatches[4]["body"]["inputs"]["action"], "announce")
+        self.assertEqual(dispatches[4]["body"]["inputs"]["announce_target"], "channel")
+        self.assertEqual(dispatches[4]["body"]["inputs"]["announce_silent"], "true")
+        self.assertEqual(dispatches[4]["body"]["inputs"]["announce_text"], "System back online")
 
         edits = [c for c in out["calls"] if "/editMessageText" in c["url"]]
-        self.assertEqual(len(edits), 1)
+        self.assertEqual(len(edits), 3)
         self.assertIn("llvm/llvm-project", edits[0]["body"]["text"])
+        self.assertIn("Announcement dispatched", edits[1]["body"]["text"])
+        self.assertIn("Announcement cancelled", edits[2]["body"]["text"])
 
 
 if __name__ == "__main__":

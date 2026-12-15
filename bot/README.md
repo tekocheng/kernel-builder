@@ -90,7 +90,8 @@ Open a chat with your bot and try:
 - `/matrix [both|latest|stable]` — dispatches `compat-matrix.yml` fast (~2 min) ROM x Manager x SUSFS compatibility matrix.
 - `/compat <uname>` — matches a pasted `uname -r` against compatible full kernel and AOSPA LKM releases, with a 1-tap button to build matching AOSPA LKM modules.
 - `/promote <tag> [dry] [nopublic] [force]` — dispatches `promote-release.yml` to promote a tested draft/beta release to stable and publish its verified ZIP(s) to the public channel without rebuilding (skips already-published releases unless `force` is passed). When `draft_release=true` (or optional Repo Variable `TELEGRAM_PROMOTE_ONLY=true`), the initial ZIP is sent to Admin DM only with an automatic **Promote to Public** button (1-tap confirmation).
-- `/news [check | dry [feed] | seed [feed] | force <feed> | <feed>]` — inspects curated news feeds (`config/news-feeds.json`, state in `telegram-news-state`) and triggers `news-feed.yml` (check now, dry-run preview, seed initial state, or force-post latest item).
+- `/news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]` — inspects curated news feeds (`config/news-feeds.json`, state in `telegram-news-state`), mutes/unmutes individual feeds, refreshes/re-pins the **Latest APK & Tools Directory**, and triggers `news-feed.yml`.
+- `/announce <channel|news> [--silent] <message>` — previews and confirms a clean zero-emoji broadcast announcement to either the main build channel (`TELEGRAM_CHAT_ID`) or the news channel (`TELEGRAM_NEWS_CHAT_ID`, falling back to `TELEGRAM_CHAT_ID`).
 - `/id` — prints your numeric Telegram User ID (ready to paste into `TELEGRAM_ADMIN_CHAT_ID` for personal completion/failure DMs).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` — instant AOSPA dispatch.
 - `/aosp evolutionx ksu-next susfs=stable scope=image-only` — instant AOSP dispatch.
