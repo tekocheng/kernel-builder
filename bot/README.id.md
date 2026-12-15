@@ -76,7 +76,10 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/ops [id]` → kontrol maintenance workflow (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `digest-admin`, `digest-channel`) dengan konfirmasi 2 langkah.
 - `/health` → ringkasan status terakhir seluruh workflow terjadwal dan sisa kuota GitHub API core.
 - `/stats [rom]` → analitik build dari run & rilis terbaru (success rate, rata-rata/min/maks durasi build, selisih ukuran Image, dan tren ccache hit rate).
-- `/check` → menampilkan perintah cek kesehatan kernel di Termux (`kb-check.sh` yang otomatis terpasang lewat AnyKernel3 + one-liner read-only).
+- `/check` → menampilkan perintah cek kesehatan kernel di Termux (`kb-check.sh` yang otomatis terpasang lewat AnyKernel3, mendukung `--brief` untuk `/verify` dan `--doctor` auto-fix).
+- `/verify <tag> [catatan | --clear]` → menandai rilis draft/publik sebagai **Tested on device** (mendukung paste langsung output `kb-check.sh --brief`), menampilkan badge **Verified** di Web Kernel Hub dan baris `Status: Tested on device (...)` saat `/promote` ke channel publik.
+- `/drafts` → daftar build draft & pre-release yang tertunda dengan tombol 1-tap **Promote**, **Verify**, dan konfirmasi **Delete** (khusus draft).
+- `/changelog [rom]` → cek commit upstream terbaru sejak rilis terakhir via GitHub Compare API, menampilkan tingkat risiko (`HIGH` / `MEDIUM` / `LOW`), plus tombol 1-tap **Build Now** & **Pre-Flight Guard**.
 - `/logs [run_id]` → cek job yang gagal, step yang gagal, dan pesan error langsung di chat (otomatis ambil run gagal terakhir jika `run_id` kosong).
 - `/latest [rom]` → tampilkan release terbaru per ROM (atau filter ROM tertentu) lengkap dengan link download ZIP & SHA-256.
 - `/releases [rom]` → tampilkan 5 release terbaru (semua ROM atau per ROM) lengkap dengan tombol 1-tap **Rebuild** lewat `reproduce.yml` serta tombol **Diff Latest 2**.
@@ -128,7 +131,7 @@ npx wrangler deploy --keep-vars
 - **Bot tidak membalas sama sekali**:
   - Cek `ALLOWED_USER_IDS` di Cloudflare apakah sudah sama persis dengan User ID kamu.
   - Jalankan `getWebhookInfo` — pastikan `url` sesuai dan `last_error_message` kosong.
-- **Error `HTTP 403` saat klik Start Build atau `/latest`**:
-  - Pastikan `GH_TOKEN` punya izin **Actions: Read and write** (dan **Contents: Read-only** jika repo private) pada `GH_REPO`.
+- **Error `HTTP 403` saat klik Start Build, `/latest`, `/drafts`, atau `/verify`**:
+  - Pastikan `GH_TOKEN` punya izin **Actions: Read and write** (ditambah **Contents: Read-only** untuk repo private, atau **Contents: Read and write** jika memakai list/hapus `/drafts` dan `/verify`) pada `GH_REPO`.
 - **Error `HTTP 422`**:
   - Pastikan branch `GH_REF` (default `main`) sudah memiliki workflow terbaru (`build-aospa.yml`, `build-aosp.yml`, `build-pzqqt.yml`, `reproduce.yml`, `dry-run.yml`).

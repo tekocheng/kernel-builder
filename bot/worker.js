@@ -8,7 +8,7 @@
  *   TELEGRAM_BOT_TOKEN      - Bot token from @BotFather (Secret)
  *   TELEGRAM_WEBHOOK_SECRET - Random secret passed to Telegram setWebhook (Secret)
  *   ALLOWED_USER_IDS        - Comma-separated numeric Telegram user IDs (Secret/Var)
- *   GH_TOKEN                - GitHub Fine-Grained PAT with Actions: Read & write + optional Contents: Read-only (Secret)
+ *   GH_TOKEN                - GitHub Fine-Grained PAT with Actions: Read & write + Contents: Read-only (or Contents: Read & write for /drafts delete & /verify) (Secret)
  * Optional Variables:
  *   GH_REPO                 - "owner/repo" (default: "tekocheng/kernel-builder")
  *   GH_REF                  - Branch to dispatch on (default: "main")
@@ -1055,6 +1055,10 @@ export function renderRootMenu() {
           { text: "Stats", callback_data: "stats:f:" },
           { text: "Latest Releases", callback_data: "latest:refresh" },
           { text: "Channel", callback_data: "chan:view" },
+        ],
+        [
+          { text: "Drafts", callback_data: "draft:list" },
+          { text: "Changelog", callback_data: "cl:menu" },
         ],
       ],
     },
@@ -2650,6 +2654,9 @@ export function renderCheckCommandMessage() {
     "Safe auto-fix mode (service.d perms, orphan ntsync.sh, /dev/ntsync perms):",
     "<pre>su -c 'sh /sdcard/marble-kernel-backup/kb-check.sh --doctor'</pre>",
     "",
+    "Compact report for /verify:",
+    "<pre>su -c 'sh /sdcard/marble-kernel-backup/kb-check.sh --brief'</pre>",
+    "",
     "Quick read-only Termux one-liner (any kernel):",
     `<pre>${escapeHtml(oneliner)}</pre>`,
   ];
@@ -3318,7 +3325,10 @@ function helpText() {
     "- /ops [id] — Trigger maintenance workflows (updates, auto-build, cleanup, digest)",
     "- /health — Status of scheduled workflows and GitHub API rate limit",
     "- /stats [rom] — Build success rate, average durations, Image size & ccache trends",
-    "- /check — On-device Termux kernel health check command (+ --doctor safe auto-fix)",
+    "- /check — On-device Termux kernel health check command (+ --doctor / --brief)",
+    "- /verify <tag> [note | --clear] — Mark a build as Tested on device (accepts kb-check --brief output)",
+    "- /drafts — Manage pending draft & pre-release builds (1-tap verify, promote, or delete draft)",
+    "- /changelog [rom] — Live upstream commits since last release + risk level + [Build Now]",
     "- /compat <uname> — Match uname -r against compatible kernel & AOSPA LKM releases",
     "- /promote <tag> [dry] — Promote draft/beta release to stable & publish ZIP to channel",
     "- /channel — Inspect live pinned channel index slots and manage promoted posts",
@@ -3765,6 +3775,853 @@ export function parsePromoteCommand(rest) {
   };
 }
 
+const KB_VERIFIED_MARKER_RE = /<!--\s*kb-verified:\s*(\{[\s\S]*?\})\s*-->/;
+const KB_VERIFIED_MARKER_GLOBAL_RE = /<!--\s*kb-verified:\s*\{[\s\S]*?\}\s*-->/g;
+const KB_VERIFIED_LINE_GLOBAL_RE = /^[ \t]*>\s*\*\*Device Verified[^*\n]*:?\*\*:?[^\n]*$/gm;
+const EMOJI_STRIP_RE = /[\u{1F000}-\u{1FAFF}\u2139\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]/gu;
+const PREFLIGHT_ALLOWED_SOURCES = new Set(["aospa-shadedark", ...AOSP_SOURCES]);
+
+function utf8ByteLen(s) {
+  return new TextEncoder().encode(String(s || "")).length;
+}
+
+function fmtAgeShort(isoStr, nowMs = Date.now()) {
+  const ms = Date.parse(String(isoStr || ""));
+  if (!Number.isFinite(ms) || ms <= 0) return "n/a";
+  const sec = Math.max(0, Math.round((nowMs - ms) / 1000));
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 48) return `${hrs}h`;
+  return `${Math.floor(hrs / 24)}d`;
+}
+
+export function sanitizeVerifiedNote(raw) {
+  const ghGlobal = new RegExp(PUBLIC_GITHUB_URL_RE.source, "gi");
+  let cleaned = String(raw || "")
+    .replace(EMOJI_STRIP_RE, "")
+    .replace(ghGlobal, "")
+    .replace(/-->/g, "->")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned.length > 140) {
+    cleaned = cleaned.slice(0, 137).trimEnd() + "...";
+  }
+  return cleaned;
+}
+
+export function parseVerifiedStamp(body) {
+  const m = String(body || "").match(KB_VERIFIED_MARKER_RE);
+  if (!m) return null;
+  try {
+    const parsed = JSON.parse(m[1]);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return {
+      verified: true,
+      date: String(parsed.date || "").trim().slice(0, 10),
+      device: String(parsed.device || "").trim().replace(/[^A-Za-z0-9._-]+/g, "").slice(0, 32),
+      note: sanitizeVerifiedNote(parsed.note || ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function parseVerifyCommand(rest) {
+  const trimmed = String(rest || "").trim();
+  if (!trimmed) {
+    return {
+      error: "Format: /verify <tag> [note | --clear]\nTip: paste output of kb-check.sh --brief after the tag.",
+    };
+  }
+  const m = trimmed.match(/^(\S+)([\s\S]*)$/);
+  if (!m) {
+    return { error: "Format: /verify <tag> [note | --clear]" };
+  }
+  const tag = m[1].trim();
+  const tail = String(m[2] || "").trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(tag)) {
+    return { error: `Invalid release tag '${tag}'.` };
+  }
+  if (isProtectedInternalTag(tag)) {
+    return { error: `Refusing to verify internal tag '${tag}'.` };
+  }
+  const lowTail = tail.toLowerCase();
+  if (lowTail === "--clear" || lowTail === "clear") {
+    return { tag, clear: true, device: "", note: "", kmiError: false };
+  }
+
+  let device = "";
+  let note = "";
+  let kmiError = false;
+  if (/\bfeatures:\s*/i.test(tail) || /\bkb-check\s+brief\b/i.test(tail)) {
+    const mDev = tail.match(/\bdevice:\s*([A-Za-z0-9._-]+)/i);
+    if (mDev) device = mDev[1].trim().slice(0, 32);
+    const mSel = tail.match(/\bselinux:\s*([A-Za-z0-9._/-]+)/i);
+    const mFeat = tail.match(/\bfeatures:\s*([^\n]+)/i);
+    const mKmi = tail.match(/\bdmesg_kmi:\s*([A-Za-z0-9/_-]+)/i);
+    if (mKmi && /error/i.test(mKmi[1])) kmiError = true;
+    const parts = [];
+    if (mFeat) parts.push(mFeat[1].trim());
+    if (mSel && mSel[1].trim().toLowerCase() !== "n/a") parts.push(`SELinux ${mSel[1].trim()}`);
+    if (kmiError) parts.push("dmesg_kmi=ERROR");
+    note = sanitizeVerifiedNote(parts.length ? parts.join(" | ") : tail);
+  } else {
+    note = sanitizeVerifiedNote(tail);
+  }
+
+  return { tag, clear: false, device, note, kmiError };
+}
+
+export function upsertVerifiedStamp(body, stamp) {
+  let cleaned = String(body || "")
+    .replace(KB_VERIFIED_MARKER_GLOBAL_RE, "")
+    .replace(KB_VERIFIED_LINE_GLOBAL_RE, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trimEnd();
+
+  if (!stamp) return cleaned;
+
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(stamp.date || "").trim())
+    ? String(stamp.date).trim()
+    : new Date().toISOString().slice(0, 10);
+  const device = String(stamp.device || "marble")
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, "")
+    .slice(0, 32) || "marble";
+  const note = sanitizeVerifiedNote(stamp.note || "");
+  const payload = { date, device, note };
+  const markerLine = `<!-- kb-verified: ${JSON.stringify(payload)} -->`;
+  const quoteLine = `> **Device Verified (${date}):** \`${device}\`${note ? ` — ${note}` : ""}`;
+  return cleaned ? `${cleaned}\n\n${markerLine}\n${quoteLine}` : `${markerLine}\n${quoteLine}`;
+}
+
+async function findReleaseByTagOrId(env, { tag = "", relId = "" }) {
+  const repo = repoFromEnv(env);
+  const permHint =
+    "Ensure GH_TOKEN in Cloudflare Worker Secrets has Contents: Read & write (required to view/edit drafts & releases).";
+
+  if (relId) {
+    const res = await ghFetch(env, `/repos/${repo}/releases/${encodeURIComponent(relId)}`);
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error:
+          res.status === 403 || res.status === 401
+            ? `Failed to load release #${relId} (HTTP ${res.status}). ${permHint}`
+            : `Failed to load release #${relId} (HTTP ${res.status}).`,
+      };
+    }
+    const rel = await res.json().catch(() => null);
+    if (!rel || !rel.id) return { ok: false, status: 404, error: `Release #${relId} not found.` };
+    return { ok: true, rel };
+  }
+
+  let authDenied = false;
+  const listRes = await ghFetch(env, `/repos/${repo}/releases?per_page=50`);
+  if (listRes.ok) {
+    const arr = await listRes.json().catch(() => []);
+    if (Array.isArray(arr)) {
+      const hit = arr.find((r) => r && String(r.tag_name || "") === tag);
+      if (hit && hit.id) return { ok: true, rel: hit };
+    }
+  } else if (listRes.status === 403 || listRes.status === 401) {
+    authDenied = true;
+  }
+
+  const byTagRes = await ghFetch(env, `/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`);
+  if (byTagRes.ok) {
+    const rel = await byTagRes.json().catch(() => null);
+    if (rel && rel.id) return { ok: true, rel };
+  } else if (byTagRes.status === 403 || byTagRes.status === 401) {
+    authDenied = true;
+  }
+
+  if (authDenied) {
+    return { ok: false, status: 403, error: `GitHub returned HTTP 403 for '${tag}'. ${permHint}` };
+  }
+  return { ok: false, status: 404, error: `Release '${tag}' not found.` };
+}
+
+async function applyReleaseVerification(env, { tag = "", relId = "", clear = false, device = "", note = "", kmiError = false }) {
+  const found = await findReleaseByTagOrId(env, { tag, relId });
+  if (!found.ok) return found;
+  const rel = found.rel;
+  const relTag = String(rel.tag_name || "").trim();
+  if (!relTag || isProtectedInternalTag(relTag)) {
+    return { ok: false, status: 400, error: `Refusing to modify internal tag '${relTag || relId}'.` };
+  }
+  const audit = parseAuditMarker(rel.body);
+  const resolvedDevice =
+    String(device || (audit && audit.device) || "marble")
+      .trim()
+      .replace(/[^A-Za-z0-9._-]+/g, "")
+      .slice(0, 32) || "marble";
+  const stamp = clear
+    ? null
+    : {
+        date: new Date().toISOString().slice(0, 10),
+        device: resolvedDevice,
+        note: sanitizeVerifiedNote(note),
+      };
+  const newBody = upsertVerifiedStamp(rel.body || "", stamp);
+  const repo = repoFromEnv(env);
+  const patchRes = await ghFetch(env, `/repos/${repo}/releases/${encodeURIComponent(rel.id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ body: newBody }),
+  });
+  if (!patchRes.ok) {
+    const hint =
+      patchRes.status === 403 || patchRes.status === 401
+        ? " Grant Contents: Read & write to GH_TOKEN in Cloudflare Worker Secrets to update release verification."
+        : "";
+    return { ok: false, status: patchRes.status, error: `Failed to update release '${relTag}' (HTTP ${patchRes.status}).${hint}` };
+  }
+  const updatedRel = await patchRes.json().catch(() => ({ ...rel, body: newBody }));
+  return { ok: true, rel: updatedRel, stamp, clear, kmiError };
+}
+
+export function summarizeDraftReleases(releases, repo, nowMs = Date.now()) {
+  const pending = (Array.isArray(releases) ? releases : [])
+    .filter((r) => r && (r.draft || r.prerelease) && r.tag_name && !isProtectedInternalTag(r.tag_name))
+    .sort(
+      (a, b) =>
+        (Date.parse(b.created_at || b.published_at || "") || 0) -
+        (Date.parse(a.created_at || a.published_at || "") || 0),
+    );
+
+  const lines = [`<b>Pending Draft &amp; Pre-Release Builds</b> — <code>${escapeHtml(repo)}</code>`];
+  const keyboard = [];
+
+  if (pending.length === 0) {
+    lines.push("");
+    lines.push("No pending draft or pre-release builds found.");
+    lines.push("Note: GitHub requires Contents: Read &amp; write on GH_TOKEN to list draft releases.");
+  } else {
+    lines.push(`Found <b>${pending.length}</b> pending release(s):`);
+    lines.push("");
+    for (const rel of pending.slice(0, 6)) {
+      const tag = String(rel.tag_name || "").trim();
+      const kindTag = rel.draft ? "DRAFT" : "PRE";
+      const rom = classifyReleaseRom(rel);
+      const age = fmtAgeShort(rel.created_at || rel.published_at || "", nowMs);
+      const primaryZip = (Array.isArray(rel.assets) ? rel.assets : []).find(
+        (a) => a && /\.zip$/i.test(String(a.name || "")) && !/^restore-boot-/i.test(String(a.name || "")),
+      );
+      const sizeStr = primaryZip ? fmtMiB(primaryZip.size) : "no ZIP";
+      const bodyStr = String(rel.body || "");
+      const verified = parseVerifiedStamp(bodyStr);
+      const verLabel = verified ? "Verified" : "Unverified";
+      const qgHeld =
+        /pre-publish quality gate\s*\(blocked/i.test(bodyStr) ||
+        (/quality\s+gate/i.test(bodyStr) && /\b(?:blocked|held|fail:)\b/i.test(bodyStr));
+      const relUrl = rel.html_url || `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`;
+      lines.push(
+        `- [${kindTag}] <a href="${escapeHtml(relUrl)}">${escapeHtml(tag)}</a> (${escapeHtml(rom)}, ${escapeHtml(sizeStr)}, ${escapeHtml(age)}, ${verLabel}${qgHeld ? ", QG: HELD" : ""})`,
+      );
+
+      if (rel.id && keyboard.length < 5) {
+        const shortTag = tag.length > 16 ? `${tag.slice(0, 14)}..` : tag;
+        const row = [{ text: `Promote ${shortTag}`, callback_data: `draft:pask:${rel.id}` }];
+        if (!verified) {
+          row.push({ text: "Verify", callback_data: `draft:vgo:${rel.id}` });
+        }
+        if (rel.draft === true) {
+          row.push({ text: "Delete", callback_data: `draft:dask:${rel.id}` });
+        }
+        keyboard.push(row);
+      }
+    }
+    if (pending.length > 6) {
+      lines.push(`... (+${pending.length - 6} more pending release(s))`);
+    }
+  }
+
+  keyboard.push([
+    { text: "Refresh", callback_data: "draft:list" },
+    { text: "Menu", callback_data: "menu:root" },
+  ]);
+
+  return {
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  };
+}
+
+async function renderDraftsMessage(env) {
+  const repo = repoFromEnv(env);
+  const res = await ghFetch(env, `/repos/${repo}/releases?per_page=30`);
+  if (!res.ok) {
+    const hint =
+      res.status === 403 || res.status === 401
+        ? "\nEnsure GH_TOKEN in Cloudflare Worker Secrets has Contents: Read & write (required by GitHub to list and manage draft releases)."
+        : "";
+    return {
+      text: `Failed to fetch draft releases (HTTP ${res.status}).${hint}`,
+      reply_markup: {
+        inline_keyboard: [[{ text: "Retry", callback_data: "draft:list" }, { text: "Menu", callback_data: "menu:root" }]],
+      },
+    };
+  }
+  const releases = await res.json().catch(() => []);
+  return summarizeDraftReleases(releases, repo);
+}
+
+export const UPSTREAM_HIGH_RISK_PREFIXES = [
+  "fs/namespace.c",
+  "fs/stat.c",
+  "fs/namei.c",
+  "fs/open.c",
+  "fs/readdir.c",
+  "fs/proc/",
+  "fs/overlayfs/",
+  "fs/devpts/",
+  "kernel/reboot.c",
+  "kernel/sys.c",
+  "scripts/kallsyms.c",
+  "scripts/mod/modpost.c",
+  "security/selinux/",
+  "drivers/kernelsu",
+  "build.sh",
+  "arch/arm64/configs/",
+];
+
+export const UPSTREAM_MEDIUM_RISK_PREFIXES = [
+  "mm/",
+  "net/ipv4/tcp",
+  "include/linux/fs.h",
+  "include/linux/mount.h",
+  "include/linux/sched.h",
+  "drivers/android/",
+  "android/abi_gki_",
+];
+
+function matchUpstreamRiskPrefix(path, prefixes) {
+  const clean = String(path || "").trim().replace(/^[./]+/, "");
+  if (!clean) return false;
+  for (const pref of prefixes) {
+    if (pref.endsWith("/")) {
+      if (clean.startsWith(pref)) return true;
+    } else if (clean === pref || clean.startsWith(pref)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function assessUpstreamChangedFiles(files) {
+  if (!Array.isArray(files) || files.length === 0) {
+    return {
+      risk: "UNKNOWN",
+      highFiles: [],
+      mediumFiles: [],
+      totalFiles: 0,
+      summary: "no file list available",
+    };
+  }
+  const highFiles = [];
+  const mediumFiles = [];
+  const seenHigh = new Set();
+  const seenMed = new Set();
+  let totalFiles = 0;
+
+  for (const raw of files) {
+    const clean = String(raw || "").trim().replace(/^[./]+/, "");
+    if (!clean) continue;
+    totalFiles += 1;
+    if (matchUpstreamRiskPrefix(clean, UPSTREAM_HIGH_RISK_PREFIXES)) {
+      if (!seenHigh.has(clean)) {
+        seenHigh.add(clean);
+        highFiles.push(clean);
+      }
+    } else if (matchUpstreamRiskPrefix(clean, UPSTREAM_MEDIUM_RISK_PREFIXES)) {
+      if (!seenMed.has(clean)) {
+        seenMed.add(clean);
+        mediumFiles.push(clean);
+      }
+    }
+  }
+
+  if (totalFiles === 0) {
+    return {
+      risk: "UNKNOWN",
+      highFiles: [],
+      mediumFiles: [],
+      totalFiles: 0,
+      summary: "no file list available",
+    };
+  }
+  if (highFiles.length > 0) {
+    const preview = highFiles.slice(0, 3).join(", ");
+    const extra = highFiles.length > 3 ? ` (+${highFiles.length - 3})` : "";
+    return {
+      risk: "HIGH",
+      highFiles,
+      mediumFiles,
+      totalFiles,
+      summary: `sensitive files touched: ${preview}${extra}`,
+    };
+  }
+  if (mediumFiles.length > 0) {
+    const preview = mediumFiles.slice(0, 3).join(", ");
+    const extra = mediumFiles.length > 3 ? ` (+${mediumFiles.length - 3})` : "";
+    return {
+      risk: "MEDIUM",
+      highFiles: [],
+      mediumFiles,
+      totalFiles,
+      summary: `core mm/net/ABI headers: ${preview}${extra}`,
+    };
+  }
+  return {
+    risk: "LOW",
+    highFiles: [],
+    mediumFiles: [],
+    totalFiles,
+    summary: `${totalFiles} driver/board file(s), no sensitive hook paths`,
+  };
+}
+
+const FALLBACK_UPSTREAM_SOURCES = {
+  "aospa-shadedark": {
+    display: "AOSPA",
+    repo: "aospa-shadedark/android_kernel_xiaomi_sm8450",
+    ref: "calcite",
+  },
+  evolutionx: {
+    display: "Evolution X",
+    repo: "Evolution-X-Devices/kernel_xiaomi_sm8450",
+    ref: "cnb-6.6",
+  },
+  pixelos: {
+    display: "PixelOS",
+    repo: "tgiraud2007/android_kernel_xiaomi_sm8450-6.6",
+    ref: "seventeen",
+  },
+  lineage: {
+    display: "LineageOS",
+    repo: "LineageOS/android_kernel_xiaomi_sm8450",
+    ref: "lineage-24.0",
+  },
+  crdroid: {
+    display: "crDroid",
+    repo: "crdroidandroid/android_kernel_xiaomi_sm8450",
+    ref: "17.0",
+  },
+  infinityx: {
+    display: "InfinityX",
+    repo: "aosp-pablo/android_kernel_xiaomi_sm8450",
+    ref: "17",
+  },
+  lunaris: {
+    display: "Lunaris",
+    repo: "dhanush281/android_kernel_xiaomi_sm8450",
+    ref: "5.10.276",
+  },
+  melt: {
+    display: "Melt",
+    repo: "Pzqqt/android_kernel_xiaomi_marble",
+    ref: "melt-rebase-4LazyGoogle",
+  },
+  bouquet: {
+    display: "Bouquet",
+    repo: "Pzqqt/android_kernel_xiaomi_marble",
+    ref: "bouquet_ci",
+  },
+};
+
+async function loadLiveSourcesConfig(env) {
+  const merged = {};
+  for (const [k, v] of Object.entries(FALLBACK_UPSTREAM_SOURCES)) {
+    merged[k] = { ...v };
+  }
+  try {
+    const repo = repoFromEnv(env);
+    const ref = refFromEnv(env);
+    const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(ref)}/config/sources.json`;
+    const res = await fetch(rawUrl, { headers: { "User-Agent": USER_AGENT } });
+    if (res && res.ok) {
+      const cfg = await res.json().catch(() => null);
+      if (cfg && typeof cfg === "object") {
+        for (const [k, v] of Object.entries(cfg)) {
+          if (!v || typeof v !== "object") continue;
+          if (v.fetch === "git" && v.repo && v.ref) {
+            merged[k] = {
+              display: String(v.display || (merged[k] && merged[k].display) || k),
+              repo: String(v.repo).trim(),
+              ref: String(v.ref).trim(),
+            };
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal; keep fallback table.
+  }
+  return merged;
+}
+
+export function parseChangelogTarget(rawText, sourcesMap = null) {
+  const tokens = String(rawText || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return { picker: true };
+
+  const table = sourcesMap && typeof sourcesMap === "object" ? sourcesMap : FALLBACK_UPSTREAM_SOURCES;
+  const rawFirst = tokens[0];
+  const rawSecond = tokens[1] || "";
+
+  let lkmBranch = "";
+  if (rawFirst === "lkm" || rawFirst === "aospa-lkm") {
+    const cand = rawSecond || "calcite";
+    if (!LKM_BRANCHES.includes(cand)) {
+      return { error: `Unknown AOSPA LKM branch '${cand}'. Use: ${LKM_BRANCHES.join(", ")}.` };
+    }
+    lkmBranch = cand;
+  } else if (rawFirst.startsWith("lkm-")) {
+    const cand = rawFirst.slice(4);
+    if (!LKM_BRANCHES.includes(cand)) {
+      return { error: `Unknown AOSPA LKM branch '${cand}'. Use: ${LKM_BRANCHES.join(", ")}.` };
+    }
+    lkmBranch = cand;
+  }
+
+  if (lkmBranch) {
+    const baseAospa = table["aospa-shadedark"] || FALLBACK_UPSTREAM_SOURCES["aospa-shadedark"];
+    const brIdx = Math.max(0, LKM_BRANCHES.indexOf(lkmBranch));
+    return {
+      key: `lkm-${lkmBranch}`,
+      label: `AOSPA LKM (${lkmBranch})`,
+      upstreamRepo: baseAospa.repo,
+      upstreamRef: lkmBranch,
+      releaseMatchKey: "aospa-lkm",
+      preflightSource: "aospa-shadedark",
+      buildState: { ...defaultState("l"), br: brIdx },
+      lkmBranch,
+    };
+  }
+
+  const aliasMap = {
+    aospa: "aospa-shadedark",
+    "aospa-shadedark": "aospa-shadedark",
+    evox: "evolutionx",
+    "evolution-x": "evolutionx",
+    evolutionx: "evolutionx",
+    pixel: "pixelos",
+    "pixel-os": "pixelos",
+    pixelos: "pixelos",
+    los: "lineage",
+    lineage: "lineage",
+    lineageos: "lineage",
+    crdroid: "crdroid",
+    infinity: "infinityx",
+    infinityx: "infinityx",
+    lunaris: "lunaris",
+    melt: "melt",
+    glow: "melt",
+    bouquet: "bouquet",
+  };
+  const canonical = aliasMap[rawFirst];
+  if (!canonical || !table[canonical]) {
+    return {
+      error: `Unknown ROM '${rawFirst}'. Use: aospa, lkm [calcite|beryl|vauxite], evolutionx, pixelos, lineage, crdroid, infinityx, lunaris, melt, bouquet.`,
+    };
+  }
+
+  const meta = table[canonical];
+  if (canonical === "aospa-shadedark") {
+    return {
+      key: "aospa",
+      label: "AOSPA",
+      upstreamRepo: meta.repo,
+      upstreamRef: meta.ref,
+      releaseMatchKey: "aospa-shadedark",
+      preflightSource: "aospa-shadedark",
+      buildState: defaultState("p"),
+      lkmBranch: "",
+    };
+  }
+  if (canonical === "melt" || canonical === "bouquet") {
+    return {
+      key: canonical,
+      label: meta.display,
+      upstreamRepo: meta.repo,
+      upstreamRef: meta.ref,
+      releaseMatchKey: canonical,
+      preflightSource: "",
+      buildState: { ...defaultState("z"), v: canonical === "melt" ? "m" : "b" },
+      lkmBranch: "",
+    };
+  }
+
+  const aospIdx = Math.max(0, AOSP_SOURCES.indexOf(canonical));
+  return {
+    key: canonical,
+    label: meta.display || canonical,
+    upstreamRepo: meta.repo,
+    upstreamRef: meta.ref,
+    releaseMatchKey: canonical,
+    preflightSource: PREFLIGHT_ALLOWED_SOURCES.has(canonical) ? canonical : "",
+    buildState: { ...defaultState("a"), src: aospIdx },
+    lkmBranch: "",
+  };
+}
+
+export function extractBaselineFromReleases(releases, target) {
+  const list = (Array.isArray(releases) ? releases : []).filter(
+    (r) => r && r.tag_name && !isProtectedInternalTag(r.tag_name),
+  );
+  const expectedRom = SOURCE_KEY_TO_ROM[target.releaseMatchKey] || "";
+  const matches = list.filter((r) => {
+    const rom = classifyReleaseRom(r);
+    if (expectedRom && rom.toLowerCase() !== expectedRom.toLowerCase()) return false;
+    if (target.lkmBranch) {
+      const hay = `${r.tag_name || ""} ${r.name || ""} ${r.body || ""}`.toLowerCase();
+      if (!hay.includes(target.lkmBranch)) return false;
+    }
+    return true;
+  });
+
+  if (matches.length === 0) return null;
+  const rel = matches.find((r) => !r.draft) || matches[0];
+  const body = String(rel.body || "");
+  const audit = parseAuditMarker(body);
+
+  let sha = "";
+  const candidates = [
+    audit && audit.kernel_commit ? String(audit.kernel_commit).trim() : "",
+    extractBodyKernelCommit(body).commit,
+  ];
+  if (target.key === "aospa" || target.lkmBranch) {
+    const mUname =
+      body.match(/\*?\*?Kernel\s+`uname`\*?\*?\s*\|\s*`([^`]+)`/i) ||
+      body.match(/^\s*-\s*\*?\*?Vermagic:?\*?\*?\s*`([^`]+)`/im);
+    if (mUname) {
+      const compat = parseCompatUname(mUname[1]);
+      if (compat && compat.aospaSha) candidates.push(compat.aospaSha);
+    }
+  }
+  for (const cand of candidates) {
+    if (cand && /^[0-9a-fA-F]{7,40}$/.test(cand)) {
+      sha = cand.toLowerCase();
+      break;
+    }
+  }
+  return {
+    tag: String(rel.tag_name || "").trim(),
+    date: String(rel.published_at || rel.created_at || "").slice(0, 10) || "n/a",
+    sha,
+    isDraft: Boolean(rel.draft),
+  };
+}
+
+export function renderChangelogPicker() {
+  return {
+    text: "Select a ROM kernel tree to check live upstream commits and risk level:",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "AOSPA", callback_data: "cl:v:aospa" },
+          { text: "AOSPA LKM", callback_data: "cl:v:lkm-calcite" },
+          { text: "Evolution X", callback_data: "cl:v:evolutionx" },
+        ],
+        [
+          { text: "PixelOS", callback_data: "cl:v:pixelos" },
+          { text: "LineageOS", callback_data: "cl:v:lineage" },
+          { text: "crDroid", callback_data: "cl:v:crdroid" },
+        ],
+        [
+          { text: "InfinityX", callback_data: "cl:v:infinityx" },
+          { text: "Lunaris", callback_data: "cl:v:lunaris" },
+        ],
+        [
+          { text: "Melt", callback_data: "cl:v:melt" },
+          { text: "Bouquet", callback_data: "cl:v:bouquet" },
+          { text: "Menu", callback_data: "menu:root" },
+        ],
+      ],
+    },
+  };
+}
+
+export function formatUpstreamChangelog(target, baseline, compareData, fallbackCommits = [], headCommitPayload = null, errorMsg = "") {
+  const treeUrl = `https://github.com/${target.upstreamRepo}/commits/${encodeURIComponent(target.upstreamRef)}`;
+  const lines = [
+    `<b>Upstream Changelog — ${escapeHtml(target.label)}</b>`,
+    `Tree: <code>${escapeHtml(target.upstreamRepo)}@${escapeHtml(target.upstreamRef)}</code>`,
+  ];
+  if (baseline) {
+    lines.push(
+      `Last release: <code>${escapeHtml(baseline.tag)}</code> (${escapeHtml(baseline.date)}${baseline.sha ? ` · ${escapeHtml(baseline.sha.slice(0, 10))}` : ""})`,
+    );
+  } else {
+    lines.push("Last release: none published yet");
+  }
+  lines.push("");
+
+  let headSha = "";
+  let riskLevel = "UNKNOWN";
+  let compareUrl = treeUrl;
+
+  if (errorMsg) {
+    lines.push(`Failed to fetch upstream commits: ${escapeHtml(errorMsg)}`);
+  } else if (compareData && (compareData.status === "identical" || Number(compareData.ahead_by || 0) === 0) && compareData.status !== "diverged") {
+    headSha = baseline && baseline.sha ? baseline.sha : "";
+    riskLevel = "NONE";
+    lines.push(`Up to date! No new upstream commits since <code>${escapeHtml(baseline ? baseline.tag : target.upstreamRef)}</code>.`);
+    lines.push("Risk: <code>NONE</code>");
+  } else if (compareData && Array.isArray(compareData.commits) && compareData.commits.length > 0 && compareData.status !== "diverged") {
+    const rawCommits = compareData.commits;
+    const newestFirst = [...rawCommits].reverse();
+    headSha = String(newestFirst[0].sha || "").trim();
+    const totalAhead = Math.max(Number(compareData.ahead_by || 0), rawCommits.length);
+    const filesList = Array.isArray(compareData.files)
+      ? compareData.files.map((f) => (f && f.filename ? f.filename : "")).filter(Boolean)
+      : [];
+    const riskRep = assessUpstreamChangedFiles(filesList);
+    riskLevel = riskRep.risk;
+    compareUrl = String(compareData.html_url || compareUrl);
+
+    lines.push(`New commits: <b>${totalAhead}</b> | Risk: <code>${escapeHtml(riskRep.risk)}</code> (${escapeHtml(riskRep.summary)})`);
+    lines.push("");
+    for (const item of newestFirst.slice(0, 10)) {
+      const sha7 = String(item.sha || "").slice(0, 7);
+      const cObj = (item && item.commit) || {};
+      const subj = String(cObj.message || "").split(/\r?\n/)[0].trim().slice(0, 68);
+      const dt = String(((cObj.committer || cObj.author || {}).date) || "").slice(0, 10);
+      lines.push(`- <code>${escapeHtml(sha7)}</code> ${escapeHtml(subj)}${dt ? ` (${escapeHtml(dt)})` : ""}`);
+    }
+    if (totalAhead > 10) {
+      lines.push(`... (+${totalAhead - 10} older commit(s))`);
+    }
+  } else if (Array.isArray(fallbackCommits) && fallbackCommits.length > 0) {
+    headSha = String((fallbackCommits[0] && fallbackCommits[0].sha) || "").trim();
+    const headFiles =
+      headCommitPayload && Array.isArray(headCommitPayload.files)
+        ? headCommitPayload.files.map((f) => (f && f.filename ? f.filename : "")).filter(Boolean)
+        : [];
+    const riskRep = assessUpstreamChangedFiles(headFiles);
+    riskLevel = riskRep.risk;
+    const reason =
+      compareData && compareData.status === "diverged"
+        ? `Baseline <code>${escapeHtml(baseline ? baseline.sha.slice(0, 10) : "")}</code> diverged (tree rebased)`
+        : baseline && baseline.sha
+          ? `Compare unavailable for <code>${escapeHtml(baseline.sha.slice(0, 10))}</code> (rebased/squashed)`
+          : "No baseline commit recorded";
+    lines.push(`${reason} — latest commits on <code>${escapeHtml(target.upstreamRef)}</code>:`);
+    if (riskRep.risk !== "UNKNOWN") {
+      lines.push(`HEAD Risk: <code>${escapeHtml(riskRep.risk)}</code> (${escapeHtml(riskRep.summary)})`);
+    }
+    lines.push("");
+    for (const item of fallbackCommits.slice(0, 8)) {
+      const sha7 = String(item.sha || "").slice(0, 7);
+      const cObj = (item && item.commit) || {};
+      const subj = String(cObj.message || "").split(/\r?\n/)[0].trim().slice(0, 68);
+      const dt = String(((cObj.committer || cObj.author || {}).date) || "").slice(0, 10);
+      lines.push(`- <code>${escapeHtml(sha7)}</code> ${escapeHtml(subj)}${dt ? ` (${escapeHtml(dt)})` : ""}`);
+    }
+  } else {
+    lines.push("No upstream commits returned for this branch.");
+  }
+
+  const keyboard = [];
+  const row1 = [{ text: `Build Now (${target.label})`, callback_data: encodeState(target.buildState) }];
+  if (target.lkmBranch && /^[0-9a-f]{7,40}$/i.test(headSha)) {
+    const lkmCb = `compat:lkm:${target.lkmBranch}:${headSha.slice(0, 12)}`;
+    if (utf8ByteLen(lkmCb) <= 64) {
+      row1.push({ text: `Build LKM @ ${headSha.slice(0, 8)}`, callback_data: lkmCb });
+    }
+  }
+  keyboard.push(row1);
+
+  if (riskLevel === "HIGH" && target.preflightSource && PREFLIGHT_ALLOWED_SOURCES.has(target.preflightSource)) {
+    keyboard.push([{ text: "Pre-Flight Guard", callback_data: `cl:pf:${target.preflightSource}` }]);
+  }
+
+  keyboard.push([
+    { text: compareData && compareData.html_url ? "Compare on GitHub" : "Upstream Commits", url: compareUrl },
+    { text: "Refresh", callback_data: `cl:v:${target.key}` },
+    { text: "Other ROM", callback_data: "cl:menu" },
+  ]);
+
+  return {
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  };
+}
+
+async function renderChangelogMessage(env, rawArgs = "") {
+  const sourcesMap = await loadLiveSourcesConfig(env);
+  const parsed = parseChangelogTarget(rawArgs, sourcesMap);
+  if (parsed.picker) return renderChangelogPicker();
+  if (parsed.error) return { text: parsed.error, reply_markup: renderChangelogPicker().reply_markup };
+
+  const repo = repoFromEnv(env);
+  let releases = [];
+  try {
+    const relRes = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=30`);
+    if (relRes && relRes.ok) {
+      const relData = await relRes.json().catch(() => []);
+      if (Array.isArray(relData)) releases = relData;
+    }
+  } catch {
+    releases = [];
+  }
+
+  const baseline = extractBaselineFromReleases(releases, parsed);
+  let compareData = null;
+  let fallbackCommits = [];
+  let headCommitPayload = null;
+  let errorMsg = "";
+
+  if (baseline && baseline.sha) {
+    const spec = `${encodeURIComponent(baseline.sha)}...${encodeURIComponent(parsed.upstreamRef)}`;
+    const cmpRes = await fetchGitHubPublicFallback(env, `/repos/${parsed.upstreamRepo}/compare/${spec}`);
+    if (cmpRes && cmpRes.ok) {
+      compareData = await cmpRes.json().catch(() => null);
+    } else if (cmpRes && cmpRes.status !== 404) {
+      errorMsg = `GitHub compare HTTP ${cmpRes.status}`;
+    }
+  }
+
+  const needsFallback =
+    !errorMsg &&
+    (!compareData ||
+      compareData.status === "diverged" ||
+      ((compareData.ahead_by || 0) > 0 && (!Array.isArray(compareData.commits) || compareData.commits.length === 0)));
+
+  if (needsFallback) {
+    const cRes = await fetchGitHubPublicFallback(
+      env,
+      `/repos/${parsed.upstreamRepo}/commits?sha=${encodeURIComponent(parsed.upstreamRef)}&per_page=8`,
+    );
+    if (cRes && cRes.ok) {
+      const arr = await cRes.json().catch(() => []);
+      if (Array.isArray(arr) && arr.length > 0) {
+        fallbackCommits = arr;
+        const headSha = String(arr[0].sha || "").trim();
+        if (headSha) {
+          const hRes = await fetchGitHubPublicFallback(
+            env,
+            `/repos/${parsed.upstreamRepo}/commits/${encodeURIComponent(headSha)}`,
+          ).catch(() => null);
+          if (hRes && hRes.ok) {
+            headCommitPayload = await hRes.json().catch(() => null);
+          }
+        }
+      }
+    } else if (cRes && !compareData) {
+      errorMsg = `GitHub commits HTTP ${cRes.status}`;
+    }
+  }
+
+  return formatUpstreamChangelog(parsed, baseline, compareData, fallbackCommits, headCommitPayload, errorMsg);
+}
+
 function parseTestSusfsCommand(rest) {
   const tokens = String(rest || "").trim().split(/\s+/).filter(Boolean);
   let kernel_source = "aospa-shadedark";
@@ -3932,6 +4789,76 @@ async function handleMessage(msg, env) {
         text: view.text,
         parse_mode: view.parse_mode,
         reply_markup: view.reply_markup,
+      });
+      return;
+    }
+
+    if (cmd === "verify" || cmd === "verified") {
+      const parsed = parseVerifyCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      const res = await applyReleaseVerification(env, parsed);
+      if (!res.ok) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Verification failed: ${res.error}` });
+        return;
+      }
+      const rel = res.rel;
+      const relTag = String(rel.tag_name || parsed.tag).trim();
+      const lines = res.clear
+        ? [`<b>Cleared Device Verification</b> — <code>${escapeHtml(relTag)}</code>`]
+        : [
+            `<b>Device Verification Saved</b> — <code>${escapeHtml(relTag)}</code>`,
+            `Device: <code>${escapeHtml(res.stamp.device)}</code> | Date: <code>${escapeHtml(res.stamp.date)}</code>`,
+            ...(res.stamp.note ? [`Summary: ${escapeHtml(res.stamp.note)}`] : []),
+            ...(res.kmiError ? ["Warning: dmesg_kmi=ERROR detected in pasted report. Review before promoting."] : []),
+          ];
+      const kb = [];
+      const row1 = [];
+      if (rel.draft || rel.prerelease) {
+        const promCb = `promote:ask:${relTag}`;
+        if (utf8ByteLen(promCb) <= 64) {
+          row1.push({ text: "Promote to Public", callback_data: promCb });
+        }
+        row1.push({ text: "Drafts", callback_data: "draft:list" });
+      } else {
+        const syncCb = `chan:sync:${relTag}`;
+        if (utf8ByteLen(syncCb) <= 64) {
+          row1.push({ text: "Sync Channel Caption", callback_data: syncCb });
+        }
+      }
+      if (row1.length > 0) kb.push(row1);
+      if (rel.html_url) {
+        kb.push([{ text: "Open Release", url: rel.html_url }]);
+      }
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: lines.join("\n"),
+        parse_mode: "HTML",
+        ...(kb.length ? { reply_markup: { inline_keyboard: kb } } : {}),
+      });
+      return;
+    }
+
+    if (cmd === "drafts" || cmd === "draft") {
+      const view = await renderDraftsMessage(env);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
+      });
+      return;
+    }
+
+    if (cmd === "changelog" || cmd === "cl") {
+      const view = await renderChangelogMessage(env, rest);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: view.text,
+        ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+        ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
       });
       return;
     }
@@ -5123,6 +6050,253 @@ async function handleCallback(cb, env) {
       const view = await renderStatusMessage(env);
       await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
       return;
+    }
+
+    if (data.startsWith("draft:")) {
+      const repo = repoFromEnv(env);
+      if (data === "draft:list") {
+        const view = await renderDraftsMessage(env);
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: view.text,
+          ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+          reply_markup: view.reply_markup,
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+
+      const parts = data.split(":");
+      const act = String(parts[1] || "").trim();
+      const relId = String(parts[2] || "").trim();
+      if (!/^\d+$/.test(relId) || !["pask", "pgo", "dask", "dgo", "vgo"].includes(act)) {
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid draft action or release ID.", show_alert: true });
+        return;
+      }
+
+      if (act === "vgo") {
+        const res = await applyReleaseVerification(env, { relId, clear: false, device: "", note: "" });
+        if (!res.ok) {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: String(res.error || "Verification failed").slice(0, 190),
+            show_alert: true,
+          });
+          return;
+        }
+        const view = await renderDraftsMessage(env);
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: view.text,
+          ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+          reply_markup: view.reply_markup,
+        });
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Marked ${res.rel.tag_name || relId} as Tested on device.`,
+        });
+        return;
+      }
+
+      const found = await findReleaseByTagOrId(env, { relId });
+      if (!found.ok) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: String(found.error || "Release not found").slice(0, 190),
+          show_alert: true,
+        });
+        return;
+      }
+      const rel = found.rel;
+      const tag = String(rel.tag_name || "").trim();
+      if (!tag || !/^[A-Za-z0-9._-]+$/.test(tag) || isProtectedInternalTag(tag)) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: "Invalid or protected release tag.",
+          show_alert: true,
+        });
+        return;
+      }
+
+      if (act === "pask") {
+        const verified = parseVerifiedStamp(rel.body);
+        const warnLine = verified
+          ? `Device Verified (${escapeHtml(verified.date || "yes")}): <code>${escapeHtml(verified.device || "marble")}</code>`
+          : "Warning: Not marked Verified on device yet (use /verify &lt;tag&gt; or tap Verify first if desired).";
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: [
+            `<b>Confirm Promote Release</b>`,
+            `Tag: <code>${escapeHtml(tag)}</code>`,
+            warnLine,
+            "",
+            "This publishes the release to stable and uploads its ZIP to the public Telegram channel.",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "Confirm Promote", callback_data: `draft:pgo:${rel.id}` },
+                { text: "Back", callback_data: "draft:list" },
+              ],
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+
+      if (act === "pgo") {
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "promote-release.yml",
+          label: `Promote Release ${tag}`,
+          inputs: { tag, send_public: "true", dry_run: "false", force: "false" },
+        });
+        if (!dispatched.ok) {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+          return;
+        }
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: `Promotion started: <code>${escapeHtml(tag)}</code>\nWorkflow: promote-release.yml`,
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "Open Actions", url: dispatched.actionsUrl },
+                { text: "Back to Drafts", callback_data: "draft:list" },
+              ],
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Promoting ${tag}...` });
+        return;
+      }
+
+      if (rel.draft !== true) {
+        await tgApi(env, "answerCallbackQuery", {
+          callback_query_id: cb.id,
+          text: `Refused: '${tag}' is not a draft release (already published).`,
+          show_alert: true,
+        });
+        return;
+      }
+
+      if (act === "dask") {
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: [
+            `<b>Confirm Delete Draft</b>`,
+            `Tag: <code>${escapeHtml(tag)}</code>`,
+            `Title: ${escapeHtml(rel.name || tag)}`,
+            "",
+            "This permanently removes the untested draft release from GitHub.",
+          ].join("\n"),
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "Confirm Delete Draft", callback_data: `draft:dgo:${rel.id}` },
+                { text: "Cancel", callback_data: "draft:list" },
+              ],
+            ],
+          },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+
+      if (act === "dgo") {
+        const delRes = await ghFetch(env, `/repos/${repo}/releases/${encodeURIComponent(rel.id)}`, {
+          method: "DELETE",
+        });
+        if (!delRes.ok && delRes.status !== 204) {
+          const hint =
+            delRes.status === 403 || delRes.status === 401
+              ? " Ensure GH_TOKEN has Contents: Read & write."
+              : "";
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Delete failed (HTTP ${delRes.status}).${hint}`.slice(0, 190),
+            show_alert: true,
+          });
+          return;
+        }
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Deleted draft ${tag}` });
+        const view = await renderDraftsMessage(env);
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: `Deleted draft <code>${escapeHtml(tag)}</code>.\n\n${view.text}`,
+          parse_mode: "HTML",
+          reply_markup: view.reply_markup,
+        });
+        return;
+      }
+    }
+
+    if (data.startsWith("cl:")) {
+      if (data === "cl:menu") {
+        const view = renderChangelogPicker();
+        await tgApi(env, "editMessageText", { ...editBase, text: view.text, reply_markup: view.reply_markup });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+      if (data.startsWith("cl:v:")) {
+        const targetKey = data.slice("cl:v:".length).trim();
+        const view = await renderChangelogMessage(env, targetKey);
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: view.text,
+          ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+          ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+      if (data.startsWith("cl:pf:")) {
+        const srcKey = data.slice("cl:pf:".length).trim().toLowerCase();
+        if (!PREFLIGHT_ALLOWED_SOURCES.has(srcKey)) {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Pre-flight is not supported for '${srcKey}'.`,
+            show_alert: true,
+          });
+          return;
+        }
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "preflight.yml",
+          label: `Pre-Flight Guard (${srcKey})`,
+          inputs: {
+            device: "marble",
+            kernel_source: srcKey,
+            source_ref: "",
+            susfs: "latest",
+            extra_kconfig: "",
+            notify_telegram: "true",
+          },
+        });
+        if (!dispatched.ok) {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+          return;
+        }
+        await tgApi(env, "sendMessage", {
+          chat_id: msg.chat.id,
+          ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}),
+          text: `Pre-Flight Guard started (${srcKey}).\nWorkflow: preflight.yml`,
+          disable_web_page_preview: true,
+          reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Pre-Flight started (${srcKey})` });
+        return;
+      }
     }
 
     const decoded = decodeState(data);

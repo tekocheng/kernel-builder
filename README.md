@@ -47,7 +47,8 @@ Automated GitHub Actions kernel builder, verifier, and OTA release system for **
 - **Root Managers, SUSFS, NoMount & Extra Kconfig Bundles**:
   - `kernelsu` (`tiann/KernelSU`), `kernelsu-next` (`pershoot/KernelSU-Next`), `sukisu-nova` (`SukiSU-Nova/SukiSU-Nova`), `bakasu` (`Baka-SU/BakaSU`)
   - 1-word Kconfig bundles: `daily` (`bbr + f2fs_compress + zstd + mglru`), `gaming` (`bbr + ntsync + gamepads + lz4 + uinput_uhid`), `winlator` (`ntsync + gamepads + uinput_uhid + lz4 + tmpfs_xattr`), `container` (`docker_lxc + overlayfs + tmpfs_xattr + bpf_jit + zram_writeback`), `otg_pro` (`ntfs3 + exfat + usb_serial + usb_eth + hid_gadget`), plus raw `CONFIG_*` overrides.
-- **In-App OTA (`ota.json`) & Web Kernel Hub**: Every release publishes `ota.json` (compatible with Franco Kernel Manager, SmartPack, and Horizon Kernel Flasher) and feeds the static GitHub Pages **Kernel Hub** (`docs/index.html`).
+- **In-App OTA (`ota.json`) & Web Kernel Hub**: Every release publishes `ota.json` (compatible with Franco Kernel Manager, SmartPack, and Horizon Kernel Flasher) and feeds the static GitHub Pages **Kernel Hub** (`docs/index.html`, with `Verified` tested badges alongside KMI & feature filters).
+- **On-Device Health & Verification (`kb-check.sh`)**: Installed automatically under `/sdcard/<device>-kernel-backup/kb-check.sh` (supports `--brief` for Telegram `/verify` and `--doctor` safe permission cleanup).
 
 ---
 

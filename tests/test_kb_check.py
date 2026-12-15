@@ -286,6 +286,94 @@ class KbCheckTests(unittest.TestCase):
         self.assertIn("FIXED: chmod 0666", doc.stdout)
         self.assertEqual(ntsync_dev.stat().st_mode & 0o777, 0o666)
 
+    def test_brief_mode_healthy_and_read_only(self) -> None:
+        cfg_gz = self.dir / "config_brief.gz"
+        cfg_gz.write_bytes(
+            gzip.compress(
+                b"CONFIG_KSU=y\n"
+                b"CONFIG_KSU_SUSFS=y\n"
+                b"# CONFIG_NOMOUNT is not set\n"
+                b"CONFIG_NTSYNC=y\n"
+                b"CONFIG_LRU_GEN=y\n"
+            )
+        )
+        ntsync_dev = self.dir / "ntsync_ok"
+        ntsync_dev.write_bytes(b"")
+        ntsync_dev.chmod(0o666)
+        proc_mods = self.dir / "mods_ok"
+        proc_mods.write_text("kernelsu 123 0 - Live 0x0\nnomount 456 0 - Live 0x0\n", encoding="utf-8")
+        dmesg_ok = self.dir / "dmesg_ok.txt"
+        dmesg_ok.write_text("[ 0.01] Linux booted cleanly\n", encoding="utf-8")
+        adb_dir = self.dir / "adb_brief"
+        (adb_dir / "service.d").mkdir(parents=True)
+        orphan_nt = adb_dir / "service.d" / "ntsync.sh"
+        orphan_nt.write_text("#!/system/bin/sh\n# managed-by: kernel-builder-ntsync\n", encoding="utf-8")
+        orphan_nt.chmod(0o644)
+
+        env = dict(os.environ)
+        env.update(
+            {
+                "KB_UNAME_TEXT": "Linux localhost 5.10.272-calcite #1 SMP PREEMPT aarch64",
+                "KB_DEVICE_TEXT": "marble",
+                "KB_SLOT_TEXT": "_a",
+                "KB_ANDROID_TEXT": "15",
+                "KB_SELINUX_MODE": "Enforcing",
+                "KB_PROC_CONFIG": str(cfg_gz),
+                "KB_DEV_NTSYNC": str(ntsync_dev),
+                "KB_PROC_MODULES": str(proc_mods),
+                "KB_DMESG_FILE": str(dmesg_ok),
+                "KB_ADB_DIR": str(adb_dir),
+            }
+        )
+        res = subprocess.run(["sh", str(KB_CHECK), "--brief"], capture_output=True, text=True, env=env, check=True)
+        lines = res.stdout.strip().splitlines()
+        self.assertEqual(len(lines), 5, res.stdout)
+        self.assertEqual(lines[0], "kb-check brief")
+        self.assertEqual(lines[1], "device: marble (_a) | android: 15 | selinux: Enforcing")
+        self.assertEqual(lines[2], "kernel: 5.10.272-calcite")
+        self.assertEqual(lines[3], "features: KSU=y SUSFS=y NOMOUNT=n NTSYNC=OK MGLRU=y")
+        self.assertEqual(lines[4], "dmesg_kmi: ok | lkm: kernelsu nomount")
+        # Read-only guarantee: file permissions remain untouched in --brief mode.
+        self.assertEqual(orphan_nt.stat().st_mode & 0o777, 0o644)
+
+    def test_brief_mode_degraded_and_combined_doctor(self) -> None:
+        ntsync_dev = self.dir / "ntsync_bad"
+        ntsync_dev.write_bytes(b"")
+        ntsync_dev.chmod(0o600)
+        dmesg_err = self.dir / "dmesg_bad.txt"
+        dmesg_err.write_text("[ 3.1] foo: disagrees about version of symbol module_layout\n", encoding="utf-8")
+        adb_dir = self.dir / "adb_comb"
+        (adb_dir / "service.d").mkdir(parents=True)
+        tweaks_sh = adb_dir / "service.d" / "kb-tweaks.sh"
+        tweaks_sh.write_text("#!/system/bin/sh\n# managed-by: kernel-builder-tweaks\n", encoding="utf-8")
+        tweaks_sh.chmod(0o644)
+
+        env = dict(os.environ)
+        env.update(
+            {
+                "KB_UNAME_TEXT": "6.6.90-android15",
+                "KB_DEVICE_TEXT": "marble",
+                "KB_SLOT_TEXT": "_b",
+                "KB_ANDROID_TEXT": "17",
+                "KB_SELINUX_MODE": "Permissive",
+                "KB_PROC_CONFIG": str(self.dir / "missing_cfg.gz"),
+                "KB_DEV_NTSYNC": str(ntsync_dev),
+                "KB_PROC_MODULES": str(self.dir / "missing_mods"),
+                "KB_DMESG_FILE": str(dmesg_err),
+                "KB_ADB_DIR": str(adb_dir),
+            }
+        )
+        res = subprocess.run(["sh", str(KB_CHECK), "--brief", "--doctor"], capture_output=True, text=True, env=env, check=True)
+        out = res.stdout
+        self.assertIn("kb-check brief", out)
+        self.assertIn("kernel: 6.6.90-android15", out)
+        self.assertIn("features: KSU=n/a SUSFS=n/a NOMOUNT=n/a NTSYNC=WARN MGLRU=n/a", out)
+        self.assertIn("dmesg_kmi: ERROR | lkm: n/a", out)
+        self.assertIn("=== DOCTOR (SAFE AUTO-FIX) ===", out)
+        self.assertIn("FIXED: chmod 0755", out)
+        self.assertEqual(tweaks_sh.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(ntsync_dev.stat().st_mode & 0o777, 0o666)
+
 
 if __name__ == "__main__":
     unittest.main()

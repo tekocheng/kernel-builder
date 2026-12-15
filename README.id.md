@@ -47,7 +47,8 @@ Sistem build kernel, verifikasi otomatis, dan distribusi OTA via GitHub Actions 
 - **Root Manager, SUSFS, NoMount & Bundle Kconfig**:
   - `kernelsu` (`tiann/KernelSU`), `kernelsu-next` (`pershoot/KernelSU-Next`), `sukisu-nova` (`SukiSU-Nova/SukiSU-Nova`), `bakasu` (`Baka-SU/BakaSU`)
   - Bundle 1-kata: `daily` (`bbr + f2fs_compress + zstd + mglru`), `gaming` (`bbr + ntsync + gamepads + lz4 + uinput_uhid`), `winlator` (`ntsync + gamepads + uinput_uhid + lz4 + tmpfs_xattr`), `container` (`docker_lxc + overlayfs + tmpfs_xattr + bpf_jit + zram_writeback`), `otg_pro` (`ntfs3 + exfat + usb_serial + usb_eth + hid_gadget`), plus override `CONFIG_*` langsung.
-- **In-App OTA (`ota.json`) & Web Kernel Hub**: Setiap rilis menerbitkan `ota.json` (Franco Kernel Manager, SmartPack, Horizon Kernel Flasher) dan memperbarui portal statis GitHub Pages (`docs/index.html`).
+- **In-App OTA (`ota.json`) & Web Kernel Hub**: Setiap rilis menerbitkan `ota.json` (Franco Kernel Manager, SmartPack, Horizon Kernel Flasher) dan memperbarui portal statis GitHub Pages (`docs/index.html`, lengkap dengan badge `Verified` setelah lolos tes di perangkat).
+- **Cek Kesehatan & Verifikasi di HP (`kb-check.sh`)**: Otomatis terpasang di `/sdcard/<device>-kernel-backup/kb-check.sh` (mendukung `--brief` untuk Telegram `/verify` dan `--doctor` pembersihan izin aman).
 
 ---
 

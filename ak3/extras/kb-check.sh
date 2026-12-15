@@ -1,12 +1,14 @@
 #!/system/bin/sh
 # managed-by: kernel-builder-check
 # On-device kernel health & feature verification script.
-# Default mode is 100% read-only; pass --doctor for safe self-healing fixes.
+# Default mode is 100% read-only; pass --brief for compact /verify summary or --doctor for safe self-healing fixes.
 
 KB_DOCTOR="0"
+KB_BRIEF="0"
 for _arg in "$@"; do
   case "$_arg" in
     --doctor|--fix) KB_DOCTOR="1" ;;
+    --brief|--short) KB_BRIEF="1" ;;
   esac
 done
 
@@ -76,22 +78,164 @@ _resolve_backup_dir() {
   return 0
 }
 
+_dev="${KB_DEVICE_TEXT:-}"
+_slot="${KB_SLOT_TEXT:-}"
+_and="${KB_ANDROID_TEXT:-}"
+_rom=""
+_sel="${KB_SELINUX_MODE:-}"
+if command -v getprop >/dev/null 2>&1; then
+  [ -z "$_dev" ] && _dev="$(getprop ro.product.device 2>/dev/null | tr -d '\r\n' || true)"
+  [ -z "$_slot" ] && _slot="$(getprop ro.boot.slot_suffix 2>/dev/null | tr -d '\r\n' || true)"
+  [ -z "$_and" ] && _and="$(getprop ro.build.version.release 2>/dev/null | tr -d '\r\n' || true)"
+  _rom="$(getprop ro.build.display.id 2>/dev/null | tr -d '\r\n' | cut -c1-64 || true)"
+fi
+if [ -z "$_sel" ] && command -v getenforce >/dev/null 2>&1; then
+  _sel="$(getenforce 2>/dev/null | tr -d '\r\n' || true)"
+fi
+
+_probe_lkm() {
+  _lkm_ok="0"
+  _lkm_mods=""
+  if [ -r "$KB_PROC_MODULES" ]; then
+    _lkm_ok="1"
+    _lkm_mods="$(awk '$1 ~ /^(kernelsu|nomount|ntsync)/ { out = (out ? out " " : "") $1 } END { printf "%s", out }' "$KB_PROC_MODULES" 2>/dev/null || true)"
+  fi
+}
+
+_probe_dmesg_kmi() {
+  _dmesg_ok="0"
+  _dmesg_out=""
+  if [ -n "${KB_DMESG_FILE:-}" ]; then
+    if [ -r "$KB_DMESG_FILE" ]; then
+      _dmesg_ok="1"
+      _dmesg_out="$(grep -iE 'disagrees about version|Invalid module format|unknown symbol' "$KB_DMESG_FILE" 2>/dev/null | head -n10 || true)"
+    fi
+  elif command -v dmesg >/dev/null 2>&1; then
+    if dmesg >/dev/null 2>&1; then
+      _dmesg_ok="1"
+      _dmesg_out="$(dmesg 2>/dev/null | grep -iE 'disagrees about version|Invalid module format|unknown symbol' | head -n10 || true)"
+    fi
+  fi
+}
+
+_run_doctor() {
+  printf '\n=== DOCTOR (SAFE AUTO-FIX) ===\n'
+  _fixed=0
+
+  # 1. Ensure managed service.d scripts have executable 0755 permissions.
+  for _s in ntsync.sh kb-tweaks.sh; do
+    _sp="${KB_ADB_DIR}/service.d/${_s}"
+    if [ -f "$_sp" ] && [ ! -x "$_sp" ]; then
+      if chmod 0755 "$_sp" 2>/dev/null; then
+        printf 'FIXED: chmod 0755 %s\n' "$_sp"
+        _fixed=$(( _fixed + 1 ))
+      else
+        printf 'WARN: could not chmod 0755 %s\n' "$_sp"
+      fi
+    fi
+  done
+
+  # 2. Remove orphaned managed ntsync.sh when kernel lacks NTSYNC support.
+  _nt_script="${KB_ADB_DIR}/service.d/ntsync.sh"
+  _nt_cfg="$(_cfg_val NTSYNC)"
+  if [ -f "$_nt_script" ] && [ ! -e "$KB_DEV_NTSYNC" ]; then
+    if [ "$_nt_cfg" = "n" ] || [ "$_nt_cfg" = "unset" ]; then
+      if grep -qE '^# managed-by: kernel-builder-ntsync|chmod 0666 /dev/ntsync' "$_nt_script" 2>/dev/null; then
+        if rm -f "$_nt_script" 2>/dev/null; then
+          printf 'FIXED: removed orphaned %s (kernel lacks NTSYNC)\n' "$_nt_script"
+          _fixed=$(( _fixed + 1 ))
+        fi
+      fi
+    fi
+  fi
+
+  # 3. Clean legacy .kb-last-flashed*.sha1 markers left under /data/adb.
+  for _lm in "${KB_ADB_DIR}/.kb-last-flashed"*.sha1; do
+    [ -f "$_lm" ] || continue
+    if rm -f "$_lm" 2>/dev/null; then
+      printf 'FIXED: removed legacy marker %s\n' "$_lm"
+      _fixed=$(( _fixed + 1 ))
+    fi
+  done
+
+  # 4. Fix restrictive /dev/ntsync permissions (e.g. 0600 -> 0666) when device exists.
+  if [ -e "$KB_DEV_NTSYNC" ]; then
+    _cur_perm="$(ls -l "$KB_DEV_NTSYNC" 2>/dev/null | awk '{print $1; exit}' || true)"
+    case "$_cur_perm" in
+      *rw-rw-rw-*) ;;
+      *)
+        if chmod 0666 "$KB_DEV_NTSYNC" 2>/dev/null; then
+          printf 'FIXED: chmod 0666 %s\n' "$KB_DEV_NTSYNC"
+          _fixed=$(( _fixed + 1 ))
+        else
+          printf 'WARN: could not chmod 0666 %s\n' "$KB_DEV_NTSYNC"
+        fi
+        ;;
+    esac
+  fi
+
+  if [ "$_fixed" = "0" ]; then
+    printf 'OK: no issues required fixing\n'
+  fi
+}
+
+if [ "$KB_BRIEF" = "1" ]; then
+  if [ -n "${KB_UNAME_TEXT:-}" ]; then
+    case "$KB_UNAME_TEXT" in
+      Linux\ *)
+        _brief_krel="$(printf '%s' "$KB_UNAME_TEXT" | awk '{print ($3 != "" ? $3 : $0)}')"
+        ;;
+      *)
+        _brief_krel="$KB_UNAME_TEXT"
+        ;;
+    esac
+  else
+    _brief_krel="$(uname -r 2>/dev/null || echo unknown)"
+  fi
+  if [ -e "$KB_DEV_NTSYNC" ]; then
+    _nt_perm="$(ls -l "$KB_DEV_NTSYNC" 2>/dev/null | awk '{print $1; exit}' || true)"
+    case "$_nt_perm" in
+      *rw-rw-rw-*) _brief_ntsync="OK" ;;
+      *) _brief_ntsync="WARN" ;;
+    esac
+  else
+    _brief_ntsync="$(_cfg_val NTSYNC)"
+  fi
+  _probe_lkm
+  _probe_dmesg_kmi
+  _brief_lkm="n/a"
+  [ "$_lkm_ok" = "1" ] && _brief_lkm="${_lkm_mods:-none}"
+  _brief_dmesg="n/a"
+  if [ "$_dmesg_ok" = "1" ]; then
+    if [ -n "$_dmesg_out" ]; then
+      _brief_dmesg="ERROR"
+    else
+      _brief_dmesg="ok"
+    fi
+  fi
+  _brief_dev="${_dev:-unknown}"
+  [ -n "$_slot" ] && _brief_dev="${_brief_dev} (${_slot})"
+  printf 'kb-check brief\n'
+  printf 'device: %s | android: %s | selinux: %s\n' \
+    "$_brief_dev" "${_and:-n/a}" "${_sel:-n/a}"
+  printf 'kernel: %s\n' "${_brief_krel:-unknown}"
+  printf 'features: KSU=%s SUSFS=%s NOMOUNT=%s NTSYNC=%s MGLRU=%s\n' \
+    "$(_cfg_val KSU)" "$(_cfg_val KSU_SUSFS)" "$(_cfg_val NOMOUNT)" "$_brief_ntsync" "$(_cfg_val LRU_GEN)"
+  printf 'dmesg_kmi: %s | lkm: %s\n' "$_brief_dmesg" "$_brief_lkm"
+  [ "$KB_DOCTOR" = "1" ] && _run_doctor
+  exit 0
+fi
+
 printf '=== KERNEL & DEVICE ===\n'
 if [ -n "${KB_UNAME_TEXT:-}" ]; then
   printf 'uname: %s\n' "$KB_UNAME_TEXT"
 else
   printf 'uname: %s\n' "$(uname -a 2>/dev/null || echo unknown)"
 fi
-if command -v getprop >/dev/null 2>&1; then
-  _dev="$(getprop ro.product.device 2>/dev/null | tr -d '\r\n' || true)"
-  _slot="$(getprop ro.boot.slot_suffix 2>/dev/null | tr -d '\r\n' || true)"
-  _and="$(getprop ro.build.version.release 2>/dev/null | tr -d '\r\n' || true)"
-  _rom="$(getprop ro.build.display.id 2>/dev/null | tr -d '\r\n' | cut -c1-64 || true)"
-  [ -n "$_dev" ] && printf 'device: %s\n' "$_dev"
-  [ -n "$_slot" ] && printf 'slot: %s\n' "$_slot"
-  [ -n "$_and" ] && printf 'android: %s\n' "$_and"
-  [ -n "$_rom" ] && printf 'rom: %s\n' "$_rom"
-fi
+[ -n "$_dev" ] && printf 'device: %s\n' "$_dev"
+[ -n "$_slot" ] && printf 'slot: %s\n' "$_slot"
+[ -n "$_and" ] && printf 'android: %s\n' "$_and"
+[ -n "$_rom" ] && printf 'rom: %s\n' "$_rom"
 
 printf '\n=== ROOT & MODULES ===\n'
 if [ -x "${KB_ADB_DIR}/ksud" ]; then
@@ -102,9 +246,9 @@ else
 fi
 printf 'config: KSU=%s | SUSFS=%s | NOMOUNT=%s\n' \
   "$(_cfg_val KSU)" "$(_cfg_val KSU_SUSFS)" "$(_cfg_val NOMOUNT)"
-if [ -r "$KB_PROC_MODULES" ]; then
-  _mods="$(awk '$1 ~ /^(kernelsu|nomount|ntsync)/ { printf "%s ", $1 }' "$KB_PROC_MODULES" 2>/dev/null || true)"
-  printf 'lkm loaded: %s\n' "${_mods:-none}"
+_probe_lkm
+if [ "$_lkm_ok" = "1" ]; then
+  printf 'lkm loaded: %s\n' "${_lkm_mods:-none}"
 else
   printf 'lkm loaded: n/a (need root)\n'
 fi
@@ -164,19 +308,7 @@ if [ -r "${KB_SYS_ZRAM_DIR}/comp_algorithm" ]; then
 fi
 
 printf '\n=== KMI / MODULE ERRORS (dmesg) ===\n'
-_dmesg_out=""
-_dmesg_ok="0"
-if [ -n "${KB_DMESG_FILE:-}" ]; then
-  if [ -r "$KB_DMESG_FILE" ]; then
-    _dmesg_ok="1"
-    _dmesg_out="$(grep -iE 'disagrees about version|Invalid module format|unknown symbol' "$KB_DMESG_FILE" 2>/dev/null | head -n10 || true)"
-  fi
-elif command -v dmesg >/dev/null 2>&1; then
-  if dmesg >/dev/null 2>&1; then
-    _dmesg_ok="1"
-    _dmesg_out="$(dmesg 2>/dev/null | grep -iE 'disagrees about version|Invalid module format|unknown symbol' | head -n10 || true)"
-  fi
-fi
+_probe_dmesg_kmi
 if [ "$_dmesg_ok" = "0" ]; then
   printf 'n/a (need root)\n'
 elif [ -n "$_dmesg_out" ]; then
@@ -203,63 +335,6 @@ else
 fi
 
 if [ "$KB_DOCTOR" = "1" ]; then
-  printf '\n=== DOCTOR (SAFE AUTO-FIX) ===\n'
-  _fixed=0
-
-  # 1. Ensure managed service.d scripts have executable 0755 permissions.
-  for _s in ntsync.sh kb-tweaks.sh; do
-    _sp="${KB_ADB_DIR}/service.d/${_s}"
-    if [ -f "$_sp" ] && [ ! -x "$_sp" ]; then
-      if chmod 0755 "$_sp" 2>/dev/null; then
-        printf 'FIXED: chmod 0755 %s\n' "$_sp"
-        _fixed=$(( _fixed + 1 ))
-      else
-        printf 'WARN: could not chmod 0755 %s\n' "$_sp"
-      fi
-    fi
-  done
-
-  # 2. Remove orphaned managed ntsync.sh when kernel lacks NTSYNC support.
-  _nt_script="${KB_ADB_DIR}/service.d/ntsync.sh"
-  _nt_cfg="$(_cfg_val NTSYNC)"
-  if [ -f "$_nt_script" ] && [ ! -e "$KB_DEV_NTSYNC" ]; then
-    if [ "$_nt_cfg" = "n" ] || [ "$_nt_cfg" = "unset" ]; then
-      if grep -qE '^# managed-by: kernel-builder-ntsync|chmod 0666 /dev/ntsync' "$_nt_script" 2>/dev/null; then
-        if rm -f "$_nt_script" 2>/dev/null; then
-          printf 'FIXED: removed orphaned %s (kernel lacks NTSYNC)\n' "$_nt_script"
-          _fixed=$(( _fixed + 1 ))
-        fi
-      fi
-    fi
-  fi
-
-  # 3. Clean legacy .kb-last-flashed*.sha1 markers left under /data/adb.
-  for _lm in "${KB_ADB_DIR}/.kb-last-flashed"*.sha1; do
-    [ -f "$_lm" ] || continue
-    if rm -f "$_lm" 2>/dev/null; then
-      printf 'FIXED: removed legacy marker %s\n' "$_lm"
-      _fixed=$(( _fixed + 1 ))
-    fi
-  done
-
-  # 4. Fix restrictive /dev/ntsync permissions (e.g. 0600 -> 0666) when device exists.
-  if [ -e "$KB_DEV_NTSYNC" ]; then
-    _cur_perm="$(ls -l "$KB_DEV_NTSYNC" 2>/dev/null | awk '{print $1; exit}' || true)"
-    case "$_cur_perm" in
-      *rw-rw-rw-*) ;;
-      *)
-        if chmod 0666 "$KB_DEV_NTSYNC" 2>/dev/null; then
-          printf 'FIXED: chmod 0666 %s\n' "$KB_DEV_NTSYNC"
-          _fixed=$(( _fixed + 1 ))
-        else
-          printf 'WARN: could not chmod 0666 %s\n' "$KB_DEV_NTSYNC"
-        fi
-        ;;
-    esac
-  fi
-
-  if [ "$_fixed" = "0" ]; then
-    printf 'OK: no issues required fixing\n'
-  fi
+  _run_doctor
 fi
 exit 0

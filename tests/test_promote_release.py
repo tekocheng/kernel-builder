@@ -370,6 +370,51 @@ class PromoteReleaseTests(unittest.TestCase):
             self.assertIn("Manager APK: https://t.me/KernelSU_group/3234", curl_log)
             self.assertNotIn("github.com", curl_log)
 
+    def test_promotes_verified_stamp_in_public_caption_and_strips_urls_and_emojis(self) -> None:
+        # 1. Single-manager with hostile emoji + GitHub URL in verified note -> stripped cleanly
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04verified-single")
+            rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
+            rel["body"] = (
+                "| **Kernel `uname`** | `5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3` |\n"
+                "| **Root Manager** | KernelSU (`v3.3.2` · `fdd2012b8118` · ver `32767`) |\n\n"
+                '<!-- kb-verified: {"date":"2026-12-16","device":"marble","note":"✅ KSU=y NTSYNC=OK https://github.com/tekocheng/kernel-builder 🚀"} -->\n'
+                "> **Device Verified (2026-12-16):** `marble` — KSU=y NTSYNC=OK\n"
+            )
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            env.update({"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@publicchannel", "SEND_PUBLIC": "true"})
+            proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertIn("Status: Tested on device (KSU=y NTSYNC=OK)", curl_log)
+            self.assertNotIn("github.com", curl_log)
+            self.assertNotIn("✅", curl_log)
+            self.assertNotIn("🚀", curl_log)
+
+        # 2. Multi-manager places Status: Tested on device BEFORE Install instructions
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04verified-multi")
+            rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
+            rel["name"] = "marble-AOSPA-multi"
+            rel["body"] = (
+                "| **Kernel `uname`** | `5.10.272-calcite-4512be1ce8-m228ad48b-d3c821dc3` |\n"
+                "| **Root Manager** | KernelSU-Next (`v1.0.9` · ver `33764`)<br>"
+                "SukiSU Nova (`v3.2.0` · ver `35192`) |\n"
+                "| **SUSFS** | `v2.4.0` (`cfa08c385724`) |\n"
+                '<!-- kb-verified: {"date":"2026-12-16","device":"marble","note":""} -->\n'
+            )
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            env.update({"TELEGRAM_BOT_TOKEN": "123:TOK", "TELEGRAM_CHAT_ID": "@publicchannel", "SEND_PUBLIC": "true"})
+            proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            pos_status = curl_log.find("Status: Tested on device (marble)")
+            pos_install = curl_log.find("Install: flash this ZIP")
+            self.assertGreater(pos_status, -1, curl_log)
+            self.assertGreater(pos_install, pos_status, curl_log)
+
 
 if __name__ == "__main__":
     unittest.main()

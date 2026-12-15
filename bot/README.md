@@ -75,7 +75,10 @@ Open a chat with your bot and try:
 - `/ops [id]` — admin maintenance triggers (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `digest-admin`, `digest-channel`) with two-step confirmation.
 - `/health` — status summary of scheduled/maintenance workflows and remaining GitHub API core quota.
 - `/stats [rom]` — build analytics across recent workflow runs and audited releases (success rate, average/min/max build durations, Image size delta, and ccache hit rate trends).
-- `/check` — prints the on-device Termux kernel health check command (`kb-check.sh` installed automatically by AnyKernel3 + quick read-only one-liner).
+- `/check` — prints the on-device Termux kernel health check command (`kb-check.sh` installed automatically by AnyKernel3, with `--brief` for `/verify` and `--doctor` safe auto-fix).
+- `/verify <tag> [note | --clear]` — marks a draft or published release as **Tested on device** (accepts raw pasted `kb-check.sh --brief` output), showing a **Verified** badge in the Web Kernel Hub and `Status: Tested on device (...)` in promoted public Telegram captions.
+- `/drafts` — lists pending draft and pre-release builds with 1-tap **Promote**, **Verify**, and confirmed draft-only **Delete** buttons.
+- `/changelog [rom]` — fetches live upstream commits since your last release via GitHub Compare API, scores hook risk (`HIGH` / `MEDIUM` / `LOW`), and gives 1-tap **Build Now** / **Pre-Flight Guard** buttons.
 - `/logs [run_id]` — inspects failed jobs, failed steps, and error annotations directly in chat (defaults to the latest failed completed run when `run_id` is omitted).
 - `/latest [rom]` — shows the latest public release per ROM (or filtered by ROM) with direct ZIP download links and SHA-256.
 - `/releases [rom]` — shows the 5 most recent public releases (all ROMs or filtered by ROM) with 1-tap **Rebuild** buttons backed by `reproduce.yml` and a **Diff Latest 2** button.
@@ -127,7 +130,7 @@ npx wrangler deploy --keep-vars
 - **Bot does not reply at all**:
   - Verify `ALLOWED_USER_IDS` in Cloudflare exactly matches your numeric Telegram User ID.
   - Run `getWebhookInfo` — confirm `url` matches your Worker URL and `last_error_message` is empty.
-- **`HTTP 403` when tapping Start Build or `/latest`**:
-  - Make sure `GH_TOKEN` has **Actions: Read and write** (and **Contents: Read-only** if the repository is private) for `GH_REPO`.
+- **`HTTP 403` when tapping Start Build, `/latest`, `/drafts`, or `/verify`**:
+  - Make sure `GH_TOKEN` has **Actions: Read and write** (plus **Contents: Read-only** for private repos, or **Contents: Read and write** if using `/drafts` listing/delete or `/verify`) on `GH_REPO`.
 - **`HTTP 422` when dispatching**:
   - Make sure the branch set in `GH_REF` (default `main`) has the latest workflow files (`build-aospa.yml`, `build-aosp.yml`, `build-pzqqt.yml`, `reproduce.yml`, `dry-run.yml`).

@@ -331,6 +331,23 @@
     }
   }
 
+  function parseVerifiedStamp(body) {
+    const m = String(body || "").match(/<!--\s*kb-verified:\s*(\{[\s\S]*?\})\s*-->/);
+    if (!m) return null;
+    try {
+      const parsed = JSON.parse(m[1]);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+      return {
+        verified: true,
+        date: String(parsed.date || "").trim().slice(0, 10),
+        device: String(parsed.device || "").trim().slice(0, 32),
+        note: String(parsed.note || "").trim().slice(0, 140),
+      };
+    } catch {
+      return null;
+    }
+  }
+
   const SOURCE_KEY_TO_LABEL = {
     "aospa-shadedark": "AOSPA",
     aospa: "AOSPA",
@@ -657,6 +674,12 @@
         }
       }
 
+      const verified = parseVerifiedStamp(body);
+      if (verified) {
+        score += 35;
+        reasons.push(verified.date ? `Verified on device (${verified.date})` : "Verified on device");
+      }
+
       if (!rel.prerelease) score += 20;
 
       const primaryAsset = pickPrimaryAsset(rel, wantsMgr ? manager : "");
@@ -824,6 +847,7 @@
     fmtDuration,
     parseDurationText,
     parseAuditMarker,
+    parseVerifiedStamp,
     parseKmiInfo,
     parseBuildMetrics,
     computeChartPoints,
@@ -1045,14 +1069,25 @@
 
       const head = document.createElement("div");
       head.className = "mini-card-head";
+      const leftHead = document.createElement("span");
+      leftHead.className = "status-actions";
       const rEl = document.createElement("span");
       rEl.className = "mini-rom";
       rEl.textContent = rom;
+      leftHead.appendChild(rEl);
+      const miniVerified = parseVerifiedStamp(rel.body);
+      if (miniVerified) {
+        const vEl = document.createElement("span");
+        vEl.className = "badge badge-verified";
+        vEl.textContent = "Verified";
+        vEl.title = miniVerified.note || "Tested on device";
+        leftHead.appendChild(vEl);
+      }
       const dEl = document.createElement("span");
       dEl.className = "mini-date";
       const dateStr = (rel.published_at || rel.created_at || "").slice(0, 10);
       dEl.textContent = romDl > 0 ? `${dateStr} · ↓ ${romDl}` : dateStr;
-      head.appendChild(rEl);
+      head.appendChild(leftHead);
       head.appendChild(dEl);
       card.appendChild(head);
 
@@ -1174,6 +1209,17 @@
         pre.textContent = "Pre-release";
         meta.appendChild(pre);
       }
+      const verified = parseVerifiedStamp(rel.body);
+      if (verified) {
+        const vb = document.createElement("span");
+        vb.className = "badge badge-verified";
+        vb.textContent = "Verified";
+        vb.title =
+          `Tested on ${verified.device || "device"}` +
+          (verified.date ? ` (${verified.date})` : "") +
+          (verified.note ? `: ${verified.note}` : "");
+        meta.appendChild(vb);
+      }
       const dateSpan = document.createElement("span");
       const pub = rel.published_at || rel.created_at || "";
       dateSpan.textContent = pub ? pub.slice(0, 10) : "";
@@ -1207,6 +1253,16 @@
           featRow.appendChild(b);
         }
         card.appendChild(featRow);
+      }
+
+      if (verified && (verified.note || verified.device || verified.date)) {
+        const vNote = document.createElement("div");
+        vNote.className = "verified-note";
+        vNote.textContent =
+          `Tested on ${verified.device || "device"}` +
+          (verified.date ? ` (${verified.date})` : "") +
+          (verified.note ? ` — ${verified.note}` : "");
+        card.appendChild(vNote);
       }
 
       const uname = parseUname(rel.body || "");

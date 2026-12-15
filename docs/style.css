@@ -340,6 +340,13 @@ header {
 .badge-pre { border-color: var(--amber); color: var(--amber); }
 .badge-accent { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .badge-feat { border-color: var(--border); color: var(--muted); }
+.badge-verified { border-color: var(--green); color: var(--green); background: var(--green-soft); }
+
+.verified-note {
+  margin-top: 6px;
+  font-size: 0.82rem;
+  color: var(--green);
+}
 
 .btn-sm {
   padding: 4px 9px;
