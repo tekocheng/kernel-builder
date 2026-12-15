@@ -128,12 +128,17 @@ jobs:
           set -euo pipefail
           file_args=()
           while IFS= read -r rel; do
-            [[ -n "${rel}" ]] && file_args+=(--file "${rel}")
+            if [[ -n "${rel}" ]]; then
+              file_args+=(--file "${rel}")
+            fi
           done < touched-files.txt
+          clean_key="$(printf '%s' "${IN_KEY}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          clean_display="$(printf '%s' "${IN_DISPLAY}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          label="${clean_display:-${clean_key}}"
           bash scripts/create_auto_pr.sh \
-            --branch "feat/add-manager-${IN_KEY}" \
+            --branch "feat/add-manager-${clean_key}" \
             --base "${GITHUB_REF_NAME}" \
-            --title "feat(manager): add ${IN_DISPLAY} (${IN_KEY})" \
+            --title "feat(manager): add ${label} (${clean_key})" \
             --body-file pr-body.md \
             "${file_args[@]}" \
             --force-with-lease

@@ -29,7 +29,7 @@ Atur fitur wajib dan opsional melalui **Settings → Secrets and variables → A
    - `KBUILD_BUILD_USER` — nama user di `/proc/version` (mis. `namamu`, menimpa default `marble.env` & source).
    - `KBUILD_BUILD_HOST` — nama host build kamu (mis. `build-host`).
 3. *(Opsional — Pengiriman Telegram)* Di menu **Secrets**, tambahkan `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (channel/chat publik untuk rilis ZIP; mendukung daftar dipisah koma dan format `chat_id:topic_id`), dan `TELEGRAM_ADMIN_CHAT_ID` (chat admin pribadi untuk alert ops, pre-flight, auto-retry, dan DM start/gagal build).
-4. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
+4. *(Opsional — Smart Auto-Build)* Di menu **Variables**, set `AUTOBUILD_ENABLED=true` (dan opsional `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PREFLIGHT_GUARD`, `AUTOBUILD_PUBLISH`).
 5. *(Opsional — Web Kernel Hub)* Aktifkan **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** untuk menerbitkan portal rilis & OTA tanpa maintenance dengan **Latest per ROM**, **Install Wizard (`uname -r` matcher)**, **Release Compare**, **Interactive Build Composer**, **Build Stats**, **badge fitur**, **tautan filter bagikan**, **QR code**, dan **Trees & Presets** (opsional set `vars.KERNEL_HUB_URL` untuk tombol `[Hub]` di Telegram).
 6. *(Wajib untuk HyperOS Melt)* Upload file seed `Melt*.zip` / `Glow*.zip` ke sebuah Release terpublikasi bertag `melt-seed` di repo kamu (`build-pzqqt.yml` otomatis mengambilnya).
 7. Buka tab **Actions**, pilih workflow di bawah ini, lalu klik **Run workflow**.
@@ -168,6 +168,9 @@ Repository variables opsional:
 - `TELEGRAM_ADMIN_NOTIFY_SUCCESS` — set ke `false` untuk mematikan DM pribadi ke `TELEGRAM_ADMIN_CHAT_ID` saat build selesai sukses (default `true`).
 - `WEEKLY_DIGEST_ENABLED` — set ke `true` untuk mengaktifkan post otomatis **Weekly Upstream Digest** tiap hari Minggu di Telegram (default `false`).
 - `TELEGRAM_AUTO_PIN` — otomatis silent-pin pesan build sukses terbaru di Telegram (default `true`; set `false` untuk mematikan).
+- `TELEGRAM_PIN_MODE` — atur mode pin pesan channel saat rilis dipromosikan: `index` (pelihara 1 pesan indeks rilis aktif per ROM/manager, default), `latest` (pin file rilis terbaru), atau `off`.
+- `TELEGRAM_INDEX_TITLE` — judul kustom untuk pesan indeks channel ter-pin yang dikelola oleh `telegram_channel_manager.py`.
+- `TELEGRAM_UNPIN_PREVIOUS` — set ke `true` untuk otomatis unpin pesan rilis lama (non-indeks) saat mempromosikan rilis yang lebih baru (default `false`).
 - `TELEGRAM_HASHTAGS` — tambahkan 1 baris hashtag filter ROM/fitur (mis. `#marble #aospa #ksu #susfs #ntsync`) di akhir caption build sukses (default `true`; set `false` untuk mematikan).
 - `TELEGRAM_TOPIC_MAP` — arahkan tiap source ke topik forum berbeda (mis. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
 - `TELEGRAM_INLINE_BUTTONS` — set ke `false` untuk menonaktifkan tombol URL inline (`[Releases]` / `[Hub]` / `[Run Logs]`) pada DM admin & notifikasi start/gagal (post channel publik tidak pernah menyertakan tombol link GitHub/Hub; default `true`).

@@ -3253,7 +3253,7 @@ async function cancelWorkflowRun(env, runId) {
   return { ok: false, error: `HTTP ${res.status}` };
 }
 
-async function tgApi(env, method, body) {
+export async function tgApi(env, method, body) {
   const token = String(env.TELEGRAM_BOT_TOKEN || "").trim();
   if (!token) return null;
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
@@ -3270,15 +3270,20 @@ async function tgApi(env, method, body) {
     /can't parse entities|unsupported start tag/i.test(String(data.description || "")) &&
     (method === "sendMessage" || method === "editMessageText" || method === "editMessageCaption")
   ) {
-    const plainBody = { ...body };
-    delete plainBody.parse_mode;
-    if (typeof plainBody.text === "string") {
-      plainBody.text = plainBody.text
+    const stripHtml = (s) =>
+      s
         .replace(/<\/?(?:b|i|u|s|code|pre|blockquote|a)(?:\s[^>]*)?>/gi, "")
         .replace(/&lt;/g, "<")
         .replace(/&gt;/g, ">")
         .replace(/&quot;/g, '"')
         .replace(/&amp;/g, "&");
+    const plainBody = { ...body };
+    delete plainBody.parse_mode;
+    if (typeof plainBody.text === "string") {
+      plainBody.text = stripHtml(plainBody.text);
+    }
+    if (typeof plainBody.caption === "string") {
+      plainBody.caption = stripHtml(plainBody.caption);
     }
     const retryRes = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",

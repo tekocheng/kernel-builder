@@ -29,7 +29,7 @@ Configure required and optional features in **Settings → Secrets and variables
    - `KBUILD_BUILD_USER` — your username in `/proc/version` (e.g. `myname`, overrides `marble.env` and source defaults).
    - `KBUILD_BUILD_HOST` — your build host name (e.g. `build-host`).
 3. *(Optional — Telegram Delivery)* Under **Secrets**, add `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (public release channel/chat; supports comma-separated targets and `chat_id:topic_id`), and `TELEGRAM_ADMIN_CHAT_ID` (private admin chat for ops alerts, pre-flight warnings, auto-retry notices, and build-start/failure DMs).
-4. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`).
+4. *(Optional — Smart Auto-Build)* Under **Variables**, set `AUTOBUILD_ENABLED=true` (and optionally `AUTOBUILD_SOURCES=aospa-shadedark,evolutionx,lineage`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PREFLIGHT_GUARD`, `AUTOBUILD_PUBLISH`).
 5. *(Optional — Web Kernel Hub)* Enable **Settings → Pages → Source: Deploy from a branch (`main` / `/docs`)** to publish a zero-maintenance release & OTA portal with **Latest per ROM**, **Install Wizard (`uname -r` matcher)**, **Release Compare**, **Interactive Build Composer**, **Build Stats**, **feature badges**, **shareable filter links**, **QR codes**, and **Trees & Presets** (optionally set `vars.KERNEL_HUB_URL` for a Telegram `[Hub]` button).
 6. *(Required for HyperOS Melt)* Upload a `Melt*.zip` / `Glow*.zip` flasher seed to a published Release tagged `melt-seed` in your repository (`build-pzqqt.yml` pulls it automatically).
 7. Open **Actions**, choose a workflow below, and click **Run workflow**.
@@ -168,6 +168,9 @@ Optional repository variables:
 - `TELEGRAM_ADMIN_NOTIFY_SUCCESS` — set to `false` to disable the personal completion DM to `TELEGRAM_ADMIN_CHAT_ID` on successful builds (default `true`).
 - `WEEKLY_DIGEST_ENABLED` — set to `true` to enable automatic Sunday **Weekly Upstream Digest** posts in Telegram (default `false`).
 - `TELEGRAM_AUTO_PIN` — automatically silent-pin the latest successful build message in Telegram (default `true`; set to `false` to disable).
+- `TELEGRAM_PIN_MODE` — choose pinned message behavior for promoted channel releases: `index` (maintains a single live ROM/manager index post, default), `latest` (pins the newest promoted file post), or `off`.
+- `TELEGRAM_INDEX_TITLE` — custom heading for the pinned Telegram channel index message managed by `telegram_channel_manager.py`.
+- `TELEGRAM_UNPIN_PREVIOUS` — set to `true` to automatically unpin older non-index release pins when promoting a newer release (default `false`).
 - `TELEGRAM_HASHTAGS` — append 1-line clickable ROM/feature hashtags (e.g. `#marble #aospa #ksu #susfs #ntsync`) to successful build captions (default `true`; set to `false` to disable).
 - `TELEGRAM_TOPIC_MAP` — route different sources to dedicated forum topics (e.g. `aospa-shadedark=12,evolutionx=34,melt=56,bouquet=78`).
 - `TELEGRAM_INLINE_BUTTONS` — set to `false` to disable inline URL buttons (`[Releases]` / `[Hub]` / `[Run Logs]`) on private admin DMs and start/failure alerts (public channel posts never include GitHub/Hub link buttons; default `true`).

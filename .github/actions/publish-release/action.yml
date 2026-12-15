@@ -198,7 +198,7 @@ runs:
 
         tag, title, releases_url, run_url = sys.argv[1:5]
         zips = [Path(p).name for p in sys.argv[5:] if p.endswith(".zip") and not Path(p).name.startswith("restore-boot-")]
-        if not tag or tag == "melt-seed" or not re.fullmatch(r"[A-Za-z0-9._-]+", tag):
+        if not tag or tag in {"melt-seed", "telegram-channel-state"} or not re.fullmatch(r"[A-Za-z0-9._-]+", tag):
             raise SystemExit(0)
         cb = f"promote:ask:{tag}"
         if len(cb.encode("utf-8")) > 64:
@@ -253,6 +253,6 @@ runs:
                 with urllib.request.urlopen(req, timeout=20):
                     pass
             except Exception as exc:
-                print(f"::warning::Post-release Promote button notification failed for {chat_id}: {exc}")
+                print(f"::warning::Post-release Promote button notification failed for admin target ({type(exc).__name__})")
         PY
         fi

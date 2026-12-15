@@ -1546,6 +1546,71 @@ class TelegramBotWorkerTests(unittest.TestCase):
         self.assertEqual(len(go_kb), 1)
         self.assertEqual(go_kb[0][0]["text"], "Run Logs")
 
+    def test_channel_state_escaped_dashes_and_tgapi_caption_fallback(self) -> None:
+        worker_url = WORKER.resolve().as_uri()
+        out = self.run_node(
+            f"""
+            import {{
+              parseChannelStateFromReleases,
+              tgApi,
+            }} from {json.dumps(worker_url)};
+
+            const escapedState = JSON.stringify({{
+              v: 1,
+              updated_at: '2026-12-15T00:00:00Z',
+              targets: {{
+                '-100111': {{
+                  chat_id: '-100111',
+                  slots: {{
+                    'marble:aospa:ksu': {{
+                      tag: 'marble-aospa-r50',
+                      title: 'AOSPA -- hotfix --> test',
+                      message_id: 42,
+                    }},
+                  }},
+                }},
+              }},
+              posts_by_tag: {{}},
+            }}).replace(/--/g, '\\\\u002d\\\\u002d');
+
+            const parsed = parseChannelStateFromReleases([{{
+              tag_name: 'telegram-channel-state',
+              body: `<!-- telegram-channel-state:${{escapedState}} -->`,
+            }}]);
+
+            const tgCalls = [];
+            let first = true;
+            globalThis.fetch = async (url, init) => {{
+              const body = JSON.parse(init.body);
+              tgCalls.push({{ url: String(url), body }});
+              if (first) {{
+                first = false;
+                return new Response(
+                  JSON.stringify({{ ok: false, error_code: 400, description: "Bad Request: can't parse entities" }}),
+                  {{ status: 400 }},
+                );
+              }}
+              return new Response(JSON.stringify({{ ok: true, result: {{ message_id: 2 }} }}), {{ status: 200 }});
+            }};
+
+            const res = await tgApi(
+              {{ TELEGRAM_BOT_TOKEN: '123:TOK' }},
+              'editMessageCaption',
+              {{ chat_id: -100111, message_id: 2, parse_mode: 'HTML', caption: '<b>Hi</b> &amp; &lt;tag&gt;' }},
+            );
+
+            console.log(JSON.stringify({{ parsed, tgCalls, res }}));
+            """
+        )
+
+        slot = out["parsed"]["targets"]["-100111"]["slots"]["marble:aospa:ksu"]
+        self.assertEqual(slot["title"], "AOSPA -- hotfix --> test")
+        self.assertEqual(len(out["tgCalls"]), 2)
+        retry_body = out["tgCalls"][1]["body"]
+        self.assertNotIn("parse_mode", retry_body)
+        self.assertEqual(retry_body["caption"], "Hi & <tag>")
+        self.assertTrue(out["res"]["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

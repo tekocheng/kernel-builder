@@ -27,7 +27,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: promote-release-${{ inputs.tag }}
+  group: telegram-channel-manager
   cancel-in-progress: false
 
 jobs:

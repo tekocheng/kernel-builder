@@ -150,6 +150,18 @@ class TestPrivateCoreGuard(unittest.TestCase):
 
         self.assertGreaterEqual(guarded_jobs, 44)
 
+    def test_publish_release_and_auto_pr_workflow_hygiene(self) -> None:
+        pub_action = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn('"melt-seed", "telegram-channel-state"', pub_action)
+        self.assertNotIn("failed for {chat_id}: {exc}", pub_action)
+
+        for wf_name in ("add-device.yml", "add-manager.yml", "add-source.yml"):
+            wf_text = (WORKFLOWS_DIR / wf_name).read_text(encoding="utf-8")
+            self.assertIn('if [[ -n "${rel}" ]]; then', wf_text, wf_name)
+            self.assertNotIn('[[ -n "${rel}" ]] && file_args+=(--file "${rel}")', wf_text, wf_name)
+            if wf_name != "add-device.yml":
+                self.assertIn("clean_key=", wf_text, wf_name)
+
 
 if __name__ == "__main__":
     unittest.main()

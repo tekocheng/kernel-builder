@@ -93,6 +93,38 @@ class PromoteReleaseTests(unittest.TestCase):
         wf = (ROOT / ".github" / "workflows" / "promote-release.yml").read_text(encoding="utf-8")
         self.assertIn("scripts/promote_release.sh", wf)
         self.assertIn("contents: write", wf)
+        chan_wf = (ROOT / ".github" / "workflows" / "channel-manager.yml").read_text(encoding="utf-8")
+        self.assertIn("group: telegram-channel-manager", wf)
+        self.assertIn("group: telegram-channel-manager", chan_wf)
+
+    def test_fallback_pin_pins_all_targets_when_channel_manager_sync_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04multi-pin")
+            env.update(
+                {
+                    "TELEGRAM_BOT_TOKEN": "123:TOK",
+                    "TELEGRAM_CHAT_ID": "@chan1,@chan2",
+                    "TELEGRAM_AUTO_PIN": "true",
+                    "SEND_PUBLIC": "true",
+                    "GITHUB_REPOSITORY": "tekocheng/kernel-builder",
+                    "GH_TOKEN": "ghp_fake",
+                    "GITHUB_API_URL": "http://127.0.0.1:1",
+                    "TELEGRAM_API_BASE": "http://127.0.0.1:1",
+                }
+            )
+            proc = subprocess.run(
+                ["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("falling back to direct pin", proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertEqual(curl_log.count("disable_notification=true"), 2, curl_log)
+            self.assertIn("chat_id=@chan1\n--data-urlencode\nmessage_id=999", curl_log)
+            self.assertIn("chat_id=@chan2\n--data-urlencode\nmessage_id=999", curl_log)
 
     def test_refuses_melt_seed_and_invalid_tag(self) -> None:
         p1 = subprocess.run(["bash", str(PROMOTE_SCRIPT), "melt-seed"], capture_output=True, text=True)

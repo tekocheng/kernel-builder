@@ -124,7 +124,9 @@ jobs:
           set -euo pipefail
           file_args=()
           while IFS= read -r rel; do
-            [[ -n "${rel}" ]] && file_args+=(--file "${rel}")
+            if [[ -n "${rel}" ]]; then
+              file_args+=(--file "${rel}")
+            fi
           done < touched-files.txt
           clean_code="$(printf '%s' "${IN_CODENAME}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
           clean_display="$(printf '%s' "${IN_DISPLAY}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"

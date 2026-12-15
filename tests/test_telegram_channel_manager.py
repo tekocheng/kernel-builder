@@ -144,6 +144,27 @@ class TelegramChannelManagerTests(unittest.TestCase):
         marked2 = tcm.upsert_promote_meta_marker(marked, posts)
         self.assertEqual(marked2.count("telegram-promote-meta:"), 1)
 
+        # Titles/notes containing '--' or '-->' must be escaped inside HTML comments so markers never break.
+        state["targets"]["-100123456"]["slots"]["marble:aospa:ksu"] = {
+            "tag": "marble-aospa-r99",
+            "title": "AOSPA -- hotfix --> test",
+            "message_id": 501,
+        }
+        rendered_dash = tcm.render_state_body(state)
+        state_marker_line = [ln for ln in rendered_dash.splitlines() if "telegram-channel-state:" in ln][0]
+        inner_state_json = state_marker_line.split("telegram-channel-state:", 1)[1].rsplit(" -->", 1)[0]
+        self.assertNotIn("--", inner_state_json)
+        self.assertEqual(
+            tcm.parse_state_body(rendered_dash)["targets"]["-100123456"]["slots"]["marble:aospa:ksu"]["title"],
+            "AOSPA -- hotfix --> test",
+        )
+
+        dash_posts = [{"chat_id": "-100123456", "message_id": 88, "kind": "document", "file": "a--b-->c.zip"}]
+        marked_dash = tcm.upsert_promote_meta_marker(body, dash_posts)
+        inner_meta_json = marked_dash.split("telegram-promote-meta:", 1)[1].rsplit(" -->", 1)[0]
+        self.assertNotIn("--", inner_meta_json)
+        self.assertEqual(tcm.extract_promote_meta_marker(marked_dash), dash_posts)
+
     def test_render_index_html_groups_variants_with_zero_emojis_and_zero_github_links(self) -> None:
         target = {
             "chat_id": "-100999888",
