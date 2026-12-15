@@ -563,6 +563,31 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
             with self.assertRaisesRegex(validate_mod.ValidationError, "branch"):
                 validate_mod.validate_news_feeds(bad)
 
+            cfg_bad_gc = copy.deepcopy(cfg)
+            gc_idx = next(i for i, f in enumerate(cfg_bad_gc["feeds"]) if f["type"] == "github_commits")
+            cfg_bad_gc["feeds"][gc_idx]["branch"] = "  "
+            bad.write_text(json.dumps(cfg_bad_gc), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "branch"):
+                validate_mod.validate_news_feeds(bad)
+
+            cfg_bad_gc_repo = copy.deepcopy(cfg)
+            cfg_bad_gc_repo["feeds"][gc_idx]["repo"] = "invalid-repo"
+            bad.write_text(json.dumps(cfg_bad_gc_repo), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "repo"):
+                validate_mod.validate_news_feeds(bad)
+
+            cfg_bad_gc_grp = copy.deepcopy(cfg)
+            cfg_bad_gc_grp["feeds"][gc_idx]["group_commits"] = "yes"
+            bad.write_text(json.dumps(cfg_bad_gc_grp), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "group_commits"):
+                validate_mod.validate_news_feeds(bad)
+
+            cfg_bad_gc_max = copy.deepcopy(cfg)
+            cfg_bad_gc_max["feeds"][gc_idx]["max_commits_per_post"] = 0
+            bad.write_text(json.dumps(cfg_bad_gc_max), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "max_commits_per_post"):
+                validate_mod.validate_news_feeds(bad)
+
         # Protect telegram-news-state everywhere.
         self.assertIn("telegram-news-state", pr.DEFAULT_PROTECTED_TAGS)
         self.assertIn("telegram-news-state", tcm.PROTECTED_INTERNAL_TAGS)
@@ -636,6 +661,176 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
         self.assertEqual(asb_posts[0].item_id, "asb:2026-12-01")
         self.assertIn("December 2026 Android Security Bulletin", asb_posts[0].text)
         self.assertIn("https://source.android.com/docs/security/bulletin/2026/2026-12-01", asb_posts[0].text)
+
+    def test_github_commits_adapter_grouping_and_failure_safety(self) -> None:
+        feed = {
+            "id": "aospa-kernel",
+            "type": "github_commits",
+            "repo": "aospa-shadedark/android_kernel_xiaomi_sm8450",
+            "branch": "calcite",
+            "title": "AOSPA Kernel Update",
+            "enabled": True,
+            "respect_quiet_hours": True,
+            "group_commits": True,
+            "hashtags": ["#AOSPA", "#Kernel", "#marble"],
+            "max_posts_per_run": 1,
+        }
+
+        def mk_commit(idx: int, *, date: str = "2026-12-14T10:29:01Z", msg: str = "", use_login_only: bool = False) -> dict[str, Any]:
+            sha = f"{idx:010x}" + ("a" * 30)
+            author_obj = {"date": date} if use_login_only else {"name": "Adithya <R>", "date": date}
+            return {
+                "sha": sha,
+                "html_url": f"https://github.com/aospa-shadedark/android_kernel_xiaomi_sm8450/commit/{sha}",
+                "commit": {
+                    "author": author_obj,
+                    "committer": {"date": date},
+                    "message": msg or f"\nCommit subject #{idx} & <fix> \U0001f525\n\nBody details ignored",
+                },
+                "author": {"login": "ghostrider_reborn"},
+            }
+
+        raw_commits = [
+            mk_commit(1, msg="Goodbye in-tree KernelSU \U0001f680 see https://github.com/tekocheng/kernel-builder/issues/1"),
+            mk_commit(2, use_login_only=True, msg="build.sh: Tag android12 KMI"),
+            {"sha": "not-a-sha", "commit": {"message": "Malformed"}},
+        ]
+        posts = nf.fetch_github_commit_posts(
+            feed,
+            getter=lambda u, headers=None: json.dumps(raw_commits).encode("utf-8"),
+            self_repo="tekocheng/kernel-builder",
+        )
+        self.assertEqual(len(posts), 2)
+        self.assertEqual(posts[0].item_id, "gh:calcite:0000000001")
+        self.assertNotRegex(posts[0].text, EMOJI_RE)
+        self.assertNotIn("tekocheng/kernel-builder", posts[0].text)
+        self.assertIn("<b>AOSPA Kernel Update</b>", posts[0].text)
+        self.assertIn("Branch: <code>calcite</code>", posts[0].text)
+        self.assertIn("Goodbye in-tree KernelSU", posts[0].text)
+        self.assertIn("Adithya &lt;R&gt;", posts[0].text)
+        self.assertIn("Author: ghostrider_reborn", posts[1].text)
+
+        # Group formatting: 10 commits -> caps at 8 bullets + "... and 2 more commits" + Compare link; 15+ shows "15+ new"; no prev falls back to History.
+        many_posts = nf.fetch_github_commit_posts(
+            feed,
+            getter=lambda u, headers=None: json.dumps([mk_commit(i) for i in range(20, 10, -1)]).encode("utf-8"),
+        )
+        grp10 = nf.format_github_commits_group_post(
+            feed,
+            many_posts,
+            prev_item_id="gh:calcite:000000000a",
+            maybe_more=False,
+        )
+        self.assertNotRegex(grp10.text, EMOJI_RE)
+        self.assertIn("Commits: 10 new", grp10.text)
+        self.assertEqual(grp10.text.count("\n- "), 8)
+        self.assertIn("... and 2 more commits", grp10.text)
+        self.assertIn("https://github.com/aospa-shadedark/android_kernel_xiaomi_sm8450/compare/000000000a...0000000014", grp10.text)
+
+        fifteen_posts = nf.fetch_github_commit_posts(
+            feed,
+            getter=lambda u, headers=None: json.dumps([mk_commit(i) for i in range(30, 15, -1)]).encode("utf-8"),
+        )
+        grp15 = nf.format_github_commits_group_post(feed, fifteen_posts, prev_item_id="", maybe_more=True)
+        self.assertIn("Commits: 15+ new", grp15.text)
+        self.assertIn("History: <a href=\"https://github.com/aospa-shadedark/android_kernel_xiaomi_sm8450/commits/calcite\">", grp15.text)
+
+        # Orchestration lifecycle: cold-start -> 1 new commit -> 4-commit burst -> backfill block -> send-failed preserves unseen -> force_post
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cfg_path = tmp / "news.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "defaults": {
+                            "max_posts_per_run": 2,
+                            "auto_directory": False,
+                            "quiet_hours": {"enabled": True, "tz_offset_hours": 7, "start_hour": 23, "end_hour": 7},
+                        },
+                        "feeds": [feed],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            store = nf.FileStateStore(tmp / "state.json")
+            current_commits = [mk_commit(2), mk_commit(1)]
+            sent_payloads: list[dict[str, Any]] = []
+            fail_tg = {"active": False}
+
+            def api_get(u: str, headers: dict[str, str] | None = None) -> bytes:
+                return json.dumps(current_commits).encode("utf-8")
+
+            def tg_post(u: str, p: dict[str, Any]) -> dict[str, Any]:
+                if fail_tg["active"]:
+                    raise RuntimeError("Telegram unavailable")
+                sent_payloads.append(p)
+                return {"ok": True, "result": {"message_id": len(sent_payloads)}}
+
+            # 1. Cold start seeds without posting
+            r1 = nf.run_news_feed(config_path=cfg_path, state_store=store, bot_token="123:TOK", targets=[("@news", "")], api_getter=api_get, tg_poster=tg_post, post_delay=0)
+            self.assertEqual(r1["seeded"], 1)
+            self.assertEqual(r1["posted"], 0)
+            self.assertEqual(sent_payloads, [])
+
+            # 2. 1 new commit -> single commit post (non-quiet hour 06:00 UTC = 13:00 WIB)
+            current_commits = [mk_commit(3), mk_commit(2), mk_commit(1)]
+            r2 = nf.run_news_feed(
+                config_path=cfg_path,
+                state_store=store,
+                bot_token="123:TOK",
+                targets=[("@news", "")],
+                now_utc=dt.datetime(2026, 12, 16, 6, 0, tzinfo=dt.timezone.utc),
+                api_getter=api_get,
+                tg_poster=tg_post,
+                post_delay=0,
+            )
+            self.assertEqual(r2["posted"], 1)
+            self.assertIn("Commit: <a href=", sent_payloads[0]["text"])
+            self.assertNotIn("disable_notification", sent_payloads[0])
+
+            # 3. 4-commit burst during quiet hours (17:00 UTC = 00:00 WIB) + an old commit #0 below #1 (must NOT backfill)
+            current_commits = [mk_commit(7), mk_commit(6), mk_commit(5), mk_commit(4), mk_commit(3), mk_commit(2), mk_commit(0)]
+            r3 = nf.run_news_feed(
+                config_path=cfg_path,
+                state_store=store,
+                bot_token="123:TOK",
+                targets=[("@news", "")],
+                now_utc=dt.datetime(2026, 12, 16, 17, 0, tzinfo=dt.timezone.utc),
+                api_getter=api_get,
+                tg_poster=tg_post,
+                post_delay=0,
+            )
+            self.assertEqual(r3["posted"], 1)
+            self.assertEqual(len(sent_payloads), 2)
+            self.assertIn("Commits: 4 new", sent_payloads[1]["text"])
+            self.assertIn("compare/0000000003...0000000007", sent_payloads[1]["text"])
+            self.assertNotIn("0000000000", sent_payloads[1]["text"])
+            self.assertNotIn("Commit subject #0", sent_payloads[1]["text"])
+            self.assertTrue(sent_payloads[1].get("disable_notification"))
+            st3 = store.load()["feeds"]["aospa-kernel"]
+            self.assertEqual(st3["last_id"], "gh:calcite:0000000007")
+            for idx in (4, 5, 6, 7):
+                self.assertIn(f"gh:calcite:{idx:010x}", st3["seen_ids"])
+
+            # 4. Delivery failure on new burst must NOT mark overflow commits as seen -> retries cleanly
+            current_commits = [mk_commit(9), mk_commit(8), *current_commits]
+            fail_tg["active"] = True
+            r4 = nf.run_news_feed(config_path=cfg_path, state_store=store, bot_token="123:TOK", targets=[("@news", "")], api_getter=api_get, tg_poster=tg_post, post_delay=0)
+            self.assertEqual(r4["failed"], 1)
+            st4 = store.load()["feeds"]["aospa-kernel"]
+            self.assertNotIn("gh:calcite:0000000008", st4["seen_ids"])
+            self.assertNotIn("gh:calcite:0000000009", st4["seen_ids"])
+
+            fail_tg["active"] = False
+            r5 = nf.run_news_feed(config_path=cfg_path, state_store=store, bot_token="123:TOK", targets=[("@news", "")], api_getter=api_get, tg_poster=tg_post, post_delay=0)
+            self.assertEqual(r5["posted"], 1)
+            self.assertIn("Commits: 2 new", sent_payloads[2]["text"])
+
+            # 5. force_post sends single newest commit card cleanly
+            r6 = nf.run_news_feed(config_path=cfg_path, state_store=store, feed_filter="aospa-kernel", force_post=True, bot_token="123:TOK", targets=[("@news", "")], api_getter=api_get, tg_poster=tg_post, post_delay=0)
+            self.assertEqual(r6["posted"], 1)
+            self.assertIn("Commit: <a href=", sent_payloads[3]["text"])
+            self.assertIn("0000000009", sent_payloads[3]["text"])
 
     def test_quiet_hours_and_per_feed_topic_routing(self) -> None:
         qh = {"enabled": True, "tz_offset_hours": 7, "start_hour": 23, "end_hour": 7}

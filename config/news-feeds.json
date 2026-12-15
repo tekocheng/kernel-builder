@@ -176,6 +176,18 @@
       "max_posts_per_run": 2
     },
     {
+      "id": "aospa-kernel",
+      "type": "github_commits",
+      "repo": "aospa-shadedark/android_kernel_xiaomi_sm8450",
+      "branch": "calcite",
+      "title": "AOSPA Kernel Update",
+      "enabled": true,
+      "respect_quiet_hours": true,
+      "group_commits": true,
+      "hashtags": ["#AOSPA", "#Kernel", "#marble"],
+      "max_posts_per_run": 1
+    },
+    {
       "id": "pzqqt-marble-ci",
       "type": "github_actions",
       "repo": "Pzqqt/android_kernel_xiaomi_marble",
