@@ -8,7 +8,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from scripts import upstream_risk
+from scripts import diff_release_audit, dispatch_reproduce, upstream_risk
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKER = ROOT / "bot" / "worker.js"
@@ -354,7 +354,8 @@ class DraftsChangelogVerifyTests(unittest.TestCase):
 
             const tgMessages = [];
             const dispatches = [];
-            let mode = 'high_compare';
+            const compareUrls = [];
+            let mode = 'small_ahead';
 
             globalThis.fetch = async (url, init = {{}}) => {{
               const u = String(url);
@@ -381,43 +382,69 @@ class DraftsChangelogVerifyTests(unittest.TestCase):
               if (u.includes('/releases?per_page=30')) {{
                 return new Response(JSON.stringify(sampleRels), {{ status: 200 }});
               }}
-              if (mode === 'high_compare' && u.includes('/compare/')) {{
-                return new Response(JSON.stringify({{
-                  status: 'ahead',
-                  ahead_by: 2,
-                  html_url: 'https://github.com/aospa-shadedark/android_kernel_xiaomi_sm8450/compare/4512be1ce8...calcite',
-                  commits: [
-                    {{ sha: '1111111abcdef', commit: {{ message: 'older commit', committer: {{ date: '2026-12-13T00:00:00Z' }} }} }},
-                    {{ sha: 'ad050a7306abcd', commit: {{ message: 'treewide: remove in-tree ksu\\n\\nbody', committer: {{ date: '2026-12-15T00:00:00Z' }} }} }},
-                  ],
-                  files: [{{ filename: 'fs/namespace.c' }}, {{ filename: 'drivers/kernelsu/ksu.c' }}],
-                }}), {{ status: 200 }});
-              }}
-              if (mode === 'identical' && u.includes('/compare/')) {{
-                return new Response(JSON.stringify({{ status: 'identical', ahead_by: 0, commits: [], files: [] }}), {{ status: 200 }});
-              }}
-              if (mode === 'rebased_404' && u.includes('/compare/')) {{
-                return new Response(JSON.stringify({{ message: 'Not Found' }}), {{ status: 404 }});
+              if (u.includes('/compare/')) {{
+                compareUrls.push(u);
+                if (mode === 'small_ahead') {{
+                  return new Response(JSON.stringify({{
+                    status: 'ahead',
+                    ahead_by: 2,
+                    html_url: 'https://github.com/aospa-shadedark/android_kernel_xiaomi_sm8450/compare/4512be1ce8aa...calcite',
+                    commits: [
+                      {{ sha: '1111111abcdef', commit: {{ message: 'older commit', committer: {{ date: '2026-12-13T00:00:00Z' }} }} }},
+                      {{ sha: 'ad050a7306abcd', commit: {{ message: 'treewide: remove in-tree ksu\\n\\nbody', committer: {{ date: '2026-12-15T00:00:00Z' }} }} }},
+                    ],
+                    files: [{{ filename: 'fs/namespace.c' }}, {{ filename: 'drivers/kernelsu/ksu.c' }}],
+                  }}), {{ status: 200 }});
+                }}
+                throw new Error('compare must NOT be called in identical/many/no-baseline modes!');
               }}
               if (u.includes('/commits?sha=')) {{
-                return new Response(JSON.stringify([
-                  {{ sha: 'cafe1234567890', commit: {{ message: 'rebase: Linux 6.6.91', committer: {{ date: '2026-12-16T00:00:00Z' }} }} }},
-                ]), {{ status: 200 }});
+                if (mode === 'small_ahead') {{
+                  return new Response(JSON.stringify([
+                    {{ sha: 'ad050a7306abcd', commit: {{ message: 'treewide: remove in-tree ksu', committer: {{ date: '2026-12-15T00:00:00Z' }} }} }},
+                    {{ sha: '1111111abcdef', commit: {{ message: 'older commit', committer: {{ date: '2026-12-13T00:00:00Z' }} }} }},
+                    {{ sha: '4512be1ce8aa00', commit: {{ message: 'baseline anchor', committer: {{ date: '2026-12-12T00:00:00Z' }} }} }},
+                  ]), {{ status: 200 }});
+                }}
+                if (mode === 'identical') {{
+                  return new Response(JSON.stringify([
+                    {{ sha: '4512be1ce89999', commit: {{ message: 'baseline is head', committer: {{ date: '2026-12-12T00:00:00Z' }} }} }},
+                  ]), {{ status: 200 }});
+                }}
+                if (mode === 'large_lts') {{
+                  return new Response(JSON.stringify([
+                    {{ sha: 'cafe1234567890', commit: {{ message: 'Merge tag v5.10.276', committer: {{ date: '2026-12-16T00:00:00Z' }} }} }},
+                    {{ sha: 'babe2345678901', commit: {{ message: 'fs: patch namespace', committer: {{ date: '2026-12-15T00:00:00Z' }} }} }},
+                  ]), {{ status: 200 }});
+                }}
+                if (mode === 'no_baseline') {{
+                  return new Response(JSON.stringify([
+                    {{ sha: 'fedc9876543210', commit: {{ message: 'lineage: rebase 5.10', committer: {{ date: '2026-12-16T00:00:00Z' }} }} }},
+                  ]), {{ status: 200 }});
+                }}
               }}
               if (u.includes('/commits/cafe1234567890')) {{
                 return new Response(JSON.stringify({{ sha: 'cafe1234567890', files: [{{ filename: 'mm/memory.c' }}] }}), {{ status: 200 }});
               }}
+              if (u.includes('/commits/babe2345678901')) {{
+                return new Response(JSON.stringify({{ sha: 'babe2345678901', files: [{{ filename: 'fs/namespace.c' }}] }}), {{ status: 200 }});
+              }}
+              if (u.includes('/commits/fedc9876543210')) {{
+                return new Response(JSON.stringify({{ sha: 'fedc9876543210', files: [{{ filename: 'mm/vmscan.c' }}] }}), {{ status: 200 }});
+              }}
               return new Response('{{}}', {{ status: 404 }});
             }};
 
-            // Case 1: /changelog lkm (HIGH risk + Build LKM button + Pre-Flight button + 403 fallback)
+            // Case 1: /changelog lkm (baseline within top 10 -> lightweight compare + HIGH risk + Build LKM + Pre-Flight + 403 fallback)
             await worker.fetch(new Request('https://bot.test/', {{
               method: 'POST',
               headers: {{ 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
               body: JSON.stringify({{ message: {{ chat: {{ id: 777 }}, from: {{ id: 777 }}, text: '/changelog lkm' }} }}),
             }}), env);
 
-            // Case 2: /changelog aospa (identical)
+            const compareAfterCase1 = compareUrls.length;
+
+            // Case 2: /changelog aospa (identical -> NO /compare call!)
             mode = 'identical';
             await worker.fetch(new Request('https://bot.test/', {{
               method: 'POST',
@@ -425,15 +452,23 @@ class DraftsChangelogVerifyTests(unittest.TestCase):
               body: JSON.stringify({{ message: {{ chat: {{ id: 777 }}, from: {{ id: 777 }}, text: '/changelog aospa' }} }}),
             }}), env);
 
-            // Case 3: /changelog evox (compare 404 rebase fallback -> /commits + HEAD MEDIUM risk)
-            mode = 'rebased_404';
+            // Case 3: /changelog evox (large LTS / rebased -> NO /compare call, aggregates top commit files -> HIGH risk!)
+            mode = 'large_lts';
             await worker.fetch(new Request('https://bot.test/', {{
               method: 'POST',
               headers: {{ 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
               body: JSON.stringify({{ message: {{ chat: {{ id: 777 }}, from: {{ id: 777 }}, text: '/changelog evox' }} }}),
             }}), env);
 
-            // Case 4: cl:pf:aospa-shadedark dispatches preflight.yml; cl:pf:melt is rejected
+            // Case 4: /changelog lineage (no prior release -> /commits + HEAD MEDIUM risk, NO /compare call!)
+            mode = 'no_baseline';
+            await worker.fetch(new Request('https://bot.test/', {{
+              method: 'POST',
+              headers: {{ 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ chat: {{ id: 777 }}, from: {{ id: 777 }}, text: '/changelog lineage' }} }}),
+            }}), env);
+
+            // Case 5: cl:pf:aospa-shadedark dispatches preflight.yml; cl:pf:melt is rejected
             await worker.fetch(new Request('https://bot.test/', {{
               method: 'POST',
               headers: {{ 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
@@ -445,7 +480,7 @@ class DraftsChangelogVerifyTests(unittest.TestCase):
               body: JSON.stringify({{ callback_query: {{ id: 'pf2', from: {{ id: 777 }}, message: {{ chat: {{ id: 777 }}, message_id: 20 }}, data: 'cl:pf:melt' }} }}),
             }}), env);
 
-            console.log(JSON.stringify({{ targets, picker, baseLkm, baseLkmBeryl, tgMessages, dispatches }}));
+            console.log(JSON.stringify({{ targets, picker, baseLkm, baseLkmBeryl, tgMessages, dispatches, compareUrls, compareAfterCase1 }}));
             """
         )
 
@@ -462,6 +497,9 @@ class DraftsChangelogVerifyTests(unittest.TestCase):
         # LKM baseline isolates calcite vs beryl cleanly
         self.assertEqual(out["baseLkm"]["sha"], "4512be1ce8aa")
         self.assertIsNone(out["baseLkmBeryl"])
+        # Bug 2: /compare only called for small_ahead Case 1, NEVER for identical/large_lts/no_baseline
+        self.assertEqual(out["compareAfterCase1"], 1)
+        self.assertEqual(len(out["compareUrls"]), 1)
 
         sends = [m["b"] for m in out["tgMessages"] if m["m"] == "sendMessage"]
         # Case 1 (/changelog lkm): newest commit listed FIRST, HIGH risk, Build LKM button, Pre-Flight Guard button
@@ -481,12 +519,22 @@ class DraftsChangelogVerifyTests(unittest.TestCase):
         self.assertIn("Up to date!", sends[1]["text"])
         self.assertIn("Risk: <code>NONE</code>", sends[1]["text"])
 
-        # Case 3 (/changelog evox): Compare 404 fallback + MEDIUM HEAD risk
-        self.assertIn("Compare unavailable", sends[2]["text"])
-        self.assertIn("cafe123", sends[2]["text"])
-        self.assertIn("HEAD Risk: <code>MEDIUM</code>", sends[2]["text"])
+        # Case 3 (/changelog evox): Large LTS / rebased -> 10+ & Recent Risk HIGH + Compare button, zero /compare payload
+        evox_msg = sends[2]
+        self.assertIn("New commits: <b>10+</b> (or rebased)", evox_msg["text"])
+        self.assertIn("Recent Risk: <code>HIGH</code>", evox_msg["text"])
+        self.assertIn("cafe123", evox_msg["text"])
+        self.assertIn("fs/namespace.c", evox_msg["text"])
+        evox_cbs = [b.get("callback_data", "") for row in evox_msg["reply_markup"]["inline_keyboard"] for b in row]
+        self.assertIn("cl:pf:evolutionx", evox_cbs)
 
-        # Case 4: cl:pf:aospa-shadedark dispatches preflight.yml; cl:pf:melt shows alert
+        # Case 4 (/changelog lineage): no prior baseline -> HEAD MEDIUM risk
+        los_msg = sends[3]
+        self.assertIn("No baseline commit recorded", los_msg["text"])
+        self.assertIn("fedc987", los_msg["text"])
+        self.assertIn("HEAD Risk: <code>MEDIUM</code>", los_msg["text"])
+
+        # Case 5: cl:pf:aospa-shadedark dispatches preflight.yml; cl:pf:melt shows alert
         self.assertEqual(len(out["dispatches"]), 1)
         self.assertIn("/preflight.yml/dispatches", out["dispatches"][0]["u"])
         self.assertEqual(out["dispatches"][0]["b"]["inputs"]["kernel_source"], "aospa-shadedark")
@@ -687,6 +735,173 @@ class DraftsChangelogVerifyTests(unittest.TestCase):
         self.assertIn("cl:menu", out["allCallbacks"])
         for cb in out["allCallbacks"]:
             self.assertLessEqual(len(cb.encode("utf-8")), 64, cb)
+
+    def test_regression_fixes_bugs_3_through_7(self) -> None:
+        # Bug 3: dispatch_reproduce plan_env_to_repro_item exact plan.py field names
+        git_item = dispatch_reproduce.plan_env_to_repro_item(
+            {
+                "DEVICE": "marble",
+                "FETCH": "git",
+                "KERNEL_REPO": "owner/kernel",
+                "KERNEL_REF": "main",
+                "MANAGER_LIST": "kernelsu",
+                "UNAME_HASH": "false",
+                "UNAME_RUN_ID": "12345",
+                "LTO": "full",
+            },
+            "build-custom.yml",
+        )
+        self.assertEqual(git_item["inputs"]["custom_source"], "owner/kernel#main")
+        self.assertEqual(git_item["inputs"]["uname_hash"], "false")
+        self.assertEqual(git_item["inputs"]["uname_run_id"], "12345")
+
+        man_item = dispatch_reproduce.plan_env_to_repro_item(
+            {
+                "DEVICE": "marble",
+                "FETCH": "manifest",
+                "MANIFEST_REPO": "owner/manifest",
+                "MANIFEST_REF": "refs/heads/v1",
+                "KERNEL_PATH": "kernel_platform/xiaomi/sm8450",
+                "MANAGER_LIST": "kernelsu-next",
+                "UNAME_HASH": "true",
+            },
+            "build-custom.yml",
+        )
+        self.assertEqual(man_item["inputs"]["custom_path"], "kernel_platform/xiaomi/sm8450")
+        self.assertNotIn("custom_kernel_path", man_item["inputs"])
+
+        # Bug 4: diff_release_audit suppresses false ZIP size alert across single vs multi targets
+        cross = diff_release_audit.diff_snapshots(
+            {
+                "entries": [
+                    {
+                        "key": "aospa-shadedark/kernelsu",
+                        "image_size_bytes": 46 * 1024 * 1024,
+                        "zip_size_bytes": 22 * 1024 * 1024,
+                    }
+                ]
+            },
+            {
+                "entries": [
+                    {
+                        "key": "aospa-shadedark/multi",
+                        "image_size_bytes": 46 * 1024 * 1024,
+                        "zip_size_bytes": 45 * 1024 * 1024,
+                    }
+                ]
+            },
+            "marble-aospa-r48",
+        )
+        self.assertEqual(cross["warnings"], [], cross["warnings"])
+
+        same = diff_release_audit.diff_snapshots(
+            {
+                "entries": [
+                    {
+                        "key": "aospa-shadedark/kernelsu",
+                        "image_size_bytes": 46 * 1024 * 1024,
+                        "zip_size_bytes": 18 * 1024 * 1024,
+                    }
+                ]
+            },
+            {
+                "entries": [
+                    {
+                        "key": "aospa-shadedark/kernelsu",
+                        "image_size_bytes": 46 * 1024 * 1024,
+                        "zip_size_bytes": 23 * 1024 * 1024,
+                    }
+                ]
+            },
+            "marble-aospa-r48",
+        )
+        self.assertTrue(any("ZIP size changed by -5.00 MiB" in w for w in same["warnings"]), same["warnings"])
+
+        # Bug 6: notifier shell scripts have zero bare mktemp and clean EXIT traps
+        nt_lkm = (ROOT / "scripts" / "notify_lkm_telegram.sh").read_text(encoding="utf-8")
+        nt_std = (ROOT / "scripts" / "notify_telegram.sh").read_text(encoding="utf-8")
+        self.assertNotIn("$(mktemp)", nt_lkm)
+        self.assertNotIn("$(mktemp)", nt_std)
+        self.assertIn("meta_env", nt_lkm.split("EXIT", 1)[0])
+
+        # Bug 5 & Bug 7: rollback HTML &amp; escaping, draft:dgo fallback escape, and /diff draft resolution
+        out = run_node(
+            f"""
+            import worker, {{ renderRollbackConfirm }} from {json.dumps(WORKER.as_uri())};
+            const rb = renderRollbackConfirm('marble-aospa-r48', 'tekocheng/kernel-builder');
+            const edits = [];
+            const sends = [];
+            const env = {{
+              TELEGRAM_BOT_TOKEN: '123:ABC',
+              TELEGRAM_WEBHOOK_SECRET: 'sec',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+              GH_REPO: 'tekocheng/kernel-builder',
+            }};
+            const draftRel = {{
+              id: 301,
+              tag_name: 'marble-aospa-r49',
+              draft: true,
+              name: 'marble-AOSPA-kernelsu',
+              body: '<!-- release-audit: {{"source":"aospa-shadedark","kernel_commit":"ad050a730622","entries":[{{"key":"aospa-shadedark/kernelsu","image_size_bytes":47750000,"modules_count":0,"dtbs_count":0,"lto":"full","cfi":"y","tracked":{{"KSU":"y"}}}}]}} -->',
+            }};
+            const pubRel = {{
+              id: 300,
+              tag_name: 'marble-aospa-r48',
+              draft: false,
+              name: 'marble-AOSPA-multi',
+              body: '<!-- release-audit: {{"source":"aospa-shadedark","kernel_commit":"4512be1ce87f","entries":[{{"key":"aospa-shadedark/multi","image_size_bytes":46710000,"modules_count":0,"dtbs_count":0,"lto":"full","cfi":"y","tracked":{{"KSU":"y","NOMOUNT":"y"}}}}]}} -->',
+            }};
+            let deletedDraft = false;
+            globalThis.fetch = async (url, init = {{}}) => {{
+              const u = String(url);
+              const method = String(init.method || 'GET').toUpperCase();
+              const b = init.body ? JSON.parse(init.body) : null;
+              if (u.startsWith('https://api.telegram.org/')) {{
+                if (u.endsWith('/editMessageText')) edits.push(b);
+                if (u.endsWith('/sendMessage')) sends.push(b);
+                return new Response(JSON.stringify({{ ok: true, result: {{ message_id: 88 }} }}), {{ status: 200 }});
+              }}
+              if (u.endsWith('/releases/tags/marble-aospa-r48')) return new Response(JSON.stringify(pubRel), {{ status: 200 }});
+              if (u.endsWith('/releases/tags/marble-aospa-r49')) return new Response('{{}}', {{ status: 404 }});
+              if (u.endsWith('/releases?per_page=50')) return new Response(JSON.stringify([draftRel, pubRel]), {{ status: 200 }});
+              if (method === 'GET' && u.endsWith('/releases/301')) return new Response(JSON.stringify(draftRel), {{ status: 200 }});
+              if (method === 'DELETE' && u.endsWith('/releases/301')) {{
+                deletedDraft = true;
+                return new Response(null, {{ status: 204 }});
+              }}
+              if (u.endsWith('/releases?per_page=30') && deletedDraft) {{
+                // Trigger non-HTML 403 error message containing raw 'Read & write'
+                return new Response('{{}}', {{ status: 403 }});
+              }}
+              return new Response('{{}}', {{ status: 404 }});
+            }};
+
+            // Test /diff against published + draft tag
+            await worker.fetch(new Request('https://bot.test/', {{
+              method: 'POST',
+              headers: {{ 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ message: {{ chat: {{ id: 777 }}, from: {{ id: 777 }}, text: '/diff marble-aospa-r48 marble-aospa-r49' }} }}),
+            }}), env);
+
+            // Test draft:dgo HTML escaping when refresh returns 403 plain text
+            await worker.fetch(new Request('https://bot.test/', {{
+              method: 'POST',
+              headers: {{ 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'sec' }},
+              body: JSON.stringify({{ callback_query: {{ id: 'dgo', from: {{ id: 777 }}, message: {{ chat: {{ id: 777 }}, message_id: 5 }}, data: 'draft:dgo:301' }} }}),
+            }}), env);
+
+            console.log(JSON.stringify({{ rb, edits, sends }}));
+            """
+        )
+
+        self.assertIn("ZIP &amp; checksum", out["rb"]["text"])
+        self.assertEqual(len(out["sends"]), 1)
+        self.assertIn("Release Diff", out["sends"][0]["text"])
+        self.assertIn("marble-aospa-r49", out["sends"][0]["text"])
+        self.assertEqual(len(out["edits"]), 1)
+        self.assertIn("Read &amp; write", out["edits"][0]["text"])
+        self.assertNotIn("Read & write", out["edits"][0]["text"])
 
 
 if __name__ == "__main__":

@@ -2541,6 +2541,30 @@ export function formatReleaseDiff(olderRel, newerRel, repo, filterKey = "") {
   };
 }
 
+async function resolveDiffReleaseByTag(env, repo, tag, listCache) {
+  const byTag = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`);
+  if (byTag.ok) {
+    return { ok: true, rel: await byTag.json() };
+  }
+  if (byTag.status === 404) {
+    if (!listCache.promise) {
+      listCache.promise = ghFetch(env, `/repos/${repo}/releases?per_page=50`)
+        .then(async (res) => {
+          if (!res.ok) return { ok: false, status: res.status, list: [] };
+          const arr = await res.json().catch(() => []);
+          return { ok: true, status: res.status, list: Array.isArray(arr) ? arr : [] };
+        })
+        .catch(() => ({ ok: false, status: 500, list: [] }));
+    }
+    const cached = await listCache.promise;
+    if (cached.ok) {
+      const hit = cached.list.find((r) => r && String(r.tag_name || "") === tag);
+      if (hit) return { ok: true, rel: hit };
+    }
+  }
+  return { ok: false, status: byTag.status };
+}
+
 async function renderDiffMessage(env, rawArgs = "") {
   const parsed = parseDiffCommand(rawArgs);
   if (!parsed || parsed.error) {
@@ -2548,9 +2572,10 @@ async function renderDiffMessage(env, rawArgs = "") {
   }
   const repo = repoFromEnv(env);
   if (parsed.mode === "tags") {
+    const listCache = { promise: null };
     const [r1, r2] = await Promise.all([
-      fetchGitHubPublicFallback(env, `/repos/${repo}/releases/tags/${encodeURIComponent(parsed.olderTag)}`),
-      fetchGitHubPublicFallback(env, `/repos/${repo}/releases/tags/${encodeURIComponent(parsed.newerTag)}`),
+      resolveDiffReleaseByTag(env, repo, parsed.olderTag, listCache),
+      resolveDiffReleaseByTag(env, repo, parsed.newerTag, listCache),
     ]);
     if (!r1.ok) {
       return { text: `Release tag '${parsed.olderTag}' not found (HTTP ${r1.status}).` };
@@ -2558,8 +2583,7 @@ async function renderDiffMessage(env, rawArgs = "") {
     if (!r2.ok) {
       return { text: `Release tag '${parsed.newerTag}' not found (HTTP ${r2.status}).` };
     }
-    const [olderRel, newerRel] = await Promise.all([r1.json(), r2.json()]);
-    return formatReleaseDiff(olderRel, newerRel, repo, "");
+    return formatReleaseDiff(r1.rel, r2.rel, repo, "");
   }
 
   const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=100`);
@@ -3055,7 +3079,7 @@ export function renderRollbackConfirm(tag, repo) {
       `<b>Confirm Rollback: <code>${escapeHtml(tag)}</code></b>`,
       `Release: <a href="${escapeHtml(relUrl)}">${escapeHtml(tag)}</a>`,
       "",
-      "- <b>Re-Post to Public</b>: re-publishes this verified release ZIP & checksum to Telegram channel (promote-release.yml, force=true).",
+      "- <b>Re-Post to Public</b>: re-publishes this verified release ZIP &amp; checksum to Telegram channel (promote-release.yml, force=true).",
       "- <b>Pinned Rebuild</b>: re-builds exact pinned commits from this release (reproduce.yml).",
     ].join("\n"),
     parse_mode: "HTML",
@@ -4447,6 +4471,13 @@ export function renderChangelogPicker() {
   };
 }
 
+function shaMatchesPrefix(a, b) {
+  const sa = String(a || "").trim().toLowerCase();
+  const sb = String(b || "").trim().toLowerCase();
+  if (!sa || !sb || sa.length < 7 || sb.length < 7) return false;
+  return sa === sb || sa.startsWith(sb) || sb.startsWith(sa);
+}
+
 export function formatUpstreamChangelog(target, baseline, compareData, fallbackCommits = [], headCommitPayload = null, errorMsg = "") {
   const treeUrl = `https://github.com/${target.upstreamRepo}/commits/${encodeURIComponent(target.upstreamRef)}`;
   const lines = [
@@ -4474,10 +4505,11 @@ export function formatUpstreamChangelog(target, baseline, compareData, fallbackC
     lines.push(`Up to date! No new upstream commits since <code>${escapeHtml(baseline ? baseline.tag : target.upstreamRef)}</code>.`);
     lines.push("Risk: <code>NONE</code>");
   } else if (compareData && Array.isArray(compareData.commits) && compareData.commits.length > 0 && compareData.status !== "diverged") {
+    const isMany = compareData.status === "many";
     const rawCommits = compareData.commits;
     const newestFirst = [...rawCommits].reverse();
     headSha = String(newestFirst[0].sha || "").trim();
-    const totalAhead = Math.max(Number(compareData.ahead_by || 0), rawCommits.length);
+    const totalAhead = isMany ? "10+" : Math.max(Number(compareData.ahead_by || 0), rawCommits.length);
     const filesList = Array.isArray(compareData.files)
       ? compareData.files.map((f) => (f && f.filename ? f.filename : "")).filter(Boolean)
       : [];
@@ -4485,7 +4517,11 @@ export function formatUpstreamChangelog(target, baseline, compareData, fallbackC
     riskLevel = riskRep.risk;
     compareUrl = String(compareData.html_url || compareUrl);
 
-    lines.push(`New commits: <b>${totalAhead}</b> | Risk: <code>${escapeHtml(riskRep.risk)}</code> (${escapeHtml(riskRep.summary)})`);
+    if (isMany) {
+      lines.push(`New commits: <b>10+</b> (or rebased) | Recent Risk: <code>${escapeHtml(riskRep.risk)}</code> (${escapeHtml(riskRep.summary)})`);
+    } else {
+      lines.push(`New commits: <b>${totalAhead}</b> | Risk: <code>${escapeHtml(riskRep.risk)}</code> (${escapeHtml(riskRep.summary)})`);
+    }
     lines.push("");
     for (const item of newestFirst.slice(0, 10)) {
       const sha7 = String(item.sha || "").slice(0, 7);
@@ -4494,7 +4530,9 @@ export function formatUpstreamChangelog(target, baseline, compareData, fallbackC
       const dt = String(((cObj.committer || cObj.author || {}).date) || "").slice(0, 10);
       lines.push(`- <code>${escapeHtml(sha7)}</code> ${escapeHtml(subj)}${dt ? ` (${escapeHtml(dt)})` : ""}`);
     }
-    if (totalAhead > 10) {
+    if (isMany) {
+      lines.push("... (compare truncated for speed — tap Compare on GitHub for full diff)");
+    } else if (typeof totalAhead === "number" && totalAhead > 10) {
       lines.push(`... (+${totalAhead - 10} older commit(s))`);
     }
   } else if (Array.isArray(fallbackCommits) && fallbackCommits.length > 0) {
@@ -4554,6 +4592,30 @@ export function formatUpstreamChangelog(target, baseline, compareData, fallbackC
   };
 }
 
+async function fetchRecentCommitFilenames(env, upstreamRepo, commits, maxCount = 3) {
+  const picked = (Array.isArray(commits) ? commits : []).slice(0, maxCount).filter((c) => c && c.sha);
+  const payloads = await Promise.all(
+    picked.map((c) =>
+      fetchGitHubPublicFallback(env, `/repos/${upstreamRepo}/commits/${encodeURIComponent(c.sha)}`)
+        .then((res) => (res && res.ok ? res.json().catch(() => null) : null))
+        .catch(() => null),
+    ),
+  );
+  const files = [];
+  const seen = new Set();
+  for (const p of payloads) {
+    if (!p || !Array.isArray(p.files)) continue;
+    for (const f of p.files) {
+      const name = f && f.filename ? String(f.filename).trim() : "";
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        files.push(name);
+      }
+    }
+  }
+  return files;
+}
+
 async function renderChangelogMessage(env, rawArgs = "") {
   const sourcesMap = await loadLiveSourcesConfig(env);
   const parsed = parseChangelogTarget(rawArgs, sourcesMap);
@@ -4562,64 +4624,81 @@ async function renderChangelogMessage(env, rawArgs = "") {
 
   const repo = repoFromEnv(env);
   let releases = [];
-  try {
-    const relRes = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=30`);
-    if (relRes && relRes.ok) {
-      const relData = await relRes.json().catch(() => []);
-      if (Array.isArray(relData)) releases = relData;
-    }
-  } catch {
-    releases = [];
-  }
-
-  const baseline = extractBaselineFromReleases(releases, parsed);
-  let compareData = null;
-  let fallbackCommits = [];
-  let headCommitPayload = null;
+  let commits = [];
   let errorMsg = "";
 
-  if (baseline && baseline.sha) {
-    const spec = `${encodeURIComponent(baseline.sha)}...${encodeURIComponent(parsed.upstreamRef)}`;
-    const cmpRes = await fetchGitHubPublicFallback(env, `/repos/${parsed.upstreamRepo}/compare/${spec}`);
-    if (cmpRes && cmpRes.ok) {
-      compareData = await cmpRes.json().catch(() => null);
-    } else if (cmpRes && cmpRes.status !== 404) {
-      errorMsg = `GitHub compare HTTP ${cmpRes.status}`;
-    }
-  }
-
-  const needsFallback =
-    !errorMsg &&
-    (!compareData ||
-      compareData.status === "diverged" ||
-      ((compareData.ahead_by || 0) > 0 && (!Array.isArray(compareData.commits) || compareData.commits.length === 0)));
-
-  if (needsFallback) {
-    const cRes = await fetchGitHubPublicFallback(
+  const [relRes, commitsRes] = await Promise.all([
+    fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=30`).catch(() => null),
+    fetchGitHubPublicFallback(
       env,
-      `/repos/${parsed.upstreamRepo}/commits?sha=${encodeURIComponent(parsed.upstreamRef)}&per_page=8`,
-    );
-    if (cRes && cRes.ok) {
-      const arr = await cRes.json().catch(() => []);
-      if (Array.isArray(arr) && arr.length > 0) {
-        fallbackCommits = arr;
-        const headSha = String(arr[0].sha || "").trim();
-        if (headSha) {
-          const hRes = await fetchGitHubPublicFallback(
-            env,
-            `/repos/${parsed.upstreamRepo}/commits/${encodeURIComponent(headSha)}`,
-          ).catch(() => null);
-          if (hRes && hRes.ok) {
-            headCommitPayload = await hRes.json().catch(() => null);
-          }
-        }
-      }
-    } else if (cRes && !compareData) {
-      errorMsg = `GitHub commits HTTP ${cRes.status}`;
-    }
+      `/repos/${parsed.upstreamRepo}/commits?sha=${encodeURIComponent(parsed.upstreamRef)}&per_page=10`,
+    ).catch(() => null),
+  ]);
+
+  if (relRes && relRes.ok) {
+    const relData = await relRes.json().catch(() => []);
+    if (Array.isArray(relData)) releases = relData;
   }
 
-  return formatUpstreamChangelog(parsed, baseline, compareData, fallbackCommits, headCommitPayload, errorMsg);
+  if (!commitsRes || !commitsRes.ok) {
+    errorMsg = `GitHub commits HTTP ${commitsRes ? commitsRes.status : "network error"}`;
+    return formatUpstreamChangelog(parsed, extractBaselineFromReleases(releases, parsed), null, [], null, errorMsg);
+  }
+  const cData = await commitsRes.json().catch(() => []);
+  if (Array.isArray(cData)) commits = cData;
+
+  const baseline = extractBaselineFromReleases(releases, parsed);
+  if (commits.length === 0) {
+    return formatUpstreamChangelog(parsed, baseline, null, [], null, "");
+  }
+
+  const headCommit = commits[0];
+  const headSha = String(headCommit.sha || "").trim();
+
+  if (!baseline || !baseline.sha) {
+    const hRes = headSha
+      ? await fetchGitHubPublicFallback(env, `/repos/${parsed.upstreamRepo}/commits/${encodeURIComponent(headSha)}`).catch(() => null)
+      : null;
+    const headCommitPayload = hRes && hRes.ok ? await hRes.json().catch(() => null) : null;
+    return formatUpstreamChangelog(parsed, baseline, null, commits, headCommitPayload, "");
+  }
+
+  if (shaMatchesPrefix(headSha, baseline.sha)) {
+    return formatUpstreamChangelog(parsed, baseline, { status: "identical", ahead_by: 0, commits: [], files: [] }, [], null, "");
+  }
+
+  const baseIdx = commits.findIndex((c) => c && shaMatchesPrefix(c.sha, baseline.sha));
+  if (baseIdx >= 1) {
+    // Baseline is within the newest 10 commits: safe to call lightweight /compare for exact changed files.
+    const spec = `${encodeURIComponent(baseline.sha)}...${encodeURIComponent(parsed.upstreamRef)}`;
+    const cmpRes = await fetchGitHubPublicFallback(env, `/repos/${parsed.upstreamRepo}/compare/${spec}`).catch(() => null);
+    if (cmpRes && cmpRes.ok) {
+      const cmpJson = await cmpRes.json().catch(() => null);
+      if (cmpJson && cmpJson.status !== "diverged") {
+        return formatUpstreamChangelog(parsed, baseline, cmpJson, [], null, "");
+      }
+    }
+    const recentFiles = await fetchRecentCommitFilenames(env, parsed.upstreamRepo, commits.slice(0, baseIdx), 3);
+    const synthCompare = {
+      status: "ahead",
+      ahead_by: baseIdx,
+      html_url: `https://github.com/${parsed.upstreamRepo}/compare/${encodeURIComponent(baseline.sha.slice(0, 12))}...${encodeURIComponent(headSha.slice(0, 12))}`,
+      commits: commits.slice(0, baseIdx).reverse(),
+      files: recentFiles.map((filename) => ({ filename })),
+    };
+    return formatUpstreamChangelog(parsed, baseline, synthCompare, [], null, "");
+  }
+
+  // Baseline is >= 10 commits behind (e.g. Linux LTS merge) or rebased: avoid 2 MB /compare payload in Cloudflare Worker.
+  const recentFiles = await fetchRecentCommitFilenames(env, parsed.upstreamRepo, commits, 3);
+  const manyCompare = {
+    status: "many",
+    ahead_by: "10+",
+    html_url: `https://github.com/${parsed.upstreamRepo}/compare/${encodeURIComponent(baseline.sha.slice(0, 12))}...${encodeURIComponent(headSha.slice(0, 12))}`,
+    commits: [...commits].reverse(),
+    files: recentFiles.map((filename) => ({ filename })),
+  };
+  return formatUpstreamChangelog(parsed, baseline, manyCompare, [], null, "");
 }
 
 function parseTestSusfsCommand(rest) {
@@ -6228,9 +6307,10 @@ async function handleCallback(cb, env) {
         }
         await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Deleted draft ${tag}` });
         const view = await renderDraftsMessage(env);
+        const refreshedText = view.parse_mode === "HTML" ? view.text : escapeHtml(view.text);
         await tgApi(env, "editMessageText", {
           ...editBase,
-          text: `Deleted draft <code>${escapeHtml(tag)}</code>.\n\n${view.text}`,
+          text: `Deleted draft <code>${escapeHtml(tag)}</code>.\n\n${refreshedText}`,
           parse_mode: "HTML",
           reply_markup: view.reply_markup,
         });

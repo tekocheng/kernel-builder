@@ -131,6 +131,8 @@ jobs:
     if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') || (github.event_name != 'schedule' && inputs.check_upstream) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     outputs:
       has_lkm_update: ${{ steps.upstream.outputs.has_lkm_update }}
       lkm_branch: ${{ steps.upstream.outputs.lkm_branch }}

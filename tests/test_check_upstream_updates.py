@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -264,6 +265,25 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
         self.assertIn("High-risk upstream changes:", tg)
         self.assertIn("fs/namespace.c", tg)
         self.assertIn("AOSPA LKM (calcite): new triple ad050a7306-mbbbbbbbb-dcccccccc", tg)
+
+    def test_check_updates_workflow_uses_write_scope_for_draft_lkm_and_scripts_are_admin_only(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "check-updates.yml").read_text(encoding="utf-8")
+        # Bug 1A: check-upstream must have contents: write so GitHub API returns draft LKM releases.
+        m_job = re.search(r"(?ms)^  check-upstream:\n(.*?)(?=^  \S|\Z)", wf)
+        self.assertIsNotNone(m_job)
+        self.assertIn("permissions:\n      contents: write", m_job.group(1))
+
+        # Bug 1B: admin monitoring & pre-flight scripts must NEVER fall back to public TELEGRAM_CHAT_ID.
+        for name in (
+            "check_upstream_updates.py",
+            "check_susfs_updates.py",
+            "check_nomount_and_managers.py",
+            "check_patch_conflicts.py",
+            "summarize_dry_run.py",
+            "susfs_sandbox.py",
+        ):
+            src = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+            self.assertNotIn("TELEGRAM_CHAT_ID", src, f"{name} leaked fallback to TELEGRAM_CHAT_ID")
 
 
 if __name__ == "__main__":
