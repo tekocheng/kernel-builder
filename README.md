@@ -69,6 +69,7 @@ Automated GitHub Actions kernel builder, verifier, and OTA release system for **
 | Guard / Preflight | **Test SUSFS Sandbox** | `test-susfs.yml` | Validates SUSFS + manager patch combinations on demand. |
 | Monitoring | **Check SUSFS Stable Updates** | `check-updates.yml` | Daily SUSFS/NoMount Auto-PRs, upstream risk monitor, manager health & AOSPA LKM triple tracker. |
 | Monitoring | **Weekly Upstream Digest** | `weekly-digest.yml` | Opt-in Sunday channel summary of releases & upstream activity. |
+| Telegram / News | **Telegram News Feed** | `news-feed.yml` | Automated 2-hourly upstream release, kernel RSS & Pzqqt CI news publisher (`config/news-feeds.json`). |
 | Telegram / Ops | **Promote Release** | `promote-release.yml` | Promotes tested draft/beta release to stable & uploads verified ZIP publicly. |
 | Telegram / Ops | **Telegram Channel Manager** | `channel-manager.yml` | Manages live pinned release index message, slot removal & in-place caption edits. |
 | Telegram / Ops | **Reproduce Build** | `reproduce.yml` | Re-runs exact historical build (`reproduce.json` or `plan.env` recovery) with optional overrides. |
@@ -95,7 +96,7 @@ Build orchestration scripts and automation logic live in the private repository 
 ### Optional Repository Variables
 - **Core / Identity**: `CORE_REPO`, `CORE_REF`, `KBUILD_BUILD_USER`, `KBUILD_BUILD_HOST`, `KERNEL_HUB_URL`.
 - **Smart Auto-Build & LKM**: `AUTOBUILD_ENABLED`, `AUTOBUILD_SOURCES`, `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`, `AUTOBUILD_PREFLIGHT_GUARD`, `AUTOBUILD_LKM_ENABLED` (`true` auto-dispatches `build-aospa-lkm.yml` as draft when `check-updates.yml` detects a new AOSPA triple).
-- **Telegram & Channel Manager**: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE` (`index`/`latest`/`off`), `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS`, `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`.
+- **Telegram & Channel Manager**: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE` (`index`/`latest`/`off`), `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS`, `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`, `NEWS_FEED_ENABLED` (`false` pauses scheduled `news-feed.yml` runs), `TELEGRAM_NEWS_CHAT_ID` *(Secret or Variable; separate news channel ID, falls back to `TELEGRAM_CHAT_ID`)*, `TELEGRAM_NEWS_TOPIC_ID` *(Secret or Variable; topic ID used only with `TELEGRAM_NEWS_CHAT_ID`)*.
 - **Auto-Retry & Bot**: `AUTO_RETRY_ENABLED`, `AUTO_RETRY_FALLBACK_THIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKER_NAME`.
 
 </details>

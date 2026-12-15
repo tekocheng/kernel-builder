@@ -91,6 +91,7 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/matrix [both|latest|stable]` → jalankan `compat-matrix.yml` matriks kompatibilitas ROM x Manager x SUSFS (~2 menit).
 - `/compat <uname>` → cocokkan output `uname -r` dari HP dengan release kernel & AOSPA LKM yang kompatibel, plus tombol 1-tap build AOSPA LKM jika vermagic belum tersedia.
 - `/promote <tag> [dry] [nopublic] [force]` → jalankan `promote-release.yml` untuk mempromosikan release draft/beta yang sudah dites menjadi stable dan upload ZIP terverifikasi ke channel publik tanpa rebuild (otomatis melewati release yang sudah stable kecuali diberi `force`). Saat `draft_release=true` (atau Repo Variable opsional `TELEGRAM_PROMOTE_ONLY=true`), ZIP awal dikirim khusus ke DM Admin lengkap dengan tombol otomatis **Promote to Public** (konfirmasi 1-tap).
+- `/news [check | dry [feed] | seed [feed] | force <feed> | <feed>]` → cek status feed berita terkurasi (`config/news-feeds.json`, state `telegram-news-state`) dan jalankan `news-feed.yml` (cek sekarang, preview dry-run, seed awal, atau paksa kirim item terbaru).
 - `/id` → tampilkan Telegram User ID kamu (tinggal tempel ke `TELEGRAM_ADMIN_CHAT_ID` agar dapat DM pribadi saat build selesai/gagal).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` → langsung jalan tanpa menu.
 - `/aosp evolutionx ksu-next susfs=stable scope=image-only` → langsung build AOSP.

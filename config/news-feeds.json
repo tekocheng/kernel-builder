@@ -1,0 +1,147 @@
+{
+  "defaults": {
+    "max_posts_per_run": 2
+  },
+  "feeds": [
+    {
+      "id": "llvm",
+      "type": "github_release",
+      "repo": "llvm/llvm-project",
+      "title": "LLVM Update",
+      "enabled": true,
+      "hashtags": ["#LLVM"],
+      "tag_display_strip_prefix": "llvmorg-",
+      "tag_display_prefix": "LLVM ",
+      "tag_exclude_regex": "(?i)(-rc|-init|alpha|beta)",
+      "assets_inline_max": 5,
+      "extra_links": [
+        {
+          "label": "Slim LLVM toolchains",
+          "text": "Here",
+          "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/"
+        }
+      ],
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "kernelsu",
+      "type": "github_release",
+      "repo": "tiann/KernelSU",
+      "title": "KernelSU Update",
+      "enabled": true,
+      "hashtags": ["#KernelSU"],
+      "highlight_apk": true,
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "kernelsu-next",
+      "type": "github_release",
+      "repo": "KernelSU-Next/KernelSU-Next",
+      "title": "KernelSU-Next Update",
+      "enabled": true,
+      "hashtags": ["#KernelSU", "#KernelSUNext"],
+      "highlight_apk": true,
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "sukisu-nova",
+      "type": "github_release",
+      "repo": "SukiSU-Nova/SukiSU-Nova",
+      "title": "SukiSU Nova Update",
+      "enabled": true,
+      "hashtags": ["#SukiSU", "#KernelSU"],
+      "highlight_apk": true,
+      "apk_regex": "(?i)(arm64-v8a|universal).*\\.apk$",
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "bakasu",
+      "type": "github_release",
+      "repo": "Baka-SU/BakaSU",
+      "title": "BakaSU Update",
+      "enabled": true,
+      "hashtags": ["#BakaSU", "#KernelSU"],
+      "include_prerelease": true,
+      "highlight_apk": true,
+      "apk_regex": "(?i)(arm64-v8a|universal).*\\.apk$",
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "nomount",
+      "type": "github_release",
+      "repo": "maxsteeel/nomount",
+      "title": "NoMount Update",
+      "enabled": true,
+      "hashtags": ["#NoMount"],
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "pzqqt-marble-ci",
+      "type": "github_actions",
+      "repo": "Pzqqt/android_kernel_xiaomi_marble",
+      "title": "Bouquet / Melt CI",
+      "enabled": true,
+      "hashtags": ["#BouquetKernel"],
+      "branch_hashtags": {
+        "bouquet_ci": ["#BouquetKernel"],
+        "bouquet": ["#BouquetKernel"],
+        "melt": ["#MeltKernel"]
+      },
+      "conclusions": ["success"],
+      "workflows": [".github/workflows/build.yml"],
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "phoronix-linux",
+      "type": "rss",
+      "url": "https://www.phoronix.com/rss.php",
+      "title": "Phoronix",
+      "subtitle": "Linux Kernel",
+      "enabled": true,
+      "hashtags": ["#Phoronix", "#LinuxKernel"],
+      "include_keywords": [
+        "linux ",
+        "kernel",
+        "sched",
+        "arm64",
+        "aarch64",
+        "qualcomm",
+        "snapdragon",
+        "llvm",
+        "clang",
+        "android",
+        "btrfs",
+        "f2fs",
+        "ext4",
+        "zram",
+        "io_uring",
+        "ebpf",
+        "bpf",
+        "lts"
+      ],
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "kernel-org",
+      "type": "rss",
+      "url": "https://www.kernel.org/feeds/kdist.xml",
+      "title": "Linux Kernel Update",
+      "format_style": "kernel_org",
+      "enabled": true,
+      "hashtags": ["#KernelOrg", "#LinuxKernel"],
+      "include_keywords": [
+        "mainline",
+        "stable",
+        "5.10.",
+        "6.6.",
+        "6.12."
+      ],
+      "max_posts_per_run": 2
+    }
+  ]
+}

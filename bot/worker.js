@@ -431,12 +431,37 @@ export const OPS_ACTIONS = [
       notify_telegram: "true",
     },
   },
+  {
+    id: "news-check",
+    label: "News Check",
+    summary: "Poll curated news feeds and publish new updates to Telegram news channel",
+    workflow: "news-feed.yml",
+    inputs: {
+      feed_id: "",
+      dry_run: "false",
+      force_post: "false",
+      seed_only: "false",
+    },
+  },
+  {
+    id: "news-dry",
+    label: "News (Dry-Run)",
+    summary: "Preview upstream news feed items in Step Summary without posting",
+    workflow: "news-feed.yml",
+    inputs: {
+      feed_id: "",
+      dry_run: "true",
+      force_post: "false",
+      seed_only: "false",
+    },
+  },
 ];
 
 export const HEALTH_WORKFLOW_NAMES = [
   "Smart Auto-Build",
   "Check SUSFS Stable Updates",
   "Weekly Upstream Digest",
+  "Telegram News Feed",
   "Cleanup runs & stale caches",
   "Deploy Telegram Bot",
   "Validate Builder",
@@ -1059,6 +1084,7 @@ export function renderRootMenu() {
         [
           { text: "Drafts", callback_data: "draft:list" },
           { text: "Changelog", callback_data: "cl:menu" },
+          { text: "News", callback_data: "news:view" },
         ],
       ],
     },
@@ -3356,6 +3382,7 @@ function helpText() {
     "- /compat <uname> — Match uname -r against compatible kernel & AOSPA LKM releases",
     "- /promote <tag> [dry] — Promote draft/beta release to stable & publish ZIP to channel",
     "- /channel — Inspect live pinned channel index slots and manage promoted posts",
+    "- /news [check | dry [feed] | seed [feed] | force <feed> | <feed>] — Automated news channel feeds & triggers",
     "- /editcaption <tag> [--sync | --clear | <note>] — Edit/sync public channel caption without re-uploading",
     "- /pinindex [repin] [dry] — Refresh or re-pin the public channel Latest Releases Index",
     "- /logs [run_id] — Inspect failed jobs, steps, and errors (latest failed run if omitted)",
@@ -3485,11 +3512,14 @@ export async function renderCompatMessage(env, raw) {
 
 const CHANNEL_STATE_TAG = "telegram-channel-state";
 const CHANNEL_STATE_MARKER_RE = /<!--\s*telegram-channel-state:(\{[\s\S]*?\})\s*-->/;
+const NEWS_STATE_TAG = "telegram-news-state";
+const NEWS_STATE_MARKER_RE = /<!--\s*telegram-news-state:(\{[\s\S]*?\})\s*-->/;
+const VALID_NEWS_FEED_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const PUBLIC_GITHUB_URL_RE = /https?:\/\/[^\s<>"']*?(?:github\.com|githubusercontent\.com|github\.io)[^\s<>"']*/i;
 
 export function isProtectedInternalTag(tag) {
   const clean = String(tag || "").trim().toLowerCase();
-  return clean === "melt-seed" || clean === CHANNEL_STATE_TAG;
+  return clean === "melt-seed" || clean === CHANNEL_STATE_TAG || clean === NEWS_STATE_TAG;
 }
 
 export function parseChannelStateFromReleases(releases) {
@@ -3667,6 +3697,250 @@ async function renderChannelMessage(env, tag = "") {
     return summarizeChannelTag(fetched.state, tag);
   }
   return summarizeChannelState(fetched.state, fetched.repo);
+}
+
+function decodeBase64Utf8(b64) {
+  const clean = String(b64 || "").replace(/\s+/g, "");
+  if (!clean) return "";
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder("utf-8").decode(bytes);
+}
+
+export function parseNewsStateFromReleases(releases) {
+  const list = Array.isArray(releases) ? releases : [];
+  const stateRel = list.find((r) => r && String(r.tag_name || "").trim().toLowerCase() === NEWS_STATE_TAG);
+  if (!stateRel || !stateRel.body) {
+    return { v: 1, updated_at: "", feeds: {} };
+  }
+  const body = String(stateRel.body);
+  const m = body.match(NEWS_STATE_MARKER_RE);
+  try {
+    const parsed = JSON.parse(m ? m[1] : body);
+    if (parsed && typeof parsed === "object") {
+      return {
+        v: parsed.v || 1,
+        updated_at: String(parsed.updated_at || ""),
+        feeds: parsed.feeds && typeof parsed.feeds === "object" ? parsed.feeds : {},
+      };
+    }
+  } catch {
+    // fall through to empty news state
+  }
+  return { v: 1, updated_at: "", feeds: {} };
+}
+
+export function parseNewsCommand(rest) {
+  const tokens = String(rest || "").trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) {
+    return { mode: "view", feedId: "" };
+  }
+  const first = tokens[0].toLowerCase();
+  const second = tokens[1] ? tokens[1].toLowerCase() : "";
+
+  if (first === "force") {
+    if (!second || tokens.length > 2 || !VALID_NEWS_FEED_RE.test(second)) {
+      return { error: "Format: /news force <feed_id>" };
+    }
+    return {
+      workflow: "news-feed.yml",
+      label: `News Force Post (${second})`,
+      inputs: { feed_id: second, dry_run: "false", force_post: "true", seed_only: "false" },
+    };
+  }
+
+  if (first === "check" || first === "run" || first === "poll") {
+    if (tokens.length > 2 || (second && !VALID_NEWS_FEED_RE.test(second))) {
+      return { error: "Format: /news check [feed_id]" };
+    }
+    return {
+      workflow: "news-feed.yml",
+      label: second ? `News Check (${second})` : "News Check (All Feeds)",
+      inputs: { feed_id: second, dry_run: "false", force_post: "false", seed_only: "false" },
+    };
+  }
+
+  if (first === "dry" || first === "dry-run" || first === "--dry") {
+    if (tokens.length > 2 || (second && !VALID_NEWS_FEED_RE.test(second))) {
+      return { error: "Format: /news dry [feed_id]" };
+    }
+    return {
+      workflow: "news-feed.yml",
+      label: second ? `News Dry-Run (${second})` : "News Dry-Run (All Feeds)",
+      inputs: { feed_id: second, dry_run: "true", force_post: "false", seed_only: "false" },
+    };
+  }
+
+  if (first === "seed" || first === "--seed") {
+    if (tokens.length > 2 || (second && !VALID_NEWS_FEED_RE.test(second))) {
+      return { error: "Format: /news seed [feed_id]" };
+    }
+    return {
+      workflow: "news-feed.yml",
+      label: second ? `Seed News State (${second})` : "Seed News State (All Feeds)",
+      inputs: { feed_id: second, dry_run: "false", force_post: "false", seed_only: "true" },
+    };
+  }
+
+  if (tokens.length === 1 && VALID_NEWS_FEED_RE.test(first)) {
+    return { mode: "view", feedId: first };
+  }
+
+  return { error: "Format: /news [check | dry [feed] | seed [feed] | force <feed> | <feed>]" };
+}
+
+export function summarizeNewsState(state, feeds, repo, focusFeedId = "") {
+  const feedList = Array.isArray(feeds) ? feeds.filter((f) => f && f.id) : [];
+  const stateFeeds = state && state.feeds && typeof state.feeds === "object" ? state.feeds : {};
+  const cleanFocus = String(focusFeedId || "").trim().toLowerCase();
+
+  if (cleanFocus) {
+    const cfg = feedList.find((f) => String(f.id).toLowerCase() === cleanFocus) || null;
+    const stEntry = stateFeeds[cleanFocus] && typeof stateFeeds[cleanFocus] === "object" ? stateFeeds[cleanFocus] : null;
+    if (!cfg && !stEntry) {
+      return {
+        text: `Unknown news feed <code>${escapeHtml(cleanFocus)}</code>.`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[{ text: "Back to News", callback_data: "news:view" }]],
+        },
+      };
+    }
+    const target = cfg && (cfg.repo || cfg.url) ? String(cfg.repo || cfg.url) : "-";
+    const tags = cfg && Array.isArray(cfg.hashtags) ? cfg.hashtags.join(" ") : "-";
+    const lines = [
+      `<b>News Feed:</b> <code>${escapeHtml(cleanFocus)}</code>`,
+      ...(cfg ? [`Title: ${escapeHtml(cfg.title || cleanFocus)} (${escapeHtml(cfg.type || "?")})`] : []),
+      ...(cfg ? [`Status: ${cfg.enabled === false ? "disabled" : "enabled"}`] : []),
+      `Source: <code>${escapeHtml(target)}</code>`,
+      `Tags: <code>${escapeHtml(tags || "-")}</code>`,
+      `Last item: <code>${escapeHtml((stEntry && stEntry.last_id) || "none")}</code>`,
+      ...(stEntry && stEntry.last_title ? [`Headline: ${escapeHtml(stEntry.last_title)}`] : []),
+      `Seen history: ${stEntry && Array.isArray(stEntry.seen_ids) ? stEntry.seen_ids.length : 0} items`,
+      `Last posted: <code>${escapeHtml((stEntry && stEntry.last_posted_at) || "never")}</code>`,
+      `Last checked: <code>${escapeHtml((stEntry && stEntry.last_checked_at) || "never")}</code>`,
+      ...(stEntry && stEntry.last_error ? [`Last error: <code>${escapeHtml(stEntry.last_error)}</code>`] : []),
+    ];
+    return {
+      text: lines.join("\n"),
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: "Check Feed", callback_data: `news:run:${cleanFocus}` },
+            { text: "Dry Run", callback_data: `news:dry:${cleanFocus}` },
+          ],
+          [
+            { text: "Force Post Latest", callback_data: `news:force:${cleanFocus}` },
+            { text: "Seed Feed", callback_data: `news:seed:${cleanFocus}` },
+          ],
+          [
+            { text: "Back to News", callback_data: "news:view" },
+            { text: "Menu", callback_data: "menu:root" },
+          ],
+        ],
+      },
+    };
+  }
+
+  const enabledCount = feedList.filter((f) => f.enabled !== false).length;
+  const lines = [
+    "<b>Telegram News Feed</b>",
+    `Repo: <code>${escapeHtml(repo)}</code>`,
+    `Feeds: ${feedList.length} configured (${enabledCount} enabled)`,
+    `Updated: <code>${escapeHtml((state && state.updated_at) || "not seeded yet")}</code>`,
+    "",
+  ];
+  for (const cfg of feedList) {
+    const fid = String(cfg.id);
+    const stEntry = stateFeeds[fid] && typeof stateFeeds[fid] === "object" ? stateFeeds[fid] : null;
+    const lastId = stEntry && stEntry.last_id ? stEntry.last_id : "unseeded";
+    const errSuffix = stEntry && stEntry.last_error ? ` [err: ${escapeHtml(String(stEntry.last_error).slice(0, 40))}]` : "";
+    const enLabel = cfg.enabled === false ? "off" : "on";
+    lines.push(`- <b>${escapeHtml(fid)}</b> (${escapeHtml(cfg.type || "?")}, ${enLabel}): <code>${escapeHtml(lastId)}</code>${errSuffix}`);
+  }
+  lines.push("");
+  lines.push("Use /news &lt;feed&gt; or tap a feed button below for details &amp; force-post.");
+
+  const kb = [
+    [
+      { text: "Check Now", callback_data: "news:run" },
+      { text: "Dry Run", callback_data: "news:dry" },
+      { text: "Seed State", callback_data: "news:seed" },
+    ],
+  ];
+  for (let i = 0; i < feedList.length; i += 3) {
+    kb.push(
+      feedList.slice(i, i + 3).map((cfg) => ({
+        text: String(cfg.id),
+        callback_data: `news:feed:${cfg.id}`,
+      }))
+    );
+  }
+  kb.push([
+    { text: "Refresh", callback_data: "news:view" },
+    { text: "Menu", callback_data: "menu:root" },
+  ]);
+  return { text: lines.join("\n"), parse_mode: "HTML", reply_markup: { inline_keyboard: kb } };
+}
+
+async function fetchNewsContext(env) {
+  const repo = repoFromEnv(env);
+  const [relPage1, cfgRes] = await Promise.all([
+    ghFetch(env, `/repos/${repo}/releases?per_page=100`),
+    fetchGitHubPublicFallback(env, `/repos/${repo}/contents/config/news-feeds.json`),
+  ]);
+
+  let state = { v: 1, updated_at: "", feeds: {} };
+  if (relPage1.ok) {
+    let releases = await relPage1.json();
+    let found = Array.isArray(releases)
+      ? releases.find((r) => r && String(r.tag_name || "").trim().toLowerCase() === NEWS_STATE_TAG)
+      : null;
+    for (let page = 2; !found && Array.isArray(releases) && releases.length === 100 && page <= 4; page += 1) {
+      const nextRes = await ghFetch(env, `/repos/${repo}/releases?per_page=100&page=${page}`);
+      if (!nextRes.ok) break;
+      releases = await nextRes.json();
+      found = Array.isArray(releases)
+        ? releases.find((r) => r && String(r.tag_name || "").trim().toLowerCase() === NEWS_STATE_TAG)
+        : null;
+    }
+    if (found) {
+      state = parseNewsStateFromReleases([found]);
+    }
+  } else {
+    return { ok: false, status: relPage1.status, state: null, feeds: [], repo };
+  }
+
+  let feeds = [];
+  if (cfgRes.ok) {
+    try {
+      const cfgFile = await cfgRes.json();
+      const rawJson = cfgFile && cfgFile.content ? decodeBase64Utf8(cfgFile.content) : "";
+      const parsedCfg = rawJson ? JSON.parse(rawJson) : null;
+      if (parsedCfg && Array.isArray(parsedCfg.feeds)) {
+        feeds = parsedCfg.feeds;
+      }
+    } catch {
+      feeds = [];
+    }
+  }
+
+  return { ok: true, status: 200, state, feeds, repo };
+}
+
+async function renderNewsMessage(env, feedId = "") {
+  const ctx = await fetchNewsContext(env);
+  if (!ctx.ok) {
+    return {
+      text: `Failed to read news feed state (HTTP ${ctx.status}).`,
+      reply_markup: { inline_keyboard: [[{ text: "Retry", callback_data: "news:view" }]] },
+    };
+  }
+  return summarizeNewsState(ctx.state, ctx.feeds, ctx.repo, feedId);
 }
 
 export function parseEditCaptionCommand(rest) {
@@ -5015,6 +5289,33 @@ async function handleMessage(msg, env) {
       return;
     }
 
+    if (cmd === "news") {
+      const parsed = parseNewsCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      if (parsed.mode === "view") {
+        const view = await renderNewsMessage(env, parsed.feedId);
+        await tgApi(env, "sendMessage", {
+          ...replyBase,
+          text: view.text,
+          ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+          ...(view.reply_markup ? { reply_markup: view.reply_markup } : {}),
+        });
+        return;
+      }
+      const dispatched = await dispatchWorkflow(env, parsed);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: dispatched.ok
+          ? `News feed job started: ${parsed.label}\nWorkflow: news-feed.yml`
+          : `Failed to dispatch news-feed.yml: ${dispatched.error}`,
+        ...(dispatched.ok ? { reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] } } : {}),
+      });
+      return;
+    }
+
     if (cmd === "logs" || cmd === "log") {
       const view = await renderLogsMessage(env, rest);
       await tgApi(env, "sendMessage", {
@@ -5445,6 +5746,77 @@ async function handleCallback(cb, env) {
             },
           });
           await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Removing ${tag} from index...` });
+        } else {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+        }
+        return;
+      }
+    }
+
+    if (data.startsWith("news:")) {
+      if (data === "news:view") {
+        const view = await renderNewsMessage(env);
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: view.text,
+          ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+          reply_markup: view.reply_markup,
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+
+      if (data.startsWith("news:feed:")) {
+        const fid = data.slice("news:feed:".length).trim().toLowerCase();
+        if (!fid || !VALID_NEWS_FEED_RE.test(fid)) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid feed id.", show_alert: true });
+          return;
+        }
+        const view = await renderNewsMessage(env, fid);
+        await tgApi(env, "editMessageText", {
+          ...editBase,
+          text: view.text,
+          ...(view.parse_mode ? { parse_mode: view.parse_mode } : {}),
+          reply_markup: view.reply_markup,
+        });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id });
+        return;
+      }
+
+      const parts = data.split(":");
+      const op = parts[1] || "";
+      const fid = (parts[2] || "").trim().toLowerCase();
+      if ((op === "run" || op === "dry" || op === "seed" || op === "force") && (!fid || VALID_NEWS_FEED_RE.test(fid))) {
+        if (op === "force" && !fid) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Missing feed id.", show_alert: true });
+          return;
+        }
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "news-feed.yml",
+          label: `News ${op}${fid ? ` (${fid})` : ""}`,
+          inputs: {
+            feed_id: fid,
+            dry_run: op === "dry" ? "true" : "false",
+            force_post: op === "force" ? "true" : "false",
+            seed_only: op === "seed" ? "true" : "false",
+          },
+        });
+        if (dispatched.ok) {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Dispatched news ${op}${fid ? ` (${fid})` : ""}...`,
+          });
+          await tgApi(env, "sendMessage", {
+            chat_id: msg.chat.id,
+            ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}),
+            text: `News feed job started (${op}${fid ? `: ${fid}` : ""}).\nWorkflow: news-feed.yml`,
+            disable_web_page_preview: true,
+            reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
+          });
         } else {
           await tgApi(env, "answerCallbackQuery", {
             callback_query_id: cb.id,
