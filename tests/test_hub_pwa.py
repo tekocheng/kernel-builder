@@ -55,7 +55,7 @@ class TestHubPwa(unittest.TestCase):
         self.assertIn('rel="manifest" href="manifest.webmanifest"', html)
         self.assertIn('<h1 id="hub-title">KerneLab</h1>', html)
         self.assertIn('id="pwa-install-btn"', html)
-        self.assertIn("https://github.com/tekocheng/kernel-hub-app/releases/latest", html)
+        self.assertIn("https://github.com/tekocheng/kernelab/releases/latest", html)
         self.assertIn('navigator.serviceWorker.register("sw.js"', app)
         self.assertIn("beforeinstallprompt", app)
 
