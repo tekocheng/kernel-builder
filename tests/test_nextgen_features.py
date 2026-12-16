@@ -433,8 +433,8 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
             self.assertNotIn("innerHTML", text)
 
         self.assertIn('href="style.css"', html_text)
-        self.assertIn('src="qr.js"', html_text)
-        self.assertIn('src="app.js"', html_text)
+        self.assertRegex(html_text, r'src="qr\.js(?:\?v=[A-Za-z0-9._-]+)?"')
+        self.assertRegex(html_text, r'src="app\.js(?:\?v=[A-Za-z0-9._-]+)?"')
         self.assertIn("latest-strip", html_text)
         self.assertIn("tab-stats", html_text)
         self.assertIn("tab-composer", html_text)

@@ -40,6 +40,16 @@ class TestTgReleaseFormat(unittest.TestCase):
         tight = trf.build_safe_caption("Header text here", "F" * 230, max_len=120)
         self.assertLessEqual(trf.utf16_len(tight), 120)
 
+    def test_build_safe_caption_never_exceeds_limit_with_unclosed_pre_tag(self) -> None:
+        footer = "#marble"
+        max_len = 90
+        # budget = 90 - (len("#marble") + 1) = 82; "<pre>\nok\n" + 73 chars == 82 UTF-16 units
+        base = "<pre>\nok\n" + ("a" * 73) + "\n" + ("b" * 50) + "\n</pre>"
+        out = trf.build_safe_caption(base, footer, max_len=max_len)
+        self.assertLessEqual(trf.utf16_len(out), max_len)
+        self.assertEqual(out.count("<pre>"), out.count("</pre>"))
+        self.assertTrue(out.endswith(footer))
+
     def test_render_promote_caption_strips_emojis_github_urls_and_handles_multi_zip(self) -> None:
         cap = trf.render_promote_caption(
             rel_name="marble-AOSPA-multi",
@@ -49,7 +59,7 @@ class TestTgReleaseFormat(unittest.TestCase):
             sha256="b" * 64,
             zip_count=2,
             hashtags_line="#marble #aospa",
-            custom_note="Daily build 🚀 https://github.com/tekocheng/kernel-builder/releases/1 ready & tested",
+            custom_note="Daily build \U0001F680 https://github.com/tekocheng/kernel-builder/releases/1 ready & tested",
         )
         self.assertIn("<b>marble-AOSPA-multi</b>", cap)
         self.assertIn("File: <code>marble-aospa-multi.zip</code>", cap)
@@ -114,6 +124,65 @@ class TestTgReleaseFormat(unittest.TestCase):
             )
             self.assertIn("<b>-dash-title</b>", cap_proc.stdout)
             self.assertIn("Note: -starts-with-dash", cap_proc.stdout)
+
+    def test_file_excerpt_helper_and_cli(self) -> None:
+        cli = ROOT / "scripts" / "tg_release_format.py"
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            missing = tmp / "missing.txt"
+            self.assertEqual(trf.read_file_excerpt(missing), "")
+
+            sample = tmp / "autofix.txt"
+            sample.write_text(
+                "\n  first finding  \n\n  " + ("x" * 20) + "  \nthird\nfourth\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                trf.read_file_excerpt(sample, max_lines=2, max_chars=10, prefix="Auto-fix: "),
+                "Auto-fix: first find\nAuto-fix: xxxxxxxxxx",
+            )
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(cli),
+                    "file-excerpt",
+                    f"--file={sample}",
+                    "--max-lines=3",
+                    "--max-chars=15",
+                    "--prefix=Note: ",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(
+                proc.stdout.strip().splitlines(),
+                ["Note: first finding", "Note: " + ("x" * 15), "Note: third"],
+            )
+
+            empty_proc = subprocess.run(
+                [sys.executable, str(cli), "file-excerpt", f"--file={missing}"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(empty_proc.stdout, "")
+
+    def test_shared_sanitizer_constants_stay_in_sync(self) -> None:
+        import news_feed as nf  # noqa: PLC0415
+        import telegram_channel_manager as tcm  # noqa: PLC0415
+
+        self.assertIs(trf.EMOJI_RE, nf.EMOJI_RE)
+        self.assertIs(trf.EMOJI_RE, tcm.EMOJI_RE)
+        self.assertIs(trf.GITHUB_URL_RE, tcm.GITHUB_URL_RE)
+        self.assertIs(trf.utc_now_iso, nf.utc_now_iso)
+        self.assertIs(trf.utc_now_iso, tcm.utc_now_iso)
+
+        sample = "Hello \U0001F680\uFE0E\uFE0F world https://github.com/tekocheng/kernel-builder/releases/tag/v1 done"
+        cleaned = tcm.sanitize_public_text(sample)
+        self.assertEqual(cleaned, "Hello world done")
+        self.assertEqual(nf.strip_emojis("Icon\u2600\uFE0E\uFE0F test"), "Icon test")
 
 
 if __name__ == "__main__":

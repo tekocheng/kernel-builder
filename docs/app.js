@@ -42,10 +42,32 @@
 
   const isNodeEnv = typeof require === "function" && typeof module !== "undefined" && !!module.exports;
   const kbMods = root.KBHubModules || {};
-  const toolsMod = isNodeEnv ? require("./js/tools_directory.js") : kbMods.tools;
-  const metricsMod = isNodeEnv ? require("./js/metrics.js") : kbMods.metrics;
-  const wizardMod = isNodeEnv ? require("./js/wizard_compare.js") : kbMods.wizard;
-  const composerMod = isNodeEnv ? require("./js/composer_catalog.js") : kbMods.composer;
+  const toolsMod = (isNodeEnv ? require("./js/tools_directory.js") : kbMods.tools) || {};
+  const metricsMod = (isNodeEnv ? require("./js/metrics.js") : kbMods.metrics) || {};
+  const wizardMod = (isNodeEnv ? require("./js/wizard_compare.js") : kbMods.wizard) || {};
+  const composerMod = (isNodeEnv ? require("./js/composer_catalog.js") : kbMods.composer) || {};
+
+  function noop() {}
+
+  function makeFallbackControllerFactory(targetIds, methods) {
+    return () => {
+      const api = {};
+      const showNotice = () => {
+        if (typeof document === "undefined") return;
+        for (const id of targetIds) {
+          const el = document.getElementById(id);
+          if (el) {
+            el.textContent = "This section could not load (stale cache or network error). Hard-refresh the page.";
+            break;
+          }
+        }
+      };
+      for (const m of methods) {
+        api[m] = m.startsWith("render") || m.startsWith("load") ? showNotice : noop;
+      }
+      return api;
+    };
+  }
 
   function fmtMiB(bytes) {
     if (!bytes || bytes <= 0) return "0 MiB";
@@ -298,61 +320,66 @@
 
 
   const {
-    FALLBACK_DIRECTORY_TOOLS,
-    selectDirectoryFeeds,
-    pickToolDownloadAsset,
-    formatToolDirectoryCardData,
-    createToolsDirectoryController,
+    FALLBACK_DIRECTORY_TOOLS = [],
+    selectDirectoryFeeds = () => [],
+    pickToolDownloadAsset = () => null,
+    formatToolDirectoryCardData = () => null,
+    createToolsDirectoryController = makeFallbackControllerFactory(["tools-status", "tools-grid"], ["renderToolsDirectoryCards", "loadToolsDirectory"]),
   } = toolsMod;
 
   const {
-    parseDurationText,
-    fmtDuration,
-    parseAuditMarker,
-    parseVerifiedStamp,
-    SOURCE_KEY_TO_LABEL,
-    detectReleaseSourceLabel,
-    parseBuildMetrics,
-    parseKmiInfo,
-    computeChartPoints,
-    createStatsController,
+    parseDurationText = () => null,
+    fmtDuration = () => "",
+    parseAuditMarker = () => null,
+    parseVerifiedStamp = () => null,
+    SOURCE_KEY_TO_LABEL = {},
+    detectReleaseSourceLabel = () => "",
+    parseBuildMetrics = () => null,
+    parseKmiInfo = () => null,
+    computeChartPoints = () => [],
+    createStatsController = makeFallbackControllerFactory(["stats-kpis", "stats-charts"], ["renderBuildStats"]),
   } = metricsMod;
 
   const {
-    parseWizardUname,
-    formatKmiStatusLabel,
-    pickPrimaryAsset,
-    detectInstallMethod,
-    recommendWizardRelease,
-    formatSignedDelta,
-    buildReleaseComparison,
-    createWizardCompareController,
+    parseWizardUname = () => null,
+    formatKmiStatusLabel = () => "N/A",
+    pickPrimaryAsset = () => null,
+    detectInstallMethod = () => "",
+    recommendWizardRelease = () => null,
+    formatSignedDelta = () => "",
+    buildReleaseComparison = () => null,
+    createWizardCompareController = makeFallbackControllerFactory(
+      ["wiz-result", "compare-result"],
+      ["openCompareWithRelease", "renderWizard", "initWizard", "populateCompareSelectors", "renderCompare", "initCompare"]
+    ),
   } = wizardMod;
 
   const {
-    formatPresetSummary,
-    createComposerCatalogController,
+    formatPresetSummary = () => "",
+    createComposerCatalogController = makeFallbackControllerFactory(["cmp-cmd-out", "sources-grid"], ["initComposer", "loadCatalog"]),
   } = composerMod;
 
-  toolsMod.initToolsCore({ fmtMiB });
-  metricsMod.initMetricsCore({ SOURCES, classifySourceText, matchSource, stripMarkers });
-  wizardMod.initWizardCore({
-    fmtMiB,
-    parseUname,
-    parseShaMap,
-    classifyText,
-    classifySourceText,
-    matchSource,
-    matchManager,
-    totalDownloads,
-    parseFeatureBadges,
-    detectReleaseSourceLabel,
-    fmtDuration,
-    parseAuditMarker,
-    parseBuildMetrics,
-    parseKmiInfo,
-    parseVerifiedStamp,
-  });
+  if (typeof toolsMod.initToolsCore === "function") toolsMod.initToolsCore({ fmtMiB });
+  if (typeof metricsMod.initMetricsCore === "function") metricsMod.initMetricsCore({ SOURCES, classifySourceText, matchSource, stripMarkers });
+  if (typeof wizardMod.initWizardCore === "function") {
+    wizardMod.initWizardCore({
+      fmtMiB,
+      parseUname,
+      parseShaMap,
+      classifyText,
+      classifySourceText,
+      matchSource,
+      matchManager,
+      totalDownloads,
+      parseFeatureBadges,
+      detectReleaseSourceLabel,
+      fmtDuration,
+      parseAuditMarker,
+      parseBuildMetrics,
+      parseKmiInfo,
+      parseVerifiedStamp,
+    });
+  }
 
   const helpers = {
     SOURCES,

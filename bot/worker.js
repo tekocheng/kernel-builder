@@ -16,8 +16,6 @@
  */
 
 import {
-  EMOJI_STRIP_RE,
-  PUBLIC_GITHUB_URL_RE,
   verifyWebhookSecret,
   getAllowedUserIds,
   isAllowedUser,

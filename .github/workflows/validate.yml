@@ -37,12 +37,21 @@ jobs:
           for script in scripts/*.sh scripts/lib/*.sh lkm/build.sh; do
             bash -n "$script"
           done
+          for script in ak3/*.sh; do
+            sh -n "$script"
+          done
 
       - name: Lint shell scripts with shellcheck
-        run: shellcheck -x -S warning -e SC2154 scripts/*.sh lkm/build.sh
+        run: shellcheck -x -S warning -e SC2154 scripts/*.sh scripts/lib/*.sh lkm/build.sh
 
       - name: Check Python syntax
         run: python3 -m compileall -q scripts tests
+
+      - name: Check JavaScript syntax
+        run: |
+          for js in bot/worker.js bot/src/*.js docs/app.js docs/js/*.js; do
+            node --check "$js"
+          done
 
       - name: Lint GitHub Actions workflows with actionlint
         run: |

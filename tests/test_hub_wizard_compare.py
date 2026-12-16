@@ -35,11 +35,28 @@ class TestHubWizardCompare(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, f"{path.name}: {proc.stderr}")
 
+        import re
         html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
-        app_pos = html.index('src="app.js"')
-        for mod_rel in ("js/tools_directory.js", "js/metrics.js", "js/wizard_compare.js", "js/composer_catalog.js"):
-            self.assertIn(f'src="{mod_rel}"', html)
-            self.assertLess(html.index(f'src="{mod_rel}"'), app_pos)
+        scripts_found = re.findall(r'src="([^"]+)"', html)
+        expected_scripts = [
+            "qr.js",
+            "js/tools_directory.js",
+            "js/metrics.js",
+            "js/wizard_compare.js",
+            "js/composer_catalog.js",
+            "app.js",
+        ]
+        versions = set()
+        positions = {}
+        for mod_rel in expected_scripts:
+            m = re.search(rf'src="{re.escape(mod_rel)}\?v=([A-Za-z0-9._-]+)"', html)
+            self.assertIsNotNone(m, f"Missing ?v= cache-buster on {mod_rel} in docs/index.html: {scripts_found}")
+            assert m is not None
+            versions.add(m.group(1))
+            positions[mod_rel] = m.start()
+        self.assertEqual(len(versions), 1, f"Inconsistent script ?v= versions: {versions}")
+        for mod_rel in expected_scripts[:-1]:
+            self.assertLess(positions[mod_rel], positions["app.js"])
 
     def test_html_and_css_expose_wizard_and_compare_hooks(self):
         html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
@@ -346,6 +363,74 @@ class TestHubWizardCompare(unittest.TestCase):
         b_out = json.loads(browser_probe.stdout)
         self.assertEqual(b_out["ns"], ["composer", "metrics", "tools", "wizard"])
         self.assertEqual(b_out["version"], "Latest releases")
+
+        # Also verify docs/app.js degrades gracefully in browser DOM when one module fails to load
+        degraded_probe = subprocess.run(
+            [
+                node,
+                "-e",
+                """
+                const fs = require('fs');
+                const vm = require('vm');
+                const elements = new Map();
+                const getEl = (id) => {
+                  if (!elements.has(id)) {
+                    elements.set(id, {
+                      id,
+                      value: '',
+                      textContent: '',
+                      href: '',
+                      title: '',
+                      checked: false,
+                      className: '',
+                      classList: { toggle() {}, add() {}, remove() {} },
+                      addEventListener() {},
+                      appendChild() {},
+                    });
+                  }
+                  return elements.get(id);
+                };
+                let fetchUrls = [];
+                const sandbox = {
+                  globalThis: null,
+                  URLSearchParams,
+                  console,
+                  setTimeout: () => 0,
+                  clearTimeout: () => {},
+                  matchMedia: () => ({ matches: false }),
+                  fetch: (u) => {
+                    fetchUrls.push(String(u));
+                    return Promise.resolve({ ok: true, json: async () => [] });
+                  },
+                  document: {
+                    getElementById: getEl,
+                    createElement: (tag) => getEl(`el:${tag}`),
+                    addEventListener() {},
+                    documentElement: { getAttribute: () => null, setAttribute() {} },
+                  },
+                  location: { search: '', hostname: 'example.github.io', pathname: '/kernel-builder/', href: 'https://example.github.io/kernel-builder/' },
+                  history: { replaceState() {} },
+                };
+                sandbox.globalThis = sandbox;
+                sandbox.window = sandbox;
+                sandbox.KBHubModules = {};
+                vm.createContext(sandbox);
+                for (const rel of ['docs/js/metrics.js', 'docs/js/wizard_compare.js']) {
+                  vm.runInContext(fs.readFileSync(rel, 'utf8'), sandbox, { filename: rel });
+                }
+                // Intentionally leave KBHubModules.tools & KBHubModules.composer missing
+                vm.runInContext(fs.readFileSync('docs/app.js', 'utf8'), sandbox, { filename: 'docs/app.js' });
+                console.log(JSON.stringify({ fetchUrls, repoPill: getEl('repo-pill').textContent }));
+                """,
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        d_out = json.loads(degraded_probe.stdout)
+        self.assertEqual(d_out["repoPill"], "example/kernel-builder")
+        self.assertTrue(any("/repos/example/kernel-builder/releases" in u for u in d_out["fetchUrls"]))
 
 
 if __name__ == "__main__":
