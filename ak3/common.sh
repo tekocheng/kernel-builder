@@ -1211,7 +1211,87 @@ _ak3_uninstall_ksu_lkm() {
   return "$rc"
 }
 
-# Bouquet/Melt-style KernelSU LKM protection with vermagic verification and safe ramdisk handling.
+_ak3_extract_major_minor() {
+  printf '%s\n' "$1" | sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n1
+}
+
+_ak3_extract_android_gen() {
+  printf '%s\n' "$1" | sed -n 's/.*-\(android[0-9][0-9]*\).*/\1/p' | head -n1
+}
+
+_ak3_ko_has_pattern() {
+  local ko="$1" pat="$2"
+  [ -s "$ko" ] || return 1
+  if command -v strings >/dev/null 2>&1; then
+    strings "$ko" 2>/dev/null | grep -Fq "$pat" && return 0
+  fi
+  tr '\0' '\n' < "$ko" 2>/dev/null | grep -Fq "$pat" && return 0
+  return 1
+}
+
+# Returns 0 when an existing kernelsu.ko is compatible with the target kernel Image
+# (matching Bouquet/Melt behavior: exact vermagic, same GKI generation when paired
+# with the kernel/module.c symbol-version bypass, or android12-5.10 clang 12.0.5 LKM).
+# Prints the match reason on stdout.
+_ak3_lkm_is_compatible() {
+  local ko="$1" lkm_ver="$2" new_ver="$3"
+  local lkm_mm="" new_mm="" lkm_ag="" new_ag="" expected_ag=""
+  [ -n "$new_ver" ] || return 1
+
+  if [ -n "$lkm_ver" ] && [ "$lkm_ver" = "$new_ver" ]; then
+    printf 'exact vermagic: %s\n' "$lkm_ver"
+    return 0
+  fi
+
+  new_mm="$(_ak3_extract_major_minor "$new_ver")"
+  new_ag="$(_ak3_extract_android_gen "$new_ver")"
+  [ -n "$new_mm" ] || return 1
+
+  if [ -n "$lkm_ver" ]; then
+    lkm_mm="$(_ak3_extract_major_minor "$lkm_ver")"
+    lkm_ag="$(_ak3_extract_android_gen "$lkm_ver")"
+    if [ -n "$lkm_mm" ] && [ "$lkm_mm" != "$new_mm" ]; then
+      return 1
+    fi
+    if [ -n "$lkm_ag" ] && [ -n "$new_ag" ] && [ "$lkm_ag" != "$new_ag" ]; then
+      return 1
+    fi
+    if [ -n "$lkm_mm" ] && [ "$lkm_mm" = "$new_mm" ] && [ -n "$lkm_ag" ]; then
+      if [ -n "$new_ag" ]; then
+        printf 'same GKI generation: %s-%s\n' "$lkm_mm" "$lkm_ag"
+        return 0
+      fi
+      case "$new_mm" in
+        5.10) expected_ag="android12" ;;
+        5.15) expected_ag="android13" ;;
+        6.1) expected_ag="android14" ;;
+        6.6) expected_ag="android15" ;;
+        6.12) expected_ag="android16" ;;
+      esac
+      if [ -n "$expected_ag" ] && [ "$lkm_ag" = "$expected_ag" ]; then
+        printf 'same GKI generation: %s-%s\n' "$lkm_mm" "$lkm_ag"
+        return 0
+      fi
+    fi
+  fi
+
+  if [ "$new_mm" = "5.10" ]; then
+    if [ -z "$new_ag" ] || [ "$new_ag" = "android12" ]; then
+      if [ -z "$lkm_mm" ] || [ "$lkm_mm" = "5.10" ]; then
+        if [ -z "$lkm_ag" ] || [ "$lkm_ag" = "android12" ]; then
+          if _ak3_ko_has_pattern "$ko" "clang version 12.0.5"; then
+            printf 'standard android12-5.10 GKI LKM (clang 12.0.5)\n'
+            return 0
+          fi
+        fi
+      fi
+    fi
+  fi
+
+  return 1
+}
+
+# Bouquet/Melt-style KernelSU LKM protection with GKI-generation + vermagic verification and safe ramdisk handling.
 # Usage: check_ksu_lkm_compat [single|menu]
 # Exports: AK3_KSU_LKM_COMPAT (0|1), AK3_KSU_LKM_STATUS, AK3_MAGISK_DETECTED (0|1)
 check_ksu_lkm_compat() {
@@ -1221,7 +1301,7 @@ check_ksu_lkm_compat() {
   local mb="${BIN:-${AKHOME:-.}/tools}/magiskboot"
   local work_cpio="${AKHOME:-.}/.ak3_ramdisk_work.cpio"
   local tmp_ko="${AKHOME:-.}/.ak3_kernelsu.ko"
-  local comp="" magisk_rc=0 new_img="" new_ver="" lkm_ver="" builtin_ksu=0
+  local comp="" magisk_rc=0 new_img="" new_ver="" lkm_ver="" lkm_match="" builtin_ksu=0
 
   AK3_KSU_LKM_COMPAT=0
   AK3_KSU_LKM_STATUS="none"
@@ -1256,6 +1336,7 @@ check_ksu_lkm_compat() {
       abort "! Failed to extract kernelsu.ko from ramdisk!"
     }
     lkm_ver="$(_ak3_extract_lkm_vermagic "$tmp_ko" 2>/dev/null || true)"
+    lkm_match="$(_ak3_lkm_is_compatible "$tmp_ko" "$lkm_ver" "$new_ver" 2>/dev/null || true)"
     rm -f "$tmp_ko"
 
     ui_print " "
@@ -1269,10 +1350,10 @@ check_ksu_lkm_compat() {
         rm -f "$work_cpio" "${work_cpio}.out" "$tmp_ko"
         abort "! Failed to uninstall KernelSU LKM!"
       fi
-    elif [ -n "$lkm_ver" ] && [ -n "$new_ver" ] && [ "$lkm_ver" = "$new_ver" ]; then
+    elif [ -n "$lkm_match" ]; then
       AK3_KSU_LKM_COMPAT=1
       AK3_KSU_LKM_STATUS="kept_compatible"
-      ui_print "- KernelSU LKM detected (vermagic matches: ${lkm_ver})!"
+      ui_print "- KernelSU LKM detected (compatible: ${lkm_match})!"
       if [ "$mode" = "menu" ]; then
         ui_print "- Skipping built-in KernelSU / SUSFS options to avoid conflict..."
       else

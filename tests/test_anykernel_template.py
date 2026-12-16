@@ -746,7 +746,96 @@ sys.exit(1)
             self.assertIn("COMPAT=0 STATUS=none MAGISK=0", p.stdout)
             self.assertIsNone(st)
 
-        # 6. bundle_build_meta_extra in scripts/lib/package.sh writes HAS_BUILTIN_KSU accurately
+        # 6. Bouquet/Melt-style GKI generation compatibility:
+        #    - KowSU android12-5.10 LKM kept on AOSPA 5.10 menu & custom 5.10 Glow stock
+        #    - Stripped android12-5.10 LKM (clang 12.0.5, no vermagic) kept on 5.10, uninstalled on 6.6
+        #    - android15-6.6 LKM kept on 6.6 kernel, android12-5.10 uninstalled on 6.6, android13-5.10 uninstalled on android12-5.10
+        glow_510_img = b"\x00Linux version 5.10.276-Glow (builder@host) #1 SMP\x00"
+        img_66 = b"\x00Linux version 6.6.80-android15-8-g123456789abc (builder@host) #1 SMP\x00"
+
+        for label, mode_arg, img_arg, ko_payload, want_compat, want_status in (
+            (
+                "kowsu-510-on-aospa-menu",
+                "menu",
+                stock_img,
+                "vermagic=5.10.209-android12-9-00018-g1234 SMP preempt mod_unload aarch64\x00Android clang version 12.0.5",
+                "1",
+                "kept_compatible",
+            ),
+            (
+                "kowsu-510-on-custom-glow-stock",
+                "single",
+                glow_510_img,
+                "vermagic=5.10.209-android12-9-00018-g1234 SMP preempt aarch64",
+                "1",
+                "kept_compatible",
+            ),
+            (
+                "stripped-clang12-on-aospa-510",
+                "menu",
+                stock_img,
+                "ELF binary compiled with Android clang version 12.0.5 (no vermagic)",
+                "1",
+                "kept_compatible",
+            ),
+            (
+                "stripped-clang12-on-66-uninstalled",
+                "menu",
+                img_66,
+                "ELF binary compiled with Android clang version 12.0.5 (no vermagic)",
+                "0",
+                "uninstalled_incompatible",
+            ),
+            (
+                "android15-66-on-66-kept",
+                "menu",
+                img_66,
+                "vermagic=6.6.50-android15-8-gabcdef SMP preempt mod_unload aarch64",
+                "1",
+                "kept_compatible",
+            ),
+            (
+                "android12-510-on-66-uninstalled",
+                "menu",
+                img_66,
+                "vermagic=5.10.209-android12-9-00018 SMP preempt aarch64\x00clang version 12.0.5",
+                "0",
+                "uninstalled_incompatible",
+            ),
+            (
+                "android13-510-on-android12-510-uninstalled",
+                "menu",
+                stock_img,
+                "vermagic=5.10.198-android13-4-00001 SMP preempt aarch64",
+                "0",
+                "uninstalled_incompatible",
+            ),
+        ):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as td:
+                p, st, _ = run_check(
+                    Path(td),
+                    mode=mode_arg,
+                    img_bytes=img_arg,
+                    cpio_state={
+                        "magisk": False,
+                        "files": {
+                            "kernelsu.ko": ko_payload,
+                            "init": "ksuinit",
+                            "init.real": "orig-init",
+                        },
+                    },
+                    build_meta="HAS_BUILTIN_KSU=0\n" if mode_arg == "single" else None,
+                )
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertIn(f"COMPAT={want_compat} STATUS={want_status}", p.stdout)
+                assert st is not None
+                if want_compat == "1":
+                    self.assertIn("kernelsu.ko", st["files"])
+                else:
+                    self.assertNotIn("kernelsu.ko", st["files"])
+                    self.assertEqual(st["files"].get("init"), "orig-init")
+
+        # 7. bundle_build_meta_extra in scripts/lib/package.sh writes HAS_BUILTIN_KSU accurately
         with tempfile.TemporaryDirectory() as td:
             ak_dir = Path(td) / "ak"
             ak_dir.mkdir()
