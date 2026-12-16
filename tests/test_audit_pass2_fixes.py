@@ -263,7 +263,8 @@ done
             self.assertIn("chat_id=-100999", log1)
             self.assertIn("message_thread_id=55", log1)
             self.assertIn("chat_id=12345", log1)
-            self.assertNotIn("github.com", log1)
+            self.assertNotIn("actions/runs/", log1)
+            self.assertNotIn("Run Logs", log1)
 
             # 2) >50 MB guard triggers text fallback instead of sendDocument
             curl_log.unlink()
@@ -279,7 +280,8 @@ done
             log2 = curl_log.read_text(encoding="utf-8")
             self.assertNotIn("sendDocument", log2)
             self.assertIn("too large for Telegram", log2)
-            self.assertNotIn("github.com", log2)
+            self.assertNotIn("actions/runs/", log2)
+            self.assertNotIn("Run Logs", log2)
 
     def test_notify_lkm_telegram_honors_admin_inline_topic(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

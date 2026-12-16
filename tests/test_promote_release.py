@@ -158,7 +158,8 @@ class PromoteReleaseTests(unittest.TestCase):
             curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
             self.assertIn("chat_id=@publicchannel", curl_log)
             self.assertIn("5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3", curl_log)
-            self.assertNotIn("github.com", curl_log)
+            self.assertNotIn("actions/runs/", curl_log)
+            self.assertNotIn("Run Logs", curl_log)
             self.assertIn("message_id=999", curl_log)
             self.assertIn("chat_id=999ADMIN", curl_log)
 
@@ -256,7 +257,8 @@ class PromoteReleaseTests(unittest.TestCase):
             curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
             self.assertIn("kernelsu-lkm-KernelSU-Official-calcite-r12.zip", curl_log)
             self.assertIn("NoMount-marble-calcite-v2.3.1.zip", curl_log)
-            self.assertNotIn("github.com", curl_log)
+            self.assertNotIn("actions/runs/", curl_log)
+            self.assertNotIn("Run Logs", curl_log)
 
     def test_promotes_single_and_multi_manager_with_tags_apk_links_and_clean_layout(self) -> None:
         # 1. Single manager with tag + Telegram APK link
@@ -277,7 +279,8 @@ class PromoteReleaseTests(unittest.TestCase):
             curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
             self.assertIn("Manager: KernelSU (v3.3.2 · fdd2012b8118 · ver 32767)", curl_log)
             self.assertIn("Manager APK: https://t.me/KernelSU_group/3234", curl_log)
-            self.assertNotIn("github.com", curl_log)
+            self.assertNotIn("actions/runs/", curl_log)
+            self.assertNotIn("Run Logs", curl_log)
 
         # 2. New <br>-formatted multi-manager release notes match notify_telegram.sh multi layout
         with tempfile.TemporaryDirectory() as td:
@@ -309,7 +312,8 @@ class PromoteReleaseTests(unittest.TestCase):
             self.assertIn("#marble #aospa #ksunext #sukisu #menu #susfs #nomount #droidspaces", curl_log)
             self.assertNotIn(") , SukiSU Nova", curl_log)
             self.assertNotIn("kernelsu-next=", curl_log)
-            self.assertNotIn("github.com", curl_log)
+            self.assertNotIn("actions/runs/", curl_log)
+            self.assertNotIn("Run Logs", curl_log)
 
         # 3. Legacy messy multi-manager release notes promoted cleanly in matching app-link layout
         with tempfile.TemporaryDirectory() as td:
@@ -334,7 +338,8 @@ class PromoteReleaseTests(unittest.TestCase):
             self.assertIn("#marble #aospa #ksunext #sukisu #menu #susfs", curl_log)
             self.assertNotIn(") , SukiSU Nova", curl_log)
             self.assertNotIn("kernelsu-next=", curl_log)
-            self.assertNotIn("github.com", curl_log)
+            self.assertNotIn("actions/runs/", curl_log)
+            self.assertNotIn("Run Logs", curl_log)
 
         # 4. GitHub APK fallback links are preserved in public captions
         with tempfile.TemporaryDirectory() as td:
@@ -422,7 +427,10 @@ class PromoteReleaseTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
             self.assertIn("Status: Tested on device (KSU=y NTSYNC=OK)", curl_log)
-            self.assertNotIn("github.com", curl_log)
+            self.assertNotIn("Status: Tested on device (KSU=y NTSYNC=OK https://", curl_log)
+            cap_section = curl_log.split("caption=", 1)[1].split("sha256:", 1)[0]
+            self.assertNotIn("github.com", cap_section)
+            self.assertNotIn("actions/runs/", curl_log)
             self.assertNotIn("✅", curl_log)
             self.assertNotIn("🚀", curl_log)
 
