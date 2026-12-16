@@ -42,6 +42,7 @@
       "hashtags": ["#KernelSU"],
       "highlight_apk": true,
       "assets_inline_max": 5,
+      "admin_build_actions": ["check-updates"],
       "max_posts_per_run": 2
     },
     {
@@ -92,6 +93,7 @@
       "directory": true,
       "hashtags": ["#NoMount"],
       "assets_inline_max": 5,
+      "admin_build_actions": ["check-updates"],
       "max_posts_per_run": 2
     },
     {
@@ -163,6 +165,7 @@
       "title": "SUSFS 5.10 Update",
       "enabled": true,
       "hashtags": ["#SUSFS", "#SUSFS510"],
+      "admin_build_actions": ["check-updates"],
       "max_posts_per_run": 2
     },
     {
@@ -173,6 +176,7 @@
       "title": "SUSFS 6.6 Update",
       "enabled": true,
       "hashtags": ["#SUSFS", "#SUSFS66"],
+      "admin_build_actions": ["check-updates"],
       "max_posts_per_run": 2
     },
     {
@@ -185,6 +189,46 @@
       "respect_quiet_hours": true,
       "group_commits": true,
       "hashtags": ["#AOSPA", "#Kernel", "#marble"],
+      "admin_build_actions": ["build-aospa", "build-aospa-lkm", "preflight-aospa"],
+      "max_posts_per_run": 1
+    },
+    {
+      "id": "aospa-modules",
+      "type": "github_commits",
+      "repo": "aospa-shadedark/android_kernel_xiaomi_sm8450-modules",
+      "branch": "calcite",
+      "title": "AOSPA Modules Update",
+      "enabled": true,
+      "respect_quiet_hours": true,
+      "group_commits": true,
+      "hashtags": ["#AOSPA", "#Modules", "#marble"],
+      "admin_build_actions": ["build-aospa", "build-aospa-lkm"],
+      "max_posts_per_run": 1
+    },
+    {
+      "id": "evox-66",
+      "type": "github_commits",
+      "repo": "Evolution-X-Devices/kernel_xiaomi_sm8450",
+      "branch": "cnb-6.6",
+      "title": "Evolution X 6.6 Kernel Update",
+      "enabled": true,
+      "respect_quiet_hours": true,
+      "group_commits": true,
+      "hashtags": ["#EvolutionX", "#Kernel66", "#marble"],
+      "admin_build_actions": ["build-evox", "preflight-evox"],
+      "max_posts_per_run": 1
+    },
+    {
+      "id": "pixelos-66",
+      "type": "github_commits",
+      "repo": "tgiraud2007/android_kernel_xiaomi_sm8450-6.6",
+      "branch": "seventeen",
+      "title": "PixelOS 6.6 Kernel Update",
+      "enabled": true,
+      "respect_quiet_hours": true,
+      "group_commits": true,
+      "hashtags": ["#PixelOS", "#Kernel66", "#marble"],
+      "admin_build_actions": ["preflight-pixelos"],
       "max_posts_per_run": 1
     },
     {

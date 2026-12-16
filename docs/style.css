@@ -975,3 +975,19 @@ summary {
   font-family: var(--mono);
   font-size: 0.8rem;
 }
+
+.tools-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.tool-card .asset-actions {
+  margin-top: 4px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

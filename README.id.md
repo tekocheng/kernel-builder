@@ -15,7 +15,7 @@ Sistem build kernel, verifikasi otomatis, dan distribusi OTA via GitHub Actions 
 - **Multi-Manager & Menu HDiffPatch Ringkas**: `KernelSU` (resmi), `KernelSU-Next`, `SukiSU-Nova`, dan `BakaSU` dalam format ZIP tunggal atau satu ZIP menu AnyKernel3 Vol+/Vol- (`KOWX712` juga didukung di AOSPA LKM).
 - **Ekosistem Patch & Kconfig**: **SUSFS** (`stable` dengan auto-pin KernelSU resmi, atau `latest`), **NoMount**, **Droidspaces** (patch container aman-kABI), backport opsional (`ntsync` di `patches/optional/`), serta 28 preset Kconfig termasuk bundle 1-kata (`daily`, `gaming`, `winlator`, `container`, `otg_pro`).
 - **Quality Gate, Auto-Backup & Provenance**: Penjaga rilis otomatis (budget partisi boot, verifikasi `.config`, guard KMI symvers, dan deteksi anomali ukuran/modul historis), backup ZIP restore otomatis saat flash pertama (`/sdcard/<device>-kernel-backup/restore-kernel-*.zip`), konfirmasi ganti versi mayor Linux (`5.10` / `6.6`), atestasi SLSA, dan SHA-256.
-- **Siap Distribusi**: Web **Kernel Hub** (`docs/index.html` dengan **Install Wizard** auto-match `uname -r`, **Release Compare**, **Build Stats**, QR code, dan CLI Composer), OTA in-app `ota.json`, serta bot Telegram + Channel Manager.
+- **Siap Distribusi**: Web **Kernel Hub** (`docs/index.html` dengan **Install Wizard** auto-match `uname -r`, **Release Compare**, **Build Stats**, tab **Tools & APKs**, QR code, dan CLI Composer), OTA in-app `ota.json`, serta bot Telegram + Channel Manager.
 
 ---
 
@@ -67,14 +67,14 @@ Sistem build kernel, verifikasi otomatis, dan distribusi OTA via GitHub Actions 
 | Guard / Preflight | **Fast Dry-Run** | `dry-run.yml` | Matriks cek patch & `olddefconfig` untuk 1 atau semua source sekaligus. |
 | Guard / Preflight | **Compatibility Matrix** | `compat-matrix.yml` | Cek matriks kompatibilitas source & manager secara berkala/manual. |
 | Guard / Preflight | **Test SUSFS Sandbox** | `test-susfs.yml` | Uji kombinasi patch SUSFS + manager tanpa build penuh. |
-| Pemantauan | **Check SUSFS Stable Updates** | `check-updates.yml` | Auto-PR pin SUSFS/NoMount, deteksi risiko upstream, cek kesehatan manager & pelacak triple AOSPA LKM. |
+| Pemantauan | **Check SUSFS Stable Updates** | `check-updates.yml` | Auto-PR pin SUSFS/NoMount, deteksi risiko upstream, cek kesehatan manager, watchdog expired `CORE_REPO_TOKEN` & pelacak triple AOSPA LKM. |
 | Pemantauan | **Weekly Upstream Digest** | `weekly-digest.yml` | Rekap mingguan rilis & commit upstream di Telegram tiap hari Minggu (opt-in). |
-| Telegram / News | **Telegram News Feed** | `news-feed.yml` | Otomatisasi 2 jam via Cloudflare Worker Cron (`17 */2 * * *`) + cadangan GitHub Actions (`47 */4 * * *`) untuk rilis upstream, commit SUSFS GitLab, commit kernel AOSPA, RSS kernel/ASB, Direktori Tool ter-pin, quiet hours & `/announce` ([Panduan](docs/news-feed/README.id.md), `config/news-feeds.json`). |
+| Telegram / News | **Telegram News Feed** | `news-feed.yml` | Otomatisasi 2 jam via Cloudflare Worker Cron (`17 */2 * * *`) + cadangan GitHub Actions (`47 */4 * * *`) untuk rilis upstream, commit SUSFS GitLab, commit kernel AOSPA & 6.6, RSS kernel/ASB, Direktori Tool ter-pin, tombol 1-tap Admin, quiet hours & `/announce` ([Panduan](docs/news-feed/README.id.md)). |
 | Telegram / Ops | **Promote Release** | `promote-release.yml` | Promosi rilis draft/beta yang sudah lolos tes ke channel publik tanpa rebuild. |
-| Telegram / Ops | **Telegram Channel Manager** | `channel-manager.yml` | Pengelola pesan indeks rilis ter-pin, hapus slot & edit caption in-place. |
+| Telegram / Ops | **Telegram Channel Manager** | `channel-manager.yml` | Pengelola pesan indeks rilis ter-pin, hapus slot, edit caption in-place & tarik darurat rilis `/yank` ([Panduan Ops](docs/operations/README.id.md)). |
 | Telegram / Ops | **Reproduce Build** | `reproduce.yml` | Build ulang konfigurasi historis dari Release tag / Run ID (dengan override opsional). |
 | Pemeliharaan | **Add Device / Source / Manager / Toolchain** | `add-device.yml`, `add-source.yml`, `add-manager.yml`, `update-toolchain.yml` | Onboarding & update toolchain otomatis via Auto-PR tervalidasi. |
-| Pemeliharaan | **Clean Releases / Cleanup** | `clean-releases.yml`, `cleanup.yml` | Pemangkasan rilis lama (melindungi `melt-seed` & `latest`) dan run/ccache harian. |
+| Pemeliharaan | **Clean Releases / Cleanup / State Backup** | `clean-releases.yml`, `cleanup.yml`, `state-backup.yml` | Pemangkasan rilis lama (melindungi `melt-seed` & `latest`), run/ccache harian, dan backup/restore mingguan terverifikasi SHA-256 untuk state internal ([Panduan Ops](docs/operations/README.id.md)). |
 | CI | **Validate Builder & Deploy Bot** | `validate.yml`, `deploy-bot.yml` | Validasi skema, 600+ unit test, `shellcheck`, `actionlint`, dan auto-deploy Worker Telegram. |
 
 ---

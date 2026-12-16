@@ -33,6 +33,7 @@
       <button id="tab-stats" class="tab-btn" type="button">Build Stats</button>
       <button id="tab-composer" class="tab-btn" type="button">Build Composer</button>
       <button id="tab-catalog" class="tab-btn" type="button">Trees &amp; Presets</button>
+      <button id="tab-tools" class="tab-btn" type="button">Tools &amp; APKs</button>
     </nav>
 
     <div id="panel-releases">
@@ -282,6 +283,17 @@
       <div id="bundles-grid" class="two-col"></div>
       <h2 class="section-title">Individual Kconfig Presets (click to copy)</h2>
       <div id="presets-grid" class="two-col"></div>
+    </div>
+
+    <div id="panel-tools" class="hidden">
+      <div class="tools-bar">
+        <div>
+          <h2 class="section-title">Latest APK &amp; Tools Directory</h2>
+          <div id="tools-status" class="meta-line">Click Refresh to check the latest upstream APK &amp; toolchain releases.</div>
+        </div>
+        <button id="tools-refresh-btn" class="btn btn-sm" type="button">Refresh Tools</button>
+      </div>
+      <div id="tools-grid" class="two-col"></div>
     </div>
   </div>
 

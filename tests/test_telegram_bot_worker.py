@@ -663,7 +663,7 @@ class TelegramBotWorkerTests(unittest.TestCase):
                 if ln.startswith("name:"):
                     wf_names.add(ln.split(":", 1)[1].strip().strip('"').strip("'"))
                     break
-            if wf_file.name in ("check-updates.yml", "auto-build.yml", "cleanup.yml", "clean-releases.yml", "weekly-digest.yml", "preflight.yml", "channel-manager.yml", "news-feed.yml"):
+            if wf_file.name in ("check-updates.yml", "auto-build.yml", "cleanup.yml", "clean-releases.yml", "weekly-digest.yml", "preflight.yml", "channel-manager.yml", "news-feed.yml", "state-backup.yml"):
                 declared_ops_inputs[wf_file.name] = set(
                     validate_mod.section_inputs(txt, "workflow_dispatch", wf_file.name)
                 )
@@ -1689,6 +1689,161 @@ class TelegramBotWorkerTests(unittest.TestCase):
 
         alerts = [c for c in out["calls"] if "/answerCallbackQuery" in c["url"] and c["body"].get("show_alert")]
         self.assertEqual(len(alerts), 2)
+
+    def test_yank_command_token_expiry_health_and_lkm_latest(self) -> None:
+        out = self.run_node(
+            """
+            import worker, {
+              parseTokenExpiryHeader,
+              summarizeHealth,
+              parseYankCommand,
+              renderYankConfirm,
+              extractYankFromPreviewMessage,
+            } from './bot/worker.js';
+
+            const nowMs = Date.parse('2026-12-16T02:17:00Z');
+            const expWarn = parseTokenExpiryHeader('2026-12-26 02:17:00 UTC', nowMs);
+            const expOk = parseTokenExpiryHeader('2027-06-01 00:00:00 UTC', nowMs);
+            const expPast = parseTokenExpiryHeader('2026-12-10 00:00:00 UTC', nowMs);
+            const expEmpty = parseTokenExpiryHeader('', nowMs);
+
+            const healthText = summarizeHealth(
+              [{ name: 'State Backup & Restore', status: 'completed', conclusion: 'success' }],
+              { resources: { core: { remaining: 4900, limit: 5000, reset: 1797400000 } } },
+              'tekocheng/kernel-builder',
+              expWarn
+            );
+
+            const protectedYank = parseYankCommand('telegram-news-state reason=bad');
+            const parsedYank = parseYankCommand('marble-aospa-multi-r41 Critical regression --announce dry');
+            const confirmView = renderYankConfirm(parsedYank);
+            const confirmCb = confirmView.reply_markup.inline_keyboard.flat().find((b) => b.callback_data && b.callback_data.startsWith('yank:go:')).callback_data;
+            const extracted = extractYankFromPreviewMessage({ text: confirmView.text });
+            const strippedTgText = 'Confirm Release Yank\\nTag: marble-aospa-multi-r41\\nMode: live (revert draft & prune index)\\nChannel notice: yes\\n\\nCritical regression';
+            const preOffset = strippedTgText.indexOf('Critical regression');
+            const extractedPlain = extractYankFromPreviewMessage({
+              text: strippedTgText,
+              entities: [{ type: 'pre', offset: preOffset, length: 'Critical regression'.length }],
+            });
+
+            const calls = [];
+            const previewMsgText = confirmView.text;
+            globalThis.fetch = async (url, init) => {
+              const body = init && init.body ? JSON.parse(init.body) : null;
+              calls.push({ url: String(url), method: (init && init.method) || 'GET', body });
+              if (String(url).includes('/dispatches')) {
+                return new Response(null, { status: 204 });
+              }
+              return new Response(JSON.stringify({ ok: true, result: { message_id: 91 } }), { status: 200 });
+            };
+
+            const env = {
+              TELEGRAM_BOT_TOKEN: '123:TOK',
+              TELEGRAM_WEBHOOK_SECRET: 'sec_abc',
+              ALLOWED_USER_IDS: '777',
+              GH_TOKEN: 'ghp_test',
+              GH_REPO: 'tekocheng/kernel-builder',
+            };
+            const hdr = { 'X-Telegram-Bot-Api-Secret-Token': 'sec_abc' };
+
+            await worker.fetch(new Request('https://w.example/', {
+              method: 'POST',
+              headers: hdr,
+              body: JSON.stringify({
+                message: { from: { id: 777 }, chat: { id: 777 }, text: '/yank marble-aospa-multi-r41 Critical regression --announce' }
+              }),
+            }), env);
+
+            await worker.fetch(new Request('https://w.example/', {
+              method: 'POST',
+              headers: hdr,
+              body: JSON.stringify({
+                callback_query: {
+                  id: 'cb_yank_go',
+                  from: { id: 777 },
+                  data: 'yank:go:1:0',
+                  message: {
+                    message_id: 91,
+                    chat: { id: 777 },
+                    text: strippedTgText,
+                    entities: [{ type: 'pre', offset: preOffset, length: 'Critical regression'.length }],
+                  }
+                }
+              }),
+            }), env);
+
+            await worker.fetch(new Request('https://w.example/', {
+              method: 'POST',
+              headers: hdr,
+              body: JSON.stringify({
+                callback_query: {
+                  id: 'cb_yank_cancel',
+                  from: { id: 777 },
+                  data: 'yank:cancel',
+                  message: { message_id: 91, chat: { id: 777 }, text: previewMsgText }
+                }
+              }),
+            }), env);
+
+            await worker.fetch(new Request('https://w.example/', {
+              method: 'POST',
+              headers: hdr,
+              body: JSON.stringify({
+                callback_query: {
+                  id: 'cb_lkm_latest',
+                  from: { id: 777 },
+                  data: 'lkm:go:calcite:latest',
+                  message: { message_id: 92, chat: { id: 777 }, text: 'alert' }
+                }
+              }),
+            }), env);
+
+            console.log(JSON.stringify({
+              expWarn,
+              expOkStatus: expOk && expOk.status,
+              expPastStatus: expPast && expPast.status,
+              expEmpty,
+              healthText,
+              protectedYank,
+              parsedYank,
+              confirmCb,
+              extracted,
+              extractedPlain,
+              calls,
+            }));
+            """
+        )
+
+        self.assertEqual(out["expWarn"]["status"], "expiring")
+        self.assertEqual(out["expWarn"]["daysLeft"], 10)
+        self.assertEqual(out["expOkStatus"], "ok")
+        self.assertEqual(out["expPastStatus"], "expired")
+        self.assertIsNone(out["expEmpty"])
+        self.assertIn("GH_TOKEN Expiry", out["healthText"]["text"])
+        self.assertIn("error", out["protectedYank"])
+        self.assertEqual(out["parsedYank"]["tag"], "marble-aospa-multi-r41")
+        self.assertTrue(out["parsedYank"]["announce"])
+        self.assertTrue(out["parsedYank"]["dry"])
+        self.assertEqual(out["extracted"]["tag"], "marble-aospa-multi-r41")
+        self.assertEqual(out["extracted"]["reason"], "Critical regression")
+        self.assertEqual(out["extractedPlain"]["tag"], "marble-aospa-multi-r41")
+        self.assertEqual(out["extractedPlain"]["reason"], "Critical regression")
+        self.assertLessEqual(len(out["confirmCb"].encode("utf-8")), 64)
+
+        dispatches = [c for c in out["calls"] if "/dispatches" in c["url"]]
+        yank_dispatch = next(c for c in dispatches if "/workflows/channel-manager.yml/dispatches" in c["url"])
+        self.assertEqual(yank_dispatch["body"]["inputs"]["action"], "yank-release")
+        self.assertEqual(yank_dispatch["body"]["inputs"]["tag"], "marble-aospa-multi-r41")
+        self.assertEqual(yank_dispatch["body"]["inputs"]["announce_yank"], "true")
+        self.assertEqual(yank_dispatch["body"]["inputs"]["dry_run"], "false")
+        self.assertEqual(yank_dispatch["body"]["inputs"]["note"], "Critical regression")
+
+        lkm_dispatch = next(c for c in dispatches if "/workflows/build-aospa-lkm.yml/dispatches" in c["url"])
+        self.assertEqual(lkm_dispatch["body"]["inputs"]["source_branch"], "calcite")
+        self.assertEqual(lkm_dispatch["body"]["inputs"]["kernel_ref"], "")
+
+        cancelled_edits = [c for c in out["calls"] if "/editMessageText" in c["url"] and "cancel" in str(c["body"].get("text", "")).lower()]
+        self.assertGreaterEqual(len(cancelled_edits), 1)
 
 
 if __name__ == "__main__":

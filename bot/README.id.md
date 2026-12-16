@@ -20,7 +20,7 @@ Supaya orang lain tidak bisa memicu build di repo kamu, bot hanya merespons User
 4. **Repository access**: pilih **Only select repositories** → pilih `tekocheng/kernel-builder`.
 5. **Permissions → Repository permissions**:
    - **Actions** → pilih **Read and write** *(wajib untuk menjalankan, memantau, dan membatalkan workflow)*.
-   - **Contents** → pilih **Read-only** *(opsional untuk repo publik karena `/latest` punya fallback anonim; wajib jika repo private)*.
+   - **Contents** → pilih **Read and write** *(disarankan agar `/news` bisa membaca draft state serta membuka fitur `/drafts`, `/verify`, `/channel`, dan `/yank`)*.
 6. Klik **Generate token** lalu salin token yang diawali `github_pat_...`.
 
 ### Langkah 3 — Deploy Worker di Cloudflare (Gratis)
@@ -73,8 +73,8 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/build` → muncul menu tombol interaktif (**AOSPA**, **AOSPA LKM**, **AOSP**, **Melt**, **Bouquet**, **Quick Presets**, **Ops**, **Health**, **Workflow Status**, **Latest Releases**). Tinggal tap-tap opsi (Manager, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig, Tweaks, Draft) lalu tap **Start Build**.
 - `/lkm [ksu|ksu-next|sukisu|bakasu|kowx|nomount-only|all] [branch=calcite|beryl|vauxite] [nomount=true|false] [ref=<sha|uname>] [draft]` → menjalankan `build-aospa-lkm.yml` untuk kompilasi `kernelsu.ko` dan/atau `nomount.ko` (+ repack ZIP metamodule NoMount siap flash).
 - `/presets [id]` → profil build favorit 1-tap dari `config/presets.json` dengan layar konfirmasi sebelum dispatch.
-- `/ops [id]` → kontrol maintenance workflow (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `digest-admin`, `digest-channel`) dengan konfirmasi 2 langkah.
-- `/health` → ringkasan status terakhir seluruh workflow terjadwal dan sisa kuota GitHub API core.
+- `/ops [id]` → kontrol maintenance workflow (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `state-backup`, `digest-admin`, `digest-channel`) dengan konfirmasi 2 langkah.
+- `/health` → ringkasan status terakhir seluruh workflow terjadwal, sisa kuota GitHub API core, dan sisa masa aktif `GH_TOKEN`.
 - `/stats [rom]` → analitik build dari run & rilis terbaru (success rate, rata-rata/min/maks durasi build, selisih ukuran Image, dan tren ccache hit rate).
 - `/check` → menampilkan perintah cek kesehatan kernel di Termux (`kb-check.sh` yang otomatis terpasang lewat AnyKernel3, mendukung `--brief` untuk `/verify` dan `--doctor` auto-fix).
 - `/verify <tag> [catatan | --clear]` → menandai rilis draft/publik sebagai **Tested on device** (mendukung paste langsung output `kb-check.sh --brief`), menampilkan badge **Verified** di Web Kernel Hub dan baris `Status: Tested on device (...)` saat `/promote` ke channel publik.
@@ -91,6 +91,7 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/matrix [both|latest|stable]` → jalankan `compat-matrix.yml` matriks kompatibilitas ROM x Manager x SUSFS (~2 menit).
 - `/compat <uname>` → cocokkan output `uname -r` dari HP dengan release kernel & AOSPA LKM yang kompatibel, plus tombol 1-tap build AOSPA LKM jika vermagic belum tersedia.
 - `/promote <tag> [dry] [nopublic] [force]` → jalankan `promote-release.yml` untuk mempromosikan release draft/beta yang sudah dites menjadi stable dan upload ZIP terverifikasi ke channel publik tanpa rebuild (otomatis melewati release yang sudah stable kecuali diberi `force`). Saat `draft_release=true` (atau Repo Variable opsional `TELEGRAM_PROMOTE_ONLY=true`), ZIP awal dikirim khusus ke DM Admin lengkap dengan tombol otomatis **Promote to Public** (konfirmasi 1-tap).
+- `/yank <tag> [alasan] [--announce] [dry]` → konfirmasi 2 langkah tarik darurat release publik bermasalah kembali ke draft (`[YANKED]`), menghapus slot di indeks ter-pin, serta opsional kirim peringatan penarikan ke channel (lihat [`docs/operations/README.id.md`](../docs/operations/README.id.md)).
 - `/news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]` → cek status feed berita terkurasi (`config/news-feeds.json`, state `telegram-news-state`), mute/unmute feed, perbarui/pin ulang **Latest APK & Tools Directory**, dan jalankan `news-feed.yml` (lihat [`docs/news-feed/README.id.md`](../docs/news-feed/README.id.md)).
 - `/announce <channel|news> [--silent] <message>` → preview dan konfirmasi 2 langkah untuk kirim pengumuman rapi tanpa emoji ke channel build (`TELEGRAM_CHAT_ID`) atau channel berita (`TELEGRAM_NEWS_CHAT_ID`, fallback ke `TELEGRAM_CHAT_ID`).
 - `/id` → tampilkan Telegram User ID kamu (tinggal tempel ke `TELEGRAM_ADMIN_CHAT_ID` agar dapat DM pribadi saat build selesai/gagal).

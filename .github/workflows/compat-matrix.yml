@@ -5,7 +5,7 @@ name: SUSFS Compatibility Matrix
 
 on:
   schedule:
-    - cron: "0 3 * * 1"
+    - cron: "29 3 * * 1"
   workflow_dispatch:
     inputs:
       channel:

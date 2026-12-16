@@ -235,6 +235,68 @@ class TestHubWizardCompare(unittest.TestCase):
             self.assertNotIn("](LICENSE)", txt, f"{fname} must not link to removed LICENSE file")
             self.assertIn("build-aospa-lkm.yml", txt)
 
+    def test_hub_tools_directory_tab_and_helpers(self) -> None:
+        html_txt = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+        css_txt = (ROOT / "docs" / "style.css").read_text(encoding="utf-8")
+        for needle in ("tab-tools", "panel-tools", "tools-refresh-btn", "tools-grid"):
+            self.assertIn(needle, html_txt)
+        self.assertIn(".tools-bar", css_txt)
+
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node required for JS helper tests")
+
+        news_cfg = json.loads((ROOT / "config" / "news-feeds.json").read_text(encoding="utf-8"))
+        proc = subprocess.run(
+            [
+                node,
+                "-e",
+                f"""
+                const app = require('./docs/app.js');
+                const selected = app.selectDirectoryFeeds({json.dumps(news_cfg)});
+                const fallback = app.selectDirectoryFeeds({{ feeds: [] }});
+                const ksuFeed = selected.find((f) => f.id === 'kernelsu') || app.FALLBACK_DIRECTORY_TOOLS[0];
+                const apkRel = {{
+                  tag_name: 'v3.3.2',
+                  html_url: 'https://github.com/tiann/KernelSU/releases/tag/v3.3.2',
+                  published_at: '2026-12-16T00:00:00Z',
+                  assets: [
+                    {{ name: 'notes.txt', browser_download_url: 'https://example.org/notes.txt', size: 120 }},
+                    {{ name: 'KernelSU_v3.3.2-release.apk', browser_download_url: 'https://example.org/ksu.apk', size: 5242880 }}
+                  ]
+                }};
+                const apkPick = app.pickToolDownloadAsset(ksuFeed, apkRel);
+                const apkCard = app.formatToolDirectoryCardData(ksuFeed, apkRel);
+
+                const extraFeed = {{
+                  id: 'llvm',
+                  repo: 'llvm/llvm-project',
+                  title: 'LLVM Update',
+                  extra_links: [{{ label: 'Slim', text: 'Here', url: 'https://mirrors.edge.kernel.org/pub/tools/llvm/files/' }}]
+                }};
+                const noAssetRel = {{ tag_name: 'llvmorg-23.1.8', html_url: 'https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8', published_at: '2026-12-15T12:00:00Z', assets: [] }};
+                const extraPick = app.pickToolDownloadAsset(extraFeed, noAssetRel);
+                const extraCard = app.formatToolDirectoryCardData(extraFeed, noAssetRel);
+                const offlineCard = app.formatToolDirectoryCardData(extraFeed, null);
+                console.log(JSON.stringify({{ selectedIds: selected.map((f) => f.id), fallbackLen: fallback.length, apkPick, apkCard, extraPick, extraCard, offlineCard }}));
+                """,
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        out = json.loads(proc.stdout)
+        self.assertIn("kernelsu", out["selectedIds"])
+        self.assertGreater(out["fallbackLen"], 0)
+        self.assertEqual(out["apkPick"]["name"], "KernelSU_v3.3.2-release.apk")
+        self.assertEqual(out["apkCard"]["downloadUrl"], "https://example.org/ksu.apk")
+        self.assertEqual(out["extraPick"]["url"], "https://mirrors.edge.kernel.org/pub/tools/llvm/files/")
+        self.assertEqual(out["offlineCard"]["version"], "Latest releases")
+
 
 if __name__ == "__main__":
     unittest.main()

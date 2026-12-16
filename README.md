@@ -15,7 +15,7 @@ Automated GitHub Actions kernel builder, verifier, and OTA release system for **
 - **Multi-Manager & Compact HDiffPatch Menu**: Official `KernelSU`, `KernelSU-Next`, `SukiSU-Nova`, and `BakaSU` shipped as single ZIPs or a compact multi-manager AnyKernel3 Vol+/Vol- menu ZIP (`KOWX712` also supported for AOSPA LKM).
 - **Patch & Kconfig Ecosystem**: **SUSFS** (`stable` with auto-pinned official KernelSU, or `latest`), **NoMount**, **Droidspaces** (kABI-safe container patches), optional backports (`ntsync` via `patches/optional/`), and 28 Kconfig presets including 1-word bundles (`daily`, `gaming`, `winlator`, `container`, `otg_pro`).
 - **Safety Gates, Backup & Provenance**: Pre-publish Quality Gate (boot budget, `.config` verification, KMI symvers guard, and historical size/module anomaly check), automatic first-install flashable stock backup (`/sdcard/<device>-kernel-backup/restore-kernel-*.zip`), cross-major-version (`5.10` / `6.6`) confirmation prompt, SLSA Build Provenance attestations, and SHA-256 verification.
-- **Distribution Ready**: Web **Kernel Hub** (`docs/index.html` with `uname -r` Install Wizard, side-by-side Release Compare, Build Stats, QR codes, and CLI Composer), In-App OTA `ota.json`, and Telegram Bot / Channel Manager integration.
+- **Distribution Ready**: Web **Kernel Hub** (`docs/index.html` with `uname -r` Install Wizard, side-by-side Release Compare, Build Stats, **Tools & APKs** directory tab, QR codes, and CLI Composer), In-App OTA `ota.json`, and Telegram Bot / Channel Manager integration.
 
 ---
 
@@ -67,14 +67,14 @@ Automated GitHub Actions kernel builder, verifier, and OTA release system for **
 | Guard / Preflight | **Fast Dry-Run** | `dry-run.yml` | Parallel `olddefconfig` & patch matrix across 1 or all sources. |
 | Guard / Preflight | **Compatibility Matrix** | `compat-matrix.yml` | Scheduled/manual compatibility matrix check across sources/managers. |
 | Guard / Preflight | **Test SUSFS Sandbox** | `test-susfs.yml` | Validates SUSFS + manager patch combinations on demand. |
-| Monitoring | **Check SUSFS Stable Updates** | `check-updates.yml` | Daily SUSFS/NoMount Auto-PRs, upstream risk monitor, manager health & AOSPA LKM triple tracker. |
+| Monitoring | **Check SUSFS Stable Updates** | `check-updates.yml` | Daily SUSFS/NoMount Auto-PRs, upstream risk monitor, manager health, `CORE_REPO_TOKEN` expiry watchdog & AOSPA LKM triple tracker. |
 | Monitoring | **Weekly Upstream Digest** | `weekly-digest.yml` | Opt-in Sunday channel summary of releases & upstream activity. |
-| Telegram / News | **Telegram News Feed** | `news-feed.yml` | Automated 2-hourly Cloudflare Worker Cron (`17 */2 * * *`) + GitHub Actions backup (`47 */4 * * *`) for upstream releases, SUSFS GitLab, AOSPA kernel commits, kernel/ASB RSS, pinned Tools Directory, quiet hours & `/announce` ([Guide](docs/news-feed/README.md), `config/news-feeds.json`). |
+| Telegram / News | **Telegram News Feed** | `news-feed.yml` | Automated 2-hourly Cloudflare Worker Cron (`17 */2 * * *`) + GitHub Actions backup (`47 */4 * * *`) for upstream releases, SUSFS GitLab, AOSPA & 6.6 commits, kernel/ASB RSS, pinned Tools Directory, Admin 1-tap build alerts, quiet hours & `/announce` ([Guide](docs/news-feed/README.md)). |
 | Telegram / Ops | **Promote Release** | `promote-release.yml` | Promotes tested draft/beta release to stable & uploads verified ZIP publicly. |
-| Telegram / Ops | **Telegram Channel Manager** | `channel-manager.yml` | Manages live pinned release index message, slot removal & in-place caption edits. |
+| Telegram / Ops | **Telegram Channel Manager** | `channel-manager.yml` | Manages live pinned release index message, slot removal, in-place caption edits & emergency `/yank` release pull ([Ops Guide](docs/operations/README.md)). |
 | Telegram / Ops | **Reproduce Build** | `reproduce.yml` | Re-runs exact historical build (`reproduce.json` or `plan.env` recovery) with optional overrides. |
 | Maintenance | **Add Device / Source / Manager / Toolchain** | `add-device.yml`, `add-source.yml`, `add-manager.yml`, `update-toolchain.yml` | Validated 1-click Auto-PR onboarding workflows. |
-| Maintenance | **Clean Releases / Cleanup** | `clean-releases.yml`, `cleanup.yml` | Release pruning (protects `melt-seed` & `latest`) and daily run/ccache hygiene. |
+| Maintenance | **Clean Releases / Cleanup / State Backup** | `clean-releases.yml`, `cleanup.yml`, `state-backup.yml` | Release pruning (protects `melt-seed` & `latest`), daily run/ccache hygiene, and weekly SHA-256 backup/restore for internal draft states ([Ops Guide](docs/operations/README.md)). |
 | CI | **Validate Builder & Deploy Bot** | `validate.yml`, `deploy-bot.yml` | Runs schema validation, 600+ unit tests, `shellcheck`, `actionlint`, and Cloudflare Worker deploy. |
 
 ---

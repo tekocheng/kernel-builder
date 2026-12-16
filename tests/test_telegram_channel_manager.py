@@ -528,7 +528,7 @@ class TelegramChannelManagerTests(unittest.TestCase):
         self.assertIn("uses: ./.github/actions/fetch-core", wf_txt)
         self.assertIn("scripts/telegram_channel_manager.py", wf_txt)
         declared = set(validate_mod.section_inputs(wf_txt, "workflow_dispatch", "channel-manager.yml"))
-        self.assertEqual(declared, {"action", "tag", "note", "clear_note", "slot", "dry_run"})
+        self.assertEqual(declared, {"action", "tag", "note", "clear_note", "slot", "announce_yank", "dry_run"})
 
     @unittest.skipUnless(NODE, "node is required to test bot/worker.js")
     def test_bot_channel_commands_and_callbacks(self) -> None:
@@ -938,6 +938,104 @@ class TelegramChannelManagerTests(unittest.TestCase):
         self.assertIn("@paged_chan", tg_sends[0]["body"]["text"])
         self.assertIn("https://t.me/paged_chan/300", tg_sends[0]["body"]["text"])
 
+    def test_yank_release_reverts_draft_prunes_slot_and_optional_advisory(self) -> None:
+        mock_tg = _MockTelegramServer()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                state_file = tmp / "state.json"
+                rel_file = tmp / "rel.json"
+                rel_file.write_text(
+                    json.dumps(
+                        {
+                            "id": 77,
+                            "tagName": "marble-aospa-multi-r41",
+                            "name": "marble-AOSPA-multi",
+                            "isDraft": False,
+                            "isPrerelease": False,
+                            "body": "## Kernel\nOriginal release notes.",
+                            "assets": [{"name": "marble-aospa-multi.zip"}],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                store = tcm.LocalFileStateStore(state_file, release_json_path=rel_file)
+                tcm.handle_record_promote(
+                    store,
+                    tag="marble-aospa-multi-r41",
+                    posts=[
+                        {
+                            "chat_id": "-1001234567890",
+                            "chat_username": "cloudpeople_builds",
+                            "message_id": 201,
+                            "kind": "document",
+                            "file": "marble-aospa-multi.zip",
+                            "sha256": "a" * 64,
+                            "device": "marble",
+                            "source": "aospa-shadedark",
+                            "variant": "multi",
+                            "title": "marble-AOSPA-multi",
+                            "uname": "5.10.272-calcite",
+                        }
+                    ],
+                    pin_mode="index",
+                    token="123:TOK",
+                    api_base=mock_tg.base_url,
+                )
+
+                # Protected internal tags must always be rejected.
+                with self.assertRaises(ValueError):
+                    tcm.handle_yank_release(store, tag="telegram-news-state", token="123:TOK", api_base=mock_tg.base_url)
+
+                # Dry run leaves release and state untouched without Telegram calls.
+                mock_tg.calls.clear()
+                rel_before = rel_file.read_text(encoding="utf-8")
+                state_before = state_file.read_text(encoding="utf-8")
+                tcm.handle_yank_release(
+                    store,
+                    tag="marble-aospa-multi-r41",
+                    reason="Critical regression",
+                    announce_yank=True,
+                    dry_run=True,
+                    token="123:TOK",
+                    api_base=mock_tg.base_url,
+                )
+                self.assertEqual(mock_tg.calls, [])
+                self.assertEqual(rel_file.read_text(encoding="utf-8"), rel_before)
+                self.assertEqual(state_file.read_text(encoding="utf-8"), state_before)
+
+                # Live yank reverts release to draft, prefixes [YANKED], prunes slot, and sends zero-emoji advisory.
+                mock_tg.calls.clear()
+                res = tcm.handle_yank_release(
+                    store,
+                    tag="marble-aospa-multi-r41",
+                    reason="Bootloop report 🚀 see https://github.com/leak/url",
+                    chat_id="-1001234567890",
+                    announce_yank=True,
+                    token="123:TOK",
+                    api_base=mock_tg.base_url,
+                )
+                self.assertIsInstance(res, dict)
+                updated_rel = json.loads(rel_file.read_text(encoding="utf-8"))
+                self.assertTrue(updated_rel.get("isDraft") or updated_rel.get("draft"))
+                self.assertTrue(str(updated_rel.get("name") or "").startswith("[YANKED] "))
+                self.assertIn("kb-yanked:", updated_rel.get("body") or "")
+
+                parsed_state = tcm.parse_state_body(state_file.read_text(encoding="utf-8"))
+                target = parsed_state["targets"]["-1001234567890"]
+                self.assertEqual(target["slots"], {})
+
+                methods = [c["method"] for c in mock_tg.calls]
+                self.assertNotIn("unpinAllChatMessages", methods)
+                self.assertIn("editMessageText", methods)
+                advisories = [c["payload"]["text"] for c in mock_tg.calls if c["method"] == "sendMessage"]
+                self.assertEqual(len(advisories), 1)
+                self.assertIsNone(EMOJI_RE.search(advisories[0]))
+                self.assertNotIn("github.com", advisories[0])
+                self.assertIn("marble-aospa-multi-r41", advisories[0])
+        finally:
+            mock_tg.close()
+
     def test_admin_alert_scripts_honor_telegram_admin_chat_id(self) -> None:
         for script_name in (
             "check_susfs_updates.py",
@@ -946,6 +1044,8 @@ class TelegramChannelManagerTests(unittest.TestCase):
             "check_patch_conflicts.py",
             "summarize_dry_run.py",
             "susfs_sandbox.py",
+            "check_token_expiry.py",
+            "state_backup.py",
         ):
             txt = (ROOT / "scripts" / script_name).read_text(encoding="utf-8")
             self.assertIn("TELEGRAM_ADMIN_CHAT_ID", txt, f"{script_name} must honor TELEGRAM_ADMIN_CHAT_ID")

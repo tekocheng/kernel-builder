@@ -20,7 +20,7 @@ To ensure strangers cannot trigger builds on your repository, the bot only respo
 4. **Repository access**: select **Only select repositories** → pick `tekocheng/kernel-builder`.
 5. **Permissions → Repository permissions**:
    - **Actions** → set to **Read and write** *(required to dispatch, monitor, and cancel workflows)*.
-   - **Contents** → set to **Read-only** *(optional for public repos — `/latest` falls back anonymously; required for `/latest` on private repos)*.
+   - **Contents** → set to **Read and write** *(recommended so `/news` sees draft state, plus `/drafts`, `/verify`, `/channel`, and `/yank`)*.
 6. Click **Generate token** and copy the token starting with `github_pat_...`.
 
 ### Step 3 — Deploy the Worker on Cloudflare (Free Tier)
@@ -72,8 +72,8 @@ Open a chat with your bot and try:
 - `/build` — opens the interactive inline button menu (**AOSPA**, **AOSPA LKM**, **AOSP**, **Melt**, **Bouquet**, **Quick Presets**, **Ops**, **Health**, **Workflow Status**, **Latest Releases**). Tap to toggle Managers, SUSFS, NoMount, Droidspaces, LTO, Scope, Extra Kconfig presets (`bbr`, `ntsync`, `mglru`, `ntfs3`), Uname Hash, Post-Boot Tweaks (`Tweaks: OFF/ON`), and Draft Release, then tap **Start Build**.
 - `/lkm [ksu|ksu-next|sukisu|bakasu|kowx|nomount-only|all] [branch=calcite|beryl|vauxite] [nomount=true|false] [ref=<sha|uname>] [draft]` — dispatches `build-aospa-lkm.yml` to compile vermagic-matched `kernelsu.ko` and/or `nomount.ko` (+ flashable NoMount metamodule ZIP).
 - `/presets [id]` — 1-tap saved build profiles defined in `config/presets.json` with a confirmation screen before dispatch.
-- `/ops [id]` — admin maintenance triggers (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `digest-admin`, `digest-channel`) with two-step confirmation.
-- `/health` — status summary of scheduled/maintenance workflows and remaining GitHub API core quota.
+- `/ops [id]` — admin maintenance triggers (`check-updates`, `auto-build`, `cleanup-dry`, `cleanup`, `state-backup`, `digest-admin`, `digest-channel`) with two-step confirmation.
+- `/health` — status summary of scheduled/maintenance workflows, remaining GitHub API core quota, and `GH_TOKEN` expiration countdown.
 - `/stats [rom]` — build analytics across recent workflow runs and audited releases (success rate, average/min/max build durations, Image size delta, and ccache hit rate trends).
 - `/check` — prints the on-device Termux kernel health check command (`kb-check.sh` installed automatically by AnyKernel3, with `--brief` for `/verify` and `--doctor` safe auto-fix).
 - `/verify <tag> [note | --clear]` — marks a draft or published release as **Tested on device** (accepts raw pasted `kb-check.sh --brief` output), showing a **Verified** badge in the Web Kernel Hub and `Status: Tested on device (...)` in promoted public Telegram captions.
@@ -90,6 +90,7 @@ Open a chat with your bot and try:
 - `/matrix [both|latest|stable]` — dispatches `compat-matrix.yml` fast (~2 min) ROM x Manager x SUSFS compatibility matrix.
 - `/compat <uname>` — matches a pasted `uname -r` against compatible full kernel and AOSPA LKM releases, with a 1-tap button to build matching AOSPA LKM modules.
 - `/promote <tag> [dry] [nopublic] [force]` — dispatches `promote-release.yml` to promote a tested draft/beta release to stable and publish its verified ZIP(s) to the public channel without rebuilding (skips already-published releases unless `force` is passed). When `draft_release=true` (or optional Repo Variable `TELEGRAM_PROMOTE_ONLY=true`), the initial ZIP is sent to Admin DM only with an automatic **Promote to Public** button (1-tap confirmation).
+- `/yank <tag> [reason] [--announce] [dry]` — 2-step emergency pull returning a faulty published release back to draft (`[YANKED]`), pruning its pinned index slot, and optionally posting a channel pull advisory (see [`docs/operations/README.md`](../docs/operations/README.md)).
 - `/news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]` — inspects curated news feeds (`config/news-feeds.json`, state in `telegram-news-state`), mutes/unmutes individual feeds, refreshes/re-pins the **Latest APK & Tools Directory**, and triggers `news-feed.yml` (see [`docs/news-feed/README.md`](../docs/news-feed/README.md)).
 - `/announce <channel|news> [--silent] <message>` — previews and confirms a clean zero-emoji broadcast announcement to either the main build channel (`TELEGRAM_CHAT_ID`) or the news channel (`TELEGRAM_NEWS_CHAT_ID`, falling back to `TELEGRAM_CHAT_ID`).
 - `/id` — prints your numeric Telegram User ID (ready to paste into `TELEGRAM_ADMIN_CHAT_ID` for personal completion/failure DMs).

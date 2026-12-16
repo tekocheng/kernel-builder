@@ -39,6 +39,85 @@
     docker_lxc: { description: "Container/LXC/Docker essentials", options: { USER_NS: "y" } },
   };
 
+  const FALLBACK_DIRECTORY_TOOLS = [
+    { id: "llvm", title: "LLVM Update", repo: "llvm/llvm-project", directory: true, extra_links: [{ label: "Slim LLVM toolchains", url: "https://mirrors.edge.kernel.org/pub/tools/llvm/files/" }] },
+    { id: "kernelsu", title: "KernelSU Update", repo: "tiann/KernelSU", directory: true, highlight_apk: true },
+    { id: "kernelsu-next", title: "KernelSU-Next Update", repo: "KernelSU-Next/KernelSU-Next", directory: true, highlight_apk: true },
+    { id: "sukisu-nova", title: "SukiSU Nova Update", repo: "SukiSU-Nova/SukiSU-Nova", directory: true, highlight_apk: true, apk_regex: "(?i)(arm64-v8a|universal).*\\.apk$" },
+    { id: "bakasu", title: "BakaSU Update", repo: "Baka-SU/BakaSU", directory: true, include_prerelease: true, highlight_apk: true, apk_regex: "(?i)(arm64-v8a|universal).*\\.apk$" },
+    { id: "nomount", title: "NoMount Update", repo: "maxsteeel/nomount", directory: true },
+    { id: "droidspaces", title: "Droidspaces Update", repo: "ravindu644/Droidspaces-OSS", directory: true, highlight_apk: true, apk_regex: "(?i)universal.*\\.apk$" },
+    { id: "rezygisk", title: "ReZygisk Update", repo: "PerformanC/ReZygisk", directory: true },
+    { id: "playintegrityfork", title: "PlayIntegrityFork Update", repo: "osm0sis/PlayIntegrityFork", directory: true },
+    { id: "magisk", title: "Magisk Update", repo: "topjohnwu/Magisk", directory: true, highlight_apk: true, apk_regex: "(?i)^Magisk-v.*\\.apk$" },
+    { id: "apatch", title: "APatch Update", repo: "bmax121/APatch", directory: true, highlight_apk: true, apk_regex: "(?i)release.*\\.apk$" },
+  ];
+
+  function selectDirectoryFeeds(newsConfig) {
+    const rawFeeds = newsConfig && Array.isArray(newsConfig.feeds) ? newsConfig.feeds : [];
+    const selected = rawFeeds.filter((f) => f && f.enabled !== false && Boolean(f.directory) && f.type === "github_release" && f.repo);
+    return selected.length > 0 ? selected : FALLBACK_DIRECTORY_TOOLS;
+  }
+
+  function _stripInlineRegexFlags(pattern) {
+    const raw = String(pattern || "").trim();
+    if (!raw) return { source: "", flags: "" };
+    const m = raw.match(/^\(\?([ims]+)\)(.*)$/);
+    if (m) return { source: m[2], flags: m[1].includes("i") ? "i" : "" };
+    return { source: raw, flags: "" };
+  }
+
+  function pickToolDownloadAsset(feed, release) {
+    const assets = release && Array.isArray(release.assets)
+      ? release.assets.filter((a) => a && a.name && /^https?:\/\//i.test(String(a.browser_download_url || "")))
+      : [];
+    const inlineMax = Number((feed && feed.assets_inline_max) || 5);
+    const apks = assets.filter((a) => /\.apk$/i.test(String(a.name || "")));
+    let picked = null;
+    if (feed && feed.highlight_apk && apks.length > 0) {
+      picked = apks[0];
+      if (feed.apk_regex) {
+        try {
+          const { source, flags } = _stripInlineRegexFlags(feed.apk_regex);
+          const re = new RegExp(source, flags);
+          const matched = apks.find((a) => re.test(String(a.name || "")));
+          if (matched) picked = matched;
+        } catch {
+          // ignore malformed optional regex
+        }
+      }
+    } else if (assets.length > 0 && assets.length <= inlineMax) {
+      picked = assets[0];
+    } else if (feed && Array.isArray(feed.extra_links) && feed.extra_links.length > 0) {
+      const firstExtra = feed.extra_links.find((x) => x && /^https?:\/\//i.test(String(x.url || "")));
+      if (firstExtra) {
+        return { name: String(firstExtra.label || "Download"), url: String(firstExtra.url), size: 0 };
+      }
+    }
+    return picked ? { name: String(picked.name), url: String(picked.browser_download_url), size: Number(picked.size || 0) } : null;
+  }
+
+  function formatToolDirectoryCardData(feed, release) {
+    const title = String((feed && feed.title) || (feed && feed.repo) || (feed && feed.id) || "Tool").replace(/\s+Update$/i, "");
+    const repoSlug = String((feed && feed.repo) || "");
+    const tag = release && release.tag_name ? String(release.tag_name) : "Latest releases";
+    const pubDate = release && (release.published_at || release.created_at) ? String(release.published_at || release.created_at).slice(0, 10) : "";
+    const fallbackUrl = repoSlug ? `https://github.com/${repoSlug}/releases` : "";
+    const rawRelUrl = release && /^https?:\/\//i.test(String(release.html_url || "")) ? String(release.html_url) : fallbackUrl;
+    const dl = release ? pickToolDownloadAsset(feed, release) : null;
+    return {
+      id: String((feed && feed.id) || title),
+      title,
+      repo: repoSlug,
+      version: tag,
+      date: pubDate,
+      releaseUrl: rawRelUrl,
+      downloadName: dl ? dl.name : "",
+      downloadUrl: dl ? dl.url : "",
+      downloadSize: dl && dl.size > 0 ? fmtMiB(dl.size) : "",
+    };
+  }
+
   function fmtMiB(bytes) {
     if (!bytes || bytes <= 0) return "0 MiB";
     return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
@@ -869,6 +948,10 @@
     recommendWizardRelease,
     formatSignedDelta,
     buildReleaseComparison,
+    FALLBACK_DIRECTORY_TOOLS,
+    selectDirectoryFeeds,
+    pickToolDownloadAsset,
+    formatToolDirectoryCardData,
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -979,6 +1062,10 @@
   let catalogLoading = false;
   let loadedSourcesData = null;
   let loadedPresetsData = FALLBACK_PRESETS;
+  let toolsLoaded = false;
+  let toolsLoading = false;
+  const TOOLS_CACHE_KEY = "kb_hub_tools_cache_v1";
+  const TOOLS_CACHE_TTL_MS = 30 * 60 * 1000;
 
   function syncUrlState() {
     try {
@@ -1023,7 +1110,7 @@
     if (cmpA) compareTagA = cmpA;
     if (cmpB) compareTagB = cmpB;
     const tab = (params.get("tab") || "").trim().toLowerCase();
-    if (tab === "wizard" || tab === "compare" || tab === "stats" || tab === "composer" || tab === "catalog") {
+    if (tab === "wizard" || tab === "compare" || tab === "stats" || tab === "composer" || tab === "catalog" || tab === "tools") {
       activeTab = tab;
     }
   }
@@ -2380,15 +2467,135 @@
     }
   }
 
+  function renderToolsDirectoryCards(items, updatedIso = "") {
+    const grid = document.getElementById("tools-grid");
+    const statusEl = document.getElementById("tools-status");
+    if (!grid) return;
+    grid.textContent = "";
+    for (const item of items) {
+      const c = document.createElement("div");
+      c.className = "mini-card tool-card";
+
+      const head = document.createElement("div");
+      head.className = "mini-card-head";
+      const nm = document.createElement("span");
+      nm.className = "mini-rom";
+      nm.textContent = item.title;
+      head.appendChild(nm);
+      const ver = document.createElement("span");
+      ver.className = "mini-date";
+      ver.textContent = item.date ? `${item.version} · ${item.date}` : item.version;
+      head.appendChild(ver);
+      c.appendChild(head);
+
+      const repoLine = document.createElement("div");
+      repoLine.className = "mini-tag";
+      repoLine.textContent = item.repo || "-";
+      c.appendChild(repoLine);
+
+      if (item.downloadName) {
+        const dlInfo = document.createElement("div");
+        dlInfo.className = "asset-size";
+        dlInfo.textContent = item.downloadSize ? `${item.downloadName} (${item.downloadSize})` : item.downloadName;
+        c.appendChild(dlInfo);
+      }
+
+      const acts = document.createElement("div");
+      acts.className = "asset-actions";
+      if (item.downloadUrl) {
+        acts.appendChild(createLink("Download", item.downloadUrl, true));
+        acts.appendChild(createButton("QR", () => openQrModal(item.downloadName || item.title, item.downloadUrl)));
+      }
+      if (item.releaseUrl) {
+        acts.appendChild(createLink("Release", item.releaseUrl, !item.downloadUrl));
+      }
+      c.appendChild(acts);
+      grid.appendChild(c);
+    }
+    if (statusEl) {
+      const liveCount = items.filter((i) => i.downloadUrl).length;
+      const whenLabel = updatedIso ? ` · cached ${updatedIso.slice(0, 16).replace("T", " ")} UTC` : "";
+      statusEl.textContent = `Showing ${items.length} curated tools (${liveCount} direct downloads resolved${whenLabel}).`;
+    }
+  }
+
+  async function loadToolsDirectory(force = false) {
+    if (toolsLoading || (toolsLoaded && !force)) return;
+    const statusEl = document.getElementById("tools-status");
+    if (!force) {
+      try {
+        const rawCache = window.localStorage.getItem(TOOLS_CACHE_KEY);
+        if (rawCache) {
+          const parsed = JSON.parse(rawCache);
+          if (parsed && parsed.repo === repo && Array.isArray(parsed.items) && Date.now() - Number(parsed.ts || 0) < TOOLS_CACHE_TTL_MS) {
+            renderToolsDirectoryCards(parsed.items, parsed.updatedIso || "");
+            toolsLoaded = true;
+            return;
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    toolsLoading = true;
+    if (statusEl) statusEl.textContent = "Fetching latest upstream releases...";
+    try {
+      let feeds = FALLBACK_DIRECTORY_TOOLS;
+      try {
+        const cfgResp = await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/config/news-feeds.json`);
+        if (cfgResp.ok) {
+          feeds = selectDirectoryFeeds(await cfgResp.json());
+        }
+      } catch {
+        // keep fallback directory list
+      }
+
+      const items = [];
+      for (const feed of feeds) {
+        let rel = null;
+        try {
+          const ep = feed.include_prerelease
+            ? `https://api.github.com/repos/${feed.repo}/releases?per_page=4`
+            : `https://api.github.com/repos/${feed.repo}/releases/latest`;
+          const rResp = await fetch(ep, { headers: { Accept: "application/vnd.github+json" } });
+          if (rResp.ok) {
+            const payload = await rResp.json();
+            if (Array.isArray(payload)) {
+              rel = payload.find((r) => r && !r.draft) || null;
+            } else if (payload && typeof payload === "object" && payload.tag_name) {
+              rel = payload;
+            }
+          }
+        } catch {
+          rel = null;
+        }
+        items.push(formatToolDirectoryCardData(feed, rel));
+      }
+
+      const nowIso = new Date().toISOString();
+      renderToolsDirectoryCards(items, nowIso);
+      toolsLoaded = true;
+      try {
+        window.localStorage.setItem(TOOLS_CACHE_KEY, JSON.stringify({ repo, ts: Date.now(), updatedIso: nowIso, items }));
+      } catch {
+        // ignore quota errors
+      }
+    } finally {
+      toolsLoading = false;
+    }
+  }
+
   function switchTab(tab, updateUrl = true) {
     activeTab = tab;
-    for (const key of ["releases", "wizard", "compare", "stats", "composer", "catalog"]) {
+    for (const key of ["releases", "wizard", "compare", "stats", "composer", "catalog", "tools"]) {
       const btn = document.getElementById(`tab-${key}`);
       const panel = document.getElementById(`panel-${key}`);
       if (btn) btn.classList.toggle("active", tab === key);
       if (panel) panel.classList.toggle("hidden", tab !== key);
     }
     if (tab === "composer" || tab === "catalog") loadCatalog();
+    if (tab === "tools") loadToolsDirectory(false);
     if (tab === "stats") renderBuildStats();
     if (tab === "wizard") renderWizard();
     if (tab === "compare") {
@@ -2404,6 +2611,8 @@
   document.getElementById("tab-stats").addEventListener("click", () => switchTab("stats"));
   document.getElementById("tab-composer").addEventListener("click", () => switchTab("composer"));
   document.getElementById("tab-catalog").addEventListener("click", () => switchTab("catalog"));
+  document.getElementById("tab-tools").addEventListener("click", () => switchTab("tools"));
+  document.getElementById("tools-refresh-btn").addEventListener("click", () => loadToolsDirectory(true));
 
   document.getElementById("share-filter-btn").addEventListener("click", () => {
     syncUrlState();

@@ -588,6 +588,18 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
             with self.assertRaisesRegex(validate_mod.ValidationError, "max_commits_per_post"):
                 validate_mod.validate_news_feeds(bad)
 
+            cfg_bad_act_type = copy.deepcopy(cfg)
+            cfg_bad_act_type["feeds"][0]["admin_build_actions"] = "build-aospa"
+            bad.write_text(json.dumps(cfg_bad_act_type), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "admin_build_actions"):
+                validate_mod.validate_news_feeds(bad)
+
+            cfg_bad_act_val = copy.deepcopy(cfg)
+            cfg_bad_act_val["feeds"][0]["admin_build_actions"] = ["unknown-action"]
+            bad.write_text(json.dumps(cfg_bad_act_val), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "admin_build_actions"):
+                validate_mod.validate_news_feeds(bad)
+
         # Protect telegram-news-state everywhere.
         self.assertIn("telegram-news-state", pr.DEFAULT_PROTECTED_TAGS)
         self.assertIn("telegram-news-state", tcm.PROTECTED_INTERNAL_TAGS)
@@ -1376,6 +1388,224 @@ class TestNewsFeedBotWorker(unittest.TestCase):
                     "scheduled_trigger": "true",
                 },
             )
+
+    def test_error_threshold_alert_admin_build_actions_and_worker_cron_alerts(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cfg_path = tmp / "news.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "defaults": {"max_posts_per_run": 1, "auto_directory": False},
+                        "feeds": [
+                            {
+                                "id": "aospa-kernel",
+                                "type": "github_commits",
+                                "repo": "aospa-shadedark/android_kernel_xiaomi_sm8450",
+                                "branch": "calcite",
+                                "title": "AOSPA Kernel Update",
+                                "enabled": True,
+                                "group_commits": True,
+                                "hashtags": ["#AOSPA"],
+                                "admin_build_actions": ["build-aospa", "build-aospa-lkm", "preflight-aospa"],
+                            },
+                            {
+                                "id": "aospa-modules",
+                                "type": "github_commits",
+                                "repo": "aospa-shadedark/android_kernel_xiaomi_sm8450-modules",
+                                "branch": "calcite",
+                                "title": "AOSPA Modules Update",
+                                "enabled": True,
+                                "group_commits": True,
+                                "hashtags": ["#AOSPA"],
+                                "admin_build_actions": ["build-aospa", "build-aospa-lkm"],
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            store = nf.FileStateStore(tmp / "state.json")
+            store.save(
+                {
+                    "v": 1,
+                    "feeds": {
+                        "aospa-kernel": {"seen_ids": ["gh:calcite:old001"]},
+                        "aospa-modules": {"seen_ids": ["gh:calcite:oldmod1"]},
+                    },
+                }
+            )
+
+            fail_mode = {"fail": True}
+            sent_payloads: list[dict[str, Any]] = []
+
+            def api_get(url: str, headers=None) -> bytes:
+                if fail_mode["fail"]:
+                    raise RuntimeError("simulated upstream 503")
+                if "sm8450-modules" in url:
+                    return json.dumps(
+                        [
+                            {
+                                "sha": "b2c3d4e5f6071234",
+                                "commit": {
+                                    "message": "techpack: sync audio",
+                                    "author": {"name": "dev", "date": "2026-12-16T01:00:00Z"},
+                                },
+                                "html_url": "https://github.com/aospa-shadedark/android_kernel_xiaomi_sm8450-modules/commit/b2c3d4e5f6",
+                            }
+                        ]
+                    ).encode("utf-8")
+                return json.dumps(
+                    [
+                        {
+                            "sha": "a1b2c3d4e5f60123",
+                            "commit": {
+                                "message": "defconfig: update calcite",
+                                "author": {"name": "dev", "date": "2026-12-16T01:05:00Z"},
+                            },
+                            "html_url": "https://github.com/aospa-shadedark/android_kernel_xiaomi_sm8450/commit/a1b2c3d4e5",
+                        }
+                    ]
+                ).encode("utf-8")
+
+            def tg_post(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+                sent_payloads.append({"url": url, "payload": payload})
+                return {"ok": True, "result": {"message_id": len(sent_payloads)}}
+
+            # Runs 1 & 2 fail below threshold (3): no Admin DM yet.
+            for expected_err_cnt in (1, 2):
+                r = nf.run_news_feed(
+                    config_path=cfg_path,
+                    state_store=store,
+                    feed_filter="aospa-kernel",
+                    bot_token="123:TOK",
+                    targets=[("@chan", "")],
+                    admin_chat_id="99999",
+                    error_alert_threshold=3,
+                    api_getter=api_get,
+                    tg_poster=tg_post,
+                    post_delay=0,
+                )
+                self.assertEqual(r["error_alerts"], [])
+                self.assertEqual(store.load()["feeds"]["aospa-kernel"]["consecutive_errors"], expected_err_cnt)
+
+            self.assertEqual([p for p in sent_payloads if str(p["payload"].get("chat_id")) == "99999"], [])
+
+            # Run 3 hits threshold=3: sends 1x Admin DM.
+            r3 = nf.run_news_feed(
+                config_path=cfg_path,
+                state_store=store,
+                feed_filter="aospa-kernel",
+                bot_token="123:TOK",
+                targets=[("@chan", "")],
+                admin_chat_id="99999",
+                error_alert_threshold=3,
+                api_getter=api_get,
+                tg_poster=tg_post,
+                post_delay=0,
+            )
+            self.assertEqual(len(r3["error_alerts"]), 1)
+            dm_errs = [p for p in sent_payloads if str(p["payload"].get("chat_id")) == "99999"]
+            self.assertEqual(len(dm_errs), 1)
+            self.assertIn("aospa-kernel", dm_errs[0]["payload"]["text"])
+            self.assertIsNone(EMOJI_RE.search(dm_errs[0]["payload"]["text"]))
+
+            # Run 4 continues failing while already alerted: no duplicate DM.
+            r4 = nf.run_news_feed(
+                config_path=cfg_path,
+                state_store=store,
+                feed_filter="aospa-kernel",
+                bot_token="123:TOK",
+                targets=[("@chan", "")],
+                admin_chat_id="99999",
+                error_alert_threshold=3,
+                api_getter=api_get,
+                tg_poster=tg_post,
+                post_delay=0,
+            )
+            self.assertEqual(r4["error_alerts"], [])
+            dm_errs_after = [p for p in sent_payloads if str(p["payload"].get("chat_id")) == "99999"]
+            self.assertEqual(len(dm_errs_after), 1)
+
+            # Run 5 recovers both feeds: resets consecutive_errors and sends ONE combined Admin build-action DM.
+            sent_payloads.clear()
+            fail_mode["fail"] = False
+            r5 = nf.run_news_feed(
+                config_path=cfg_path,
+                state_store=store,
+                bot_token="123:TOK",
+                targets=[("@chan", "")],
+                admin_chat_id="99999",
+                error_alert_threshold=3,
+                api_getter=api_get,
+                tg_poster=tg_post,
+                post_delay=0,
+            )
+            self.assertTrue(r5["admin_action_sent"])
+            recovered_state = store.load()["feeds"]["aospa-kernel"]
+            self.assertEqual(recovered_state["consecutive_errors"], 0)
+            self.assertFalse(recovered_state["error_alerted"])
+
+            admin_dms = [p["payload"] for p in sent_payloads if str(p.get("payload", {}).get("chat_id")) == "99999"]
+            self.assertEqual(len(admin_dms), 1)
+            self.assertIsNone(EMOJI_RE.search(admin_dms[0]["text"]))
+            btns = [btn for row in admin_dms[0]["reply_markup"]["inline_keyboard"] for btn in row]
+            cbs = [b["callback_data"] for b in btns]
+            self.assertEqual(len(cbs), len(set(cbs)), f"Expected deduplicated callback buttons: {cbs}")
+            for cb in cbs:
+                self.assertLessEqual(len(cb.encode("utf-8")), 64)
+            self.assertIn("preset:ask:aospa-daily", cbs)
+            self.assertIn("lkm:go:calcite:latest", cbs)
+            self.assertIn("cl:pf:aospa-shadedark", cbs)
+
+        if NODE:
+            cfg = json.loads((ROOT / "config" / "news-feeds.json").read_text(encoding="utf-8"))
+            node_out = subprocess.run(
+                [
+                    NODE,
+                    "--input-type=module",
+                    "-e",
+                    f"""
+                    import {{ summarizeNewsState, handleScheduledCron }} from './bot/worker.js';
+                    const feeds = {json.dumps(cfg['feeds'])};
+                    const diagView = summarizeNewsState(null, feeds, 'tekocheng/kernel-builder', '', {{ stateFound: false, releaseCount: 5 }});
+
+                    const calls = [];
+                    globalThis.fetch = async (url, init) => {{
+                      const body = init && init.body ? JSON.parse(init.body) : null;
+                      calls.push({{ url: String(url), method: (init && init.method) || 'GET', body }});
+                      if (String(url).includes('/actions/workflows/news-feed.yml/runs')) {{
+                        return new Response(JSON.stringify({{ workflow_runs: [] }}), {{
+                          status: 200,
+                          headers: {{ 'github-authentication-token-expiration': '2026-12-22 02:17:00 UTC' }},
+                        }});
+                      }}
+                      if (String(url).includes('/dispatches')) {{
+                        return new Response('Forbidden', {{ status: 403 }});
+                      }}
+                      return new Response(JSON.stringify({{ ok: true, result: {{ message_id: 1 }} }}), {{ status: 200 }});
+                    }};
+                    const nowMs = Date.parse('2026-12-16T02:17:00Z');
+                    const cronRes = await handleScheduledCron(
+                      {{ cron: '17 */2 * * *' }},
+                      {{ TELEGRAM_BOT_TOKEN: '123:TOK', ALLOWED_USER_IDS: '777', GH_TOKEN: 'ghp_x', GH_REPO: 'tekocheng/kernel-builder' }},
+                      nowMs
+                    );
+                    console.log(JSON.stringify({{ diagView, cronRes, calls }}));
+                    """,
+                ],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            parsed = json.loads(node_out.stdout)
+            self.assertIn("draft state hidden", parsed["diagView"]["text"])
+            self.assertFalse(parsed["cronRes"]["ok"])
+            tg_msgs = [c["body"]["text"] for c in parsed["calls"] if "/sendMessage" in c["url"]]
+            self.assertEqual(len(tg_msgs), 2)
+            self.assertTrue(any("Token Expiry Alert" in m for m in tg_msgs))
+            self.assertTrue(any("Worker Cron dispatch failed" in m for m in tg_msgs))
 
 
 if __name__ == "__main__":

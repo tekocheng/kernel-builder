@@ -2,8 +2,8 @@ name: Check SUSFS Stable Updates
 
 on:
   schedule:
-    - cron: "0 5 * * *"
-    - cron: "0 17 * * *"
+    - cron: "23 5 * * *"
+    - cron: "23 17 * * *"
   workflow_dispatch:
     inputs:
       notify_always:
@@ -128,7 +128,7 @@ jobs:
 
   check-upstream:
     name: Monitor upstream toolchains, sources & Melt releases
-    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') || (github.event_name != 'schedule' && inputs.check_upstream) }}
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '23 5 * * *') || (github.event_name != 'schedule' && inputs.check_upstream) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -175,6 +175,24 @@ jobs:
             --send-telegram \
             --run-url "${RUN_URL}" \
             "${extra_args[@]}"
+
+      - name: Check CORE_REPO_TOKEN expiration
+        env:
+          CORE_REPO_TOKEN: ${{ secrets.CORE_REPO_TOKEN }}
+          CORE_REPO: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/check_token_expiry.py \
+            --token-env CORE_REPO_TOKEN \
+            --label CORE_REPO_TOKEN \
+            --repo "${CORE_REPO}" \
+            --warn-days 14 \
+            --step-summary "${GITHUB_STEP_SUMMARY}" \
+            --send-telegram \
+            --run-url "${RUN_URL}"
 
   dispatch-lkm-autobuild:
     name: Dispatch AOSPA LKM auto-build on new triple
@@ -223,7 +241,7 @@ jobs:
 
   check-nomount-managers:
     name: Monitor NoMount stable & root manager health
-    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 5 * * *') || (github.event_name != 'schedule' && inputs.check_upstream) }}
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '23 5 * * *') || (github.event_name != 'schedule' && inputs.check_upstream) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

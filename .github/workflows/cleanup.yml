@@ -2,7 +2,7 @@ name: Cleanup runs & stale caches
 
 on:
   schedule:
-    - cron: "0 4 * * *"
+    - cron: "13 4 * * *"
   workflow_dispatch:
     inputs:
       keep_latest:

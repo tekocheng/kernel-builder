@@ -8,7 +8,7 @@
  *   TELEGRAM_BOT_TOKEN      - Bot token from @BotFather (Secret)
  *   TELEGRAM_WEBHOOK_SECRET - Random secret passed to Telegram setWebhook (Secret)
  *   ALLOWED_USER_IDS        - Comma-separated numeric Telegram user IDs (Secret/Var)
- *   GH_TOKEN                - GitHub Fine-Grained PAT with Actions: Read & write + Contents: Read-only (or Contents: Read & write for /drafts delete & /verify) (Secret)
+ *   GH_TOKEN                - GitHub Fine-Grained PAT with Actions: Read & write + Contents: Read & write (for drafts, /news state, /verify, /yank) (Secret)
  * Optional Variables:
  *   GH_REPO                 - "owner/repo" (default: "tekocheng/kernel-builder")
  *   GH_REF                  - Branch to dispatch on (default: "main")
@@ -471,6 +471,18 @@ export const OPS_ACTIONS = [
       seed_only: "false",
     },
   },
+  {
+    id: "state-backup",
+    label: "State Backup",
+    summary: "Export internal draft states (telegram-news-state & channel-state) with SHA-256",
+    workflow: "state-backup.yml",
+    inputs: {
+      action: "backup",
+      backup_run_id: "",
+      scope: "all",
+      dry_run: "false",
+    },
+  },
 ];
 
 export const HEALTH_WORKFLOW_NAMES = [
@@ -478,6 +490,7 @@ export const HEALTH_WORKFLOW_NAMES = [
   "Check SUSFS Stable Updates",
   "Weekly Upstream Digest",
   "Telegram News Feed",
+  "State Backup & Restore",
   "Cleanup runs & stale caches",
   "Deploy Telegram Bot",
   "Validate Builder",
@@ -547,7 +560,27 @@ function healthStatusTag(run) {
   return String(run.conclusion || run.status || "UNKNOWN").toUpperCase();
 }
 
-export function summarizeHealth(runs, rateLimit, repo) {
+export function parseTokenExpiryHeader(rawHeader, nowMs = Date.now()) {
+  const raw = String(rawHeader || "").trim();
+  if (!raw) return null;
+  let norm = raw;
+  const ghMatch = raw.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})\s*UTC$/i);
+  if (ghMatch) {
+    norm = `${ghMatch[1]}T${ghMatch[2]}Z`;
+  }
+  const ts = Date.parse(norm);
+  if (!Number.isFinite(ts)) return null;
+  const daysLeft = Math.floor((ts - nowMs) / 86400000);
+  const status = daysLeft < 0 ? "expired" : daysLeft <= 14 ? "expiring" : "ok";
+  return {
+    raw,
+    isoDate: new Date(ts).toISOString().slice(0, 10),
+    daysLeft,
+    status,
+  };
+}
+
+export function summarizeHealth(runs, rateLimit, repo, tokenExpiry = null) {
   const list = Array.isArray(runs) ? runs : [];
   const latestByName = new Map();
   for (const run of list) {
@@ -572,6 +605,15 @@ export function summarizeHealth(runs, rateLimit, repo) {
     lines.push(`GitHub API Core: <code>${core.remaining}/${core.limit}</code> (resets ${escapeHtml(resetUtc)})`);
   } else {
     lines.push("GitHub API Core: unavailable");
+  }
+  if (tokenExpiry && tokenExpiry.isoDate) {
+    const tag =
+      tokenExpiry.status === "expired"
+        ? `EXPIRED (${tokenExpiry.isoDate})`
+        : tokenExpiry.status === "expiring"
+          ? `EXPIRING in ${tokenExpiry.daysLeft}d (${tokenExpiry.isoDate})`
+          : `${tokenExpiry.daysLeft}d left (${tokenExpiry.isoDate})`;
+    lines.push(`GH_TOKEN Expiry: <code>${escapeHtml(tag)}</code>`);
   }
   return {
     text: lines.join("\n"),
@@ -602,9 +644,14 @@ async function renderHealthMessage(env) {
       },
     };
   }
+  const expHdr =
+    (runsRes.headers && runsRes.headers.get("github-authentication-token-expiration")) ||
+    (rateRes && rateRes.headers && rateRes.headers.get("github-authentication-token-expiration")) ||
+    "";
+  const tokenExpiry = parseTokenExpiryHeader(expHdr);
   const runsData = await runsRes.json();
   const rateData = rateRes && rateRes.ok ? await rateRes.json().catch(() => null) : null;
-  return summarizeHealth(runsData.workflow_runs || [], rateData, repo);
+  return summarizeHealth(runsData.workflow_runs || [], rateData, repo, tokenExpiry);
 }
 
 function fmtDuration(startIso, endIso) {
@@ -805,16 +852,20 @@ export function verifyWebhookSecret(request, env) {
   return timingSafeEqual(provided, expected);
 }
 
-export function isAllowedUser(userId, env) {
-  const raw = String(env.ALLOWED_USER_IDS || "").trim();
-  if (!raw || userId === undefined || userId === null) return false;
-  const target = String(userId).trim();
-  if (!/^\d+$/.test(target)) return false;
-  const allowed = raw
+export function getAllowedUserIds(env) {
+  const raw = String((env && env.ALLOWED_USER_IDS) || "").trim();
+  if (!raw) return [];
+  return raw
     .split(/[\s,;]+/)
     .map((s) => s.trim())
     .filter((s) => /^\d+$/.test(s));
-  return allowed.includes(target);
+}
+
+export function isAllowedUser(userId, env) {
+  if (userId === undefined || userId === null) return false;
+  const target = String(userId).trim();
+  if (!/^\d+$/.test(target)) return false;
+  return getAllowedUserIds(env).includes(target);
 }
 
 function defaultState(kind) {
@@ -3397,6 +3448,7 @@ function helpText() {
     "- /changelog [rom] — Live upstream commits since last release + risk level + [Build Now]",
     "- /compat <uname> — Match uname -r against compatible kernel & AOSPA LKM releases",
     "- /promote <tag> [dry] — Promote draft/beta release to stable & publish ZIP to channel",
+    "- /yank <tag> [reason] [--announce] [dry] — Pull published release back to draft & prune index",
     "- /channel — Inspect live pinned channel index slots and manage promoted posts",
     "- /news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>] — Automated news feeds & pinned directory",
     "- /announce <channel|news> [--silent] <message> — 2-step preview & publish announcement",
@@ -3935,7 +3987,82 @@ export function extractAnnounceFromPreviewMessage(msg) {
   return "";
 }
 
-export function summarizeNewsState(state, feeds, repo, focusFeedId = "") {
+export function parseYankCommand(rest) {
+  const raw = String(rest || "").trim();
+  if (!raw) {
+    return { error: "Format: /yank <tag> [reason] [--announce] [dry]" };
+  }
+  const tokens = raw.split(/\s+/);
+  const tag = tokens.shift() || "";
+  if (!/^[A-Za-z0-9._-]+$/.test(tag) || isProtectedInternalTag(tag) || tag.toLowerCase() === "latest") {
+    return { error: `Invalid or protected release tag '${tag}'.` };
+  }
+  let announce = false;
+  let dry = false;
+  const reasonParts = [];
+  for (const tok of tokens) {
+    const low = tok.toLowerCase();
+    if (low === "--announce" || low === "announce") {
+      announce = true;
+    } else if (low === "--dry" || low === "dry") {
+      dry = true;
+    } else {
+      reasonParts.push(tok);
+    }
+  }
+  let reason = stripNewsEmojis(reasonParts.join(" ")).replace(/[ \t]{2,}/g, " ").trim();
+  if (!reason) reason = "Pulled by maintainer";
+  if (reason.length > 200) reason = reason.slice(0, 197).trimEnd() + "...";
+  return { tag, announce, dry, reason };
+}
+
+export function renderYankConfirm(parsed) {
+  const modeLabel = parsed.dry ? "dry-run (preview only)" : "live (revert to draft + prune index)";
+  const advLabel = parsed.announce ? "yes (post pull notice to channel)" : "no (silent)";
+  return {
+    text: [
+      "<b>Confirm Release Yank</b>",
+      `Tag: <code>${escapeHtml(parsed.tag)}</code>`,
+      `Mode: <code>${escapeHtml(modeLabel)}</code>`,
+      `Channel notice: <code>${escapeHtml(advLabel)}</code>`,
+      "",
+      `<pre>${escapeHtml(parsed.reason)}</pre>`,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Confirm Yank", callback_data: `yank:go:${parsed.announce ? "1" : "0"}:${parsed.dry ? "1" : "0"}` },
+          { text: "Cancel", callback_data: "yank:cancel" },
+        ],
+      ],
+    },
+  };
+}
+
+export function extractYankFromPreviewMessage(msg) {
+  const rawText = String((msg && msg.text) || "");
+  const entities = Array.isArray(msg && msg.entities) ? msg.entities : [];
+  const pre = entities.find((e) => e && e.type === "pre" && typeof e.offset === "number" && typeof e.length === "number");
+  let reason = pre ? rawText.slice(pre.offset, pre.offset + pre.length).trim() : "";
+
+  const plainText = rawText
+    .replace(/<\/?(?:b|code|pre|i|u|s|a)(?:\s+[^>]*)?>/gi, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&");
+
+  const mTag = plainText.match(/^Tag:\s*([A-Za-z0-9._-]+)$/m);
+  const tag = mTag ? mTag[1].trim() : "";
+  if (!reason) {
+    const splitIdx = plainText.indexOf("\n\n");
+    if (splitIdx !== -1) reason = plainText.slice(splitIdx + 2).trim();
+  }
+  return { tag, reason: reason || "Pulled by maintainer" };
+}
+
+export function summarizeNewsState(state, feeds, repo, focusFeedId = "", meta = {}) {
   const feedList = Array.isArray(feeds) ? feeds.filter((f) => f && f.id) : [];
   const stateFeeds = state && state.feeds && typeof state.feeds === "object" ? state.feeds : {};
   const mutedSet = new Set(Array.isArray(state && state.muted_feeds) ? state.muted_feeds.map((x) => String(x).toLowerCase()) : []);
@@ -4004,6 +4131,9 @@ export function summarizeNewsState(state, feeds, repo, focusFeedId = "") {
     `Feeds: ${feedList.length} configured (${enabledCount} active${mutedSet.size ? `, ${mutedSet.size} muted` : ""})`,
     `Tools Directory: <code>${dirCount > 0 ? `pinned (${dirCount} target)` : "not created yet"}</code>`,
     `Updated: <code>${escapeHtml((state && state.updated_at) || "not seeded yet")}</code>`,
+    ...(meta && meta.stateFound === false && Number(meta.releaseCount || 0) > 0
+      ? ["Note: <code>draft state hidden (grant GH_TOKEN Contents: Read &amp; write)</code>"]
+      : []),
     "",
   ];
   for (const cfg of feedList) {
@@ -4052,8 +4182,11 @@ async function fetchNewsContext(env) {
   ]);
 
   let state = { v: 1, updated_at: "", feeds: {} };
+  let stateFound = false;
+  let releaseCount = 0;
   if (relPage1.ok) {
     let releases = await relPage1.json();
+    releaseCount = Array.isArray(releases) ? releases.length : 0;
     let found = Array.isArray(releases)
       ? releases.find((r) => r && String(r.tag_name || "").trim().toLowerCase() === NEWS_STATE_TAG)
       : null;
@@ -4066,10 +4199,11 @@ async function fetchNewsContext(env) {
         : null;
     }
     if (found) {
+      stateFound = true;
       state = parseNewsStateFromReleases([found]);
     }
   } else {
-    return { ok: false, status: relPage1.status, state: null, feeds: [], repo };
+    return { ok: false, status: relPage1.status, state: null, feeds: [], repo, stateFound: false, releaseCount: 0 };
   }
 
   let feeds = [];
@@ -4086,7 +4220,7 @@ async function fetchNewsContext(env) {
     }
   }
 
-  return { ok: true, status: 200, state, feeds, repo };
+  return { ok: true, status: 200, state, feeds, repo, stateFound, releaseCount };
 }
 
 async function renderNewsMessage(env, feedId = "") {
@@ -4097,7 +4231,10 @@ async function renderNewsMessage(env, feedId = "") {
       reply_markup: { inline_keyboard: [[{ text: "Retry", callback_data: "news:view" }]] },
     };
   }
-  return summarizeNewsState(ctx.state, ctx.feeds, ctx.repo, feedId);
+  return summarizeNewsState(ctx.state, ctx.feeds, ctx.repo, feedId, {
+    stateFound: ctx.stateFound,
+    releaseCount: ctx.releaseCount,
+  });
 }
 
 export function parseEditCaptionCommand(rest) {
@@ -5489,6 +5626,22 @@ async function handleMessage(msg, env) {
       return;
     }
 
+    if (cmd === "yank") {
+      const parsed = parseYankCommand(rest);
+      if (!parsed || parsed.error) {
+        await tgApi(env, "sendMessage", { ...replyBase, text: `Error: ${parsed ? parsed.error : "Invalid command."}` });
+        return;
+      }
+      const confirmView = renderYankConfirm(parsed);
+      await tgApi(env, "sendMessage", {
+        ...replyBase,
+        text: confirmView.text,
+        parse_mode: confirmView.parse_mode,
+        reply_markup: confirmView.reply_markup,
+      });
+      return;
+    }
+
     if (cmd === "logs" || cmd === "log") {
       const view = await renderLogsMessage(env, rest);
       await tgApi(env, "sendMessage", {
@@ -6086,6 +6239,52 @@ async function handleCallback(cb, env) {
       }
     }
 
+    if (data.startsWith("yank:")) {
+      if (data === "yank:cancel") {
+        await tgApi(env, "editMessageText", { ...editBase, text: "Release yank cancelled." });
+        await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Cancelled" });
+        return;
+      }
+      if (data.startsWith("yank:go:")) {
+        const parts = data.split(":");
+        const announceFlag = parts[2] === "1" ? "true" : "false";
+        const dryFlag = parts[3] === "1" ? "true" : "false";
+        const extracted = extractYankFromPreviewMessage(msg);
+        if (!extracted.tag || !/^[A-Za-z0-9._-]+$/.test(extracted.tag) || isProtectedInternalTag(extracted.tag)) {
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Could not read release tag.", show_alert: true });
+          return;
+        }
+        const dispatched = await dispatchWorkflow(env, {
+          workflow: "channel-manager.yml",
+          label: `Yank ${extracted.tag}`,
+          inputs: {
+            action: "yank-release",
+            tag: extracted.tag,
+            note: extracted.reason,
+            clear_note: "false",
+            slot: "",
+            announce_yank: announceFlag,
+            dry_run: dryFlag,
+          },
+        });
+        if (dispatched.ok) {
+          await tgApi(env, "editMessageText", {
+            ...editBase,
+            text: `Release yank started for ${extracted.tag} (${dryFlag === "true" ? "dry-run" : "live"}).\nWorkflow: channel-manager.yml`,
+            reply_markup: { inline_keyboard: [[{ text: "Open Actions", url: dispatched.actionsUrl }]] },
+          });
+          await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: `Yanking ${extracted.tag}...` });
+        } else {
+          await tgApi(env, "answerCallbackQuery", {
+            callback_query_id: cb.id,
+            text: `Failed: ${String(dispatched.error || "unknown").slice(0, 140)}`,
+            show_alert: true,
+          });
+        }
+        return;
+      }
+    }
+
     if (data.startsWith("promote:")) {
       const firstColon = data.indexOf(":");
       const secondColon = data.indexOf(":", firstColon + 1);
@@ -6287,7 +6486,8 @@ async function handleCallback(cb, env) {
       const parts = data.split(":");
       const branch = String(parts[2] || "").trim().toLowerCase();
       const triple = String(parts[3] || "").trim().toLowerCase();
-      if (!LKM_BRANCHES.includes(branch) || !/^[0-9a-f]{7,12}-m[0-9a-f]{6,12}-d[0-9a-f]{6,12}$/.test(triple)) {
+      const validTriple = triple === "latest" || /^[0-9a-f]{7,12}-m[0-9a-f]{6,12}-d[0-9a-f]{6,12}$/.test(triple);
+      if (!LKM_BRANCHES.includes(branch) || !validTriple) {
         await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Invalid AOSPA LKM branch or triple.", show_alert: true });
         return;
       }
@@ -6298,7 +6498,7 @@ async function handleCallback(cb, env) {
           source_branch: branch,
           ksu_variant: "All",
           include_nomount: "true",
-          kernel_ref: triple,
+          kernel_ref: triple === "latest" ? "" : triple,
           draft_release: "true",
         },
       });
@@ -7074,6 +7274,23 @@ async function handleCallback(cb, env) {
   }
 }
 
+async function notifyAdminCronAlert(env, text) {
+  const token = String((env && env.TELEGRAM_BOT_TOKEN) || "").trim();
+  const adminIds = getAllowedUserIds(env);
+  if (!token || adminIds.length === 0 || !String(text || "").trim()) return;
+  for (const chatId of adminIds) {
+    try {
+      await tgApi(env, "sendMessage", {
+        chat_id: chatId,
+        text: stripNewsEmojis(text),
+        disable_web_page_preview: true,
+      });
+    } catch {
+      // ignore alert delivery failure inside cron
+    }
+  }
+}
+
 export async function handleScheduledCron(event, env, nowMs = Date.now()) {
   if (!env || !String(env.GH_TOKEN || "").trim()) {
     return { ok: false, skipped: true, reason: "missing GH_TOKEN" };
@@ -7083,11 +7300,14 @@ export async function handleScheduledCron(event, env, nowMs = Date.now()) {
   }
 
   const repo = repoFromEnv(env);
+  let tokenExpiry = null;
   try {
     const runsRes = await ghFetch(
       env,
       `/repos/${repo}/actions/workflows/news-feed.yml/runs?per_page=3`
     );
+    const expHdr = runsRes.headers && runsRes.headers.get("github-authentication-token-expiration");
+    tokenExpiry = parseTokenExpiryHeader(expHdr, nowMs);
     if (runsRes.ok) {
       const data = await runsRes.json();
       const runs = Array.isArray(data && data.workflow_runs) ? data.workflow_runs : [];
@@ -7112,6 +7332,13 @@ export async function handleScheduledCron(event, env, nowMs = Date.now()) {
     // Fail open if run-history pre-check fails transiently.
   }
 
+  if (tokenExpiry && (tokenExpiry.status === "expiring" || tokenExpiry.status === "expired") && new Date(nowMs).getUTCHours() === 2) {
+    await notifyAdminCronAlert(
+      env,
+      `Token Expiry Alert (${repo})\nGH_TOKEN ${tokenExpiry.status.toUpperCase()}: ${tokenExpiry.daysLeft < 0 ? "already expired" : `${tokenExpiry.daysLeft} day(s) remaining`} (expires ${tokenExpiry.isoDate} UTC).`
+    );
+  }
+
   const dispatched = await dispatchWorkflow(env, {
     workflow: "news-feed.yml",
     inputs: {
@@ -7125,11 +7352,13 @@ export async function handleScheduledCron(event, env, nowMs = Date.now()) {
   });
   if (!dispatched.ok) {
     console.error("Scheduled cron dispatch failed:", dispatched.error || "unknown error");
+    await notifyAdminCronAlert(env, `Worker Cron dispatch failed for news-feed.yml (${repo}): ${dispatched.error || "unknown"}`);
   }
   return {
     ok: dispatched.ok,
     skipped: false,
     cron: String((event && event.cron) || ""),
+    ...(tokenExpiry ? { tokenExpiry } : {}),
     ...(dispatched.ok ? { actionsUrl: dispatched.actionsUrl } : { error: dispatched.error }),
   };
 }

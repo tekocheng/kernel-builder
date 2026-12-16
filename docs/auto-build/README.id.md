@@ -23,7 +23,7 @@ Klik **New repository variable** lalu tambahkan minimal:
 
 | Variable | Contoh Nilai | Fungsi |
 | --- | --- | --- |
-| `AUTOBUILD_ENABLED` | `true` | Mengaktifkan jadwal cron harian (`06:00 UTC` / `13:00 WIB` / `14:00 WITA`). |
+| `AUTOBUILD_ENABLED` | `true` | Mengaktifkan jadwal cron harian (`06:37 UTC` / `13:37 WIB` / `14:37 WITA`). |
 | `AUTOBUILD_SOURCES` | `aospa-shadedark,evolutionx` | Daftar preset kernel dipisah koma yang dipantau & di-build paralel (maks 2 job bersamaan). |
 
 ### Langkah 3 — Tambahkan Variable Fitur Opsional
@@ -112,7 +112,7 @@ Fingerprint ini disisipkan di deskripsi setiap release auto-build (`<!-- autobui
 
 - **Jaga channel Telegram tetap bersih**: isi Secret/Variable `TELEGRAM_ADMIN_CHAT_ID` dengan ID Telegram pribadimu agar alert `Build started`, `Build failed`, dan `Build cancelled` masuk ke chat pribadi, sedangkan `TELEGRAM_CHAT_ID` khusus menerima ZIP rilis sukses (`Build succeeded`). Secara default kamu juga menerima DM ringkas saat build sukses (set `TELEGRAM_ADMIN_NOTIFY_SUCCESS=false` untuk mematikannya).
 - **Pembersihan rilis lama**: jalankan [`clean-releases.yml`](../../.github/workflows/clean-releases.yml) (atau lewat Telegram `/ops`) untuk menghapus release & Git tag lama sambil menyisakan rilis terbaru per source kernel (otomatis melindungi `melt-seed`, `latest`, dan draft).
-- **Ubah jam jadwal**: edit ekspresi cron di [`.github/workflows/auto-build.yml`](../../.github/workflows/auto-build.yml) (default `0 6 * * *` = 06:00 UTC / 13:00 WIB / 14:00 WITA setiap hari).
+- **Ubah jam jadwal**: edit ekspresi cron di [`.github/workflows/auto-build.yml`](../../.github/workflows/auto-build.yml) (default `37 6 * * *` = 06:37 UTC / 13:37 WIB / 14:37 WITA setiap hari).
 
 ---
 

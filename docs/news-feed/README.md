@@ -70,8 +70,11 @@ The Worker Cron uses the same `GH_TOKEN` (`Actions: Read and write`), `GH_REPO` 
 | `magisk` | `github_release` | `topjohnwu/Magisk` | Yes | No | Matches `^Magisk-v.*\.apk$`. |
 | `apatch` | `github_release` | `bmax121/APatch` | Yes | No | Matches release APK assets. |
 | `susfs-510` | `gitlab_commits` | `simonpunk/susfs4ksu` (`gki-android12-5.10`) | No | No | Tracks SUSFS 5.10 commit stream. |
-| `susfs-66` | `gitlab_commits` | `simonpunk/susfs4ksu` (`gki-android15-6.6`) | No | No | Tracks SUSFS 6.6 commit stream. |
-| `aospa-kernel` | `github_commits` | `aospa-shadedark/android_kernel_xiaomi_sm8450` (`calcite`) | No | Yes | Groups burst pushes into 1 digest with GitHub compare link. |
+| `susfs-66` | `gitlab_commits` | `simonpunk/susfs4ksu` (`gki-android15-6.6`) | No | No | Tracks SUSFS 6.6 commit stream (`admin_build_actions`). |
+| `aospa-kernel` | `github_commits` | `aospa-shadedark/android_kernel_xiaomi_sm8450` (`calcite`) | No | Yes | Groups burst pushes into 1 digest with compare link + Admin 1-tap buttons. |
+| `aospa-modules` | `github_commits` | `aospa-shadedark/android_kernel_xiaomi_sm8450-modules` (`calcite`) | No | Yes | Tracks AOSPA sm8450 modules commits with burst grouping. |
+| `evox-66` | `github_commits` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | No | Yes | Tracks Evolution X 6.6 kernel commits with burst grouping. |
+| `pixelos-66` | `github_commits` | `tgiraud2007/android_kernel_xiaomi_sm8450-6.6` (`seventeen`) | No | Yes | Tracks PixelOS 6.6 kernel commits with burst grouping. |
 | `pzqqt-marble-ci` | `github_actions` | `Pzqqt/android_kernel_xiaomi_marble` (`.github/workflows/build.yml`) | No | Yes | Tracks successful CI runs with duration & artifacts. |
 | `phoronix-linux` | `rss` | `https://www.phoronix.com/rss.php` | No | Yes | Keyword-filtered Linux/kernel news with caption-safe image preview. |
 | `kernel-org` | `rss` | `https://www.kernel.org/feeds/kdist.xml` | No | Yes | Branch-aware mainline/stable/5.10/6.6/6.12 kernel releases. |
@@ -98,7 +101,7 @@ Every feed requires:
 - `title`: display title string.
 - `enabled`: boolean (`true` / `false`).
 
-Optional common fields: `hashtags` (`["#Tag"]`), `directory` (`bool`, releases only), `respect_quiet_hours` (`bool`), `topic_id` (`""` or numeric string), `max_posts_per_run` (`int > 0`).
+Optional common fields: `hashtags` (`["#Tag"]`), `directory` (`bool`, releases only), `respect_quiet_hours` (`bool`), `topic_id` (`""` or numeric string), `max_posts_per_run` (`int > 0`), `admin_build_actions` (array of 1-tap Admin DM actions: `build-aospa`, `build-aospa-lkm`, `build-evox`, `preflight-aospa`, `preflight-evox`, `preflight-pixelos`, `check-updates`).
 
 Adapter-specific options:
 - **`github_release`**: `repo` (`owner/repo`), `include_prerelease`, `highlight_apk`, `apk_regex`, `assets_inline_max`, `tag_include_regex`, `tag_exclude_regex`, `tag_display_strip_prefix`, `tag_display_prefix`, `extra_links` (`[{label, text, url}]`).
@@ -133,7 +136,7 @@ Wait until you commit/push or run `/news seed aospa-modules` (otherwise cold-sta
 ## Managing via Telegram Bot & GitHub CLI
 
 ### Bot Slash Commands (`ALLOWED_USER_IDS` admins only)
-- `/news` — inspect overview of all 18 feeds, mute status, Tools Directory pin status, and tap-through inline controls.
+- `/news` — inspect overview of all 21 feeds, mute status, Tools Directory pin status, draft-permission diagnostics, and tap-through inline controls.
 - `/news <feed>` — open feed detail card (**Check Feed**, **Dry Run**, **Force Post Latest**, **Mute/Unmute**, **Seed Feed**).
 - `/news check [feed]` — live poll now across all active feeds (or one feed).
 - `/news dry [feed]` — safe preview in Actions Step Summary without posting or editing `telegram-news-state`.
@@ -166,7 +169,9 @@ gh workflow run news-feed.yml -R tekocheng/kernel-builder \
 - Worker cron tests live in `tests/test_news_feed.py` (`TestNewsFeedBotWorker`) and `tests/test_telegram_bot_worker.py` (`bot/wrangler.toml` + `bot/worker.js`).
 
 Common issues:
+- **Consecutive error alert & Web Hub tab**: When any feed fails 3 polls in a row, an Admin DM alert is sent once until that feed recovers. The **Web Kernel Hub** also provides a live **Tools & APKs** tab backed by `config/news-feeds.json`. See [`docs/operations/README.md`](../operations/README.md) for Token Watchdog, State Backup/Restore, and `/yank`.
 - **`Telegram News Feed skipped` in workflow logs**: Neither `TELEGRAM_NEWS_CHAT_ID` nor `TELEGRAM_CHAT_ID` (or `TELEGRAM_BOT_TOKEN`) is configured in GitHub Secrets.
+- **`/news` shows `draft state hidden` / `unseeded`**: Your Cloudflare Worker `GH_TOKEN` lacks `Contents: Read and write`, so GitHub hides draft `telegram-news-state`. Grant **Contents: Read and write** on `GH_TOKEN` and tap Refresh.
 - **No scheduled runs appearing on GitHub Actions**: Check **Deploy Telegram Bot** (`deploy-bot.yml`) has run cleanly with `CLOUDFLARE_API_TOKEN` & `CLOUDFLARE_ACCOUNT_ID` so Cloudflare Worker Cron `17 */2 * * *` is deployed, and verify `NEWS_FEED_ENABLED` (GitHub Var) and `NEWS_CRON_ENABLED` (Cloudflare Var) are not set to `false`.
 - **Feed suddenly muted or stopped posting**: Run `/news` or `/news <feed>` in Telegram to verify `last_error`, `muted` status, or per-feed `enabled` flag.
 - **Pinned Tools Directory disappeared in Telegram**: Run `/news repin` (or `action=repin-directory`) to recreate and re-pin it in place without touching your `Latest Releases Index` pin.

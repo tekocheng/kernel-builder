@@ -17,13 +17,14 @@ on:
           - sync-caption
           - edit-caption
           - remove-slot
+          - yank-release
       tag:
-        description: "GitHub Release tag (required for sync-caption / edit-caption)"
+        description: "GitHub Release tag (required for sync-caption / edit-caption / yank-release)"
         type: string
         required: false
         default: ""
       note:
-        description: "Optional Note line for edit-caption / sync-caption (zero emojis, zero GitHub links)"
+        description: "Optional Note or yank reason (zero emojis, zero GitHub links)"
         type: string
         required: false
         default: ""
@@ -37,6 +38,11 @@ on:
         type: string
         required: false
         default: ""
+      announce_yank:
+        description: "Post a brief pull notice in public channel when running yank-release"
+        type: boolean
+        required: false
+        default: false
       dry_run:
         description: "Preview generated caption or index without modifying Telegram or state"
         type: boolean
@@ -76,6 +82,7 @@ jobs:
           NOTE: ${{ inputs.note }}
           CLEAR_NOTE: ${{ inputs.clear_note }}
           SLOT: ${{ inputs.slot }}
+          ANNOUNCE_YANK: ${{ inputs.announce_yank }}
           DRY_RUN: ${{ inputs.dry_run }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -111,6 +118,16 @@ jobs:
                 exit 1
               fi
               args+=(remove-slot --slot "${SLOT}" --index-title "${TELEGRAM_INDEX_TITLE}")
+              ;;
+            yank-release)
+              if [[ -z "${TAG}" ]]; then
+                echo "::error::Input 'tag' is required for yank-release" >&2
+                exit 1
+              fi
+              args+=(yank-release --tag "${TAG}" --reason "${NOTE}" --index-title "${TELEGRAM_INDEX_TITLE}")
+              if [[ "${ANNOUNCE_YANK}" == "true" ]]; then
+                args+=(--announce-yank)
+              fi
               ;;
             *)
               echo "::error::Unsupported action '${ACTION}'" >&2

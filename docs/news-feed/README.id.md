@@ -70,8 +70,11 @@ Worker Cron memakai `GH_TOKEN` (`Actions: Read and write`), `GH_REPO` (default `
 | `magisk` | `github_release` | `topjohnwu/Magisk` | Ya | Tidak | Mencocokkan file `^Magisk-v.*\.apk$`. |
 | `apatch` | `github_release` | `bmax121/APatch` | Ya | Tidak | Menampilkan link APK rilis. |
 | `susfs-510` | `gitlab_commits` | `simonpunk/susfs4ksu` (`gki-android12-5.10`) | Tidak | Tidak | Pelacak commit SUSFS 5.10. |
-| `susfs-66` | `gitlab_commits` | `simonpunk/susfs4ksu` (`gki-android15-6.6`) | Tidak | Tidak | Pelacak commit SUSFS 6.6. |
-| `aospa-kernel` | `github_commits` | `aospa-shadedark/android_kernel_xiaomi_sm8450` (`calcite`) | Tidak | Ya | Menggabungkan burst commit jadi 1 ringkasan + link compare GitHub. |
+| `susfs-66` | `gitlab_commits` | `simonpunk/susfs4ksu` (`gki-android15-6.6`) | Tidak | Tidak | Pelacak commit SUSFS 6.6 (`admin_build_actions`). |
+| `aospa-kernel` | `github_commits` | `aospa-shadedark/android_kernel_xiaomi_sm8450` (`calcite`) | Tidak | Ya | Menggabungkan burst commit jadi 1 ringkasan + tombol 1-tap Admin. |
+| `aospa-modules` | `github_commits` | `aospa-shadedark/android_kernel_xiaomi_sm8450-modules` (`calcite`) | Tidak | Ya | Pelacak commit modul AOSPA sm8450 (`calcite`). |
+| `evox-66` | `github_commits` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | Tidak | Ya | Pelacak commit kernel Evolution X 6.6 (`cnb-6.6`). |
+| `pixelos-66` | `github_commits` | `tgiraud2007/android_kernel_xiaomi_sm8450-6.6` (`seventeen`) | Tidak | Ya | Pelacak commit kernel PixelOS 6.6 (`seventeen`). |
 | `pzqqt-marble-ci` | `github_actions` | `Pzqqt/android_kernel_xiaomi_marble` (`.github/workflows/build.yml`) | Tidak | Ya | Pelacak build CI sukses beserta durasi & nama artefak. |
 | `phoronix-linux` | `rss` | `https://www.phoronix.com/rss.php` | Tidak | Ya | Berita Linux/kernel tersaring kata kunci beserta preview aman. |
 | `kernel-org` | `rss` | `https://www.kernel.org/feeds/kdist.xml` | Tidak | Ya | Rilis kernel mainline/stable/5.10/6.6/6.12 per cabang. |
@@ -98,7 +101,7 @@ Field wajib tiap item `feeds`:
 - `title`: judul tampilan.
 - `enabled`: boolean (`true` / `false`).
 
-Field opsional umum: `hashtags`, `directory` *(khusus release)*, `respect_quiet_hours`, `topic_id`, `max_posts_per_run`.
+Field opsional umum: `hashtags`, `directory` *(khusus release)*, `respect_quiet_hours`, `topic_id`, `max_posts_per_run`, `admin_build_actions` (daftar tombol 1-tap DM Admin: `build-aospa`, `build-aospa-lkm`, `build-evox`, `preflight-aospa`, `preflight-evox`, `preflight-pixelos`, `check-updates`).
 
 Field khusus adapter:
 - **`github_release`**: `repo` (`owner/repo`), `include_prerelease`, `highlight_apk`, `apk_regex`, `assets_inline_max`, `tag_include_regex`, `tag_exclude_regex`, `tag_display_strip_prefix`, `tag_display_prefix`, `extra_links` (`[{label, text, url}]`).
@@ -133,7 +136,7 @@ Feed baru otomatis melakukan seed pada poll pertamanya tanpa membanjiri channel 
 ## Kontrol via Bot Telegram & GitHub CLI
 
 ### Perintah Bot Telegram (khusus Admin `ALLOWED_USER_IDS`)
-- `/news` — ringkasan status 18 feed, feed yang di-mute, status pin Tools Directory, beserta tombol inline.
+- `/news` — ringkasan status 21 feed, feed yang di-mute, status pin Tools Directory, deteksi izin draft, beserta tombol inline.
 - `/news <feed>` — detail 1 feed lengkap dengan tombol **Check Feed**, **Dry Run**, **Force Post Latest**, **Mute/Unmute**, dan **Seed Feed**.
 - `/news check [feed]` — jalankan poll langsung untuk semua feed aktif (atau 1 feed).
 - `/news dry [feed]` — mode preview di GitHub Actions Step Summary tanpa kirim pesan Telegram dan tanpa mengubah state.
@@ -165,7 +168,9 @@ gh workflow run news-feed.yml -R tekocheng/kernel-builder \
 - Validasi skema otomatis berjalan di CI (`Validate Builder` -> `scripts/validate.py` -> `validate_news_feeds`), dengan unit test di `tests/test_news_feed.py` serta `tests/test_telegram_bot_worker.py`.
 
 Masalah umum:
+- **Alert error beruntun & Tab Tools Hub**: Bila suatu feed gagal 3 kali berturut-turut, bot mengirim 1x DM alert ke Admin hingga pulih. **Web Kernel Hub** juga memiliki tab **Tools & APKs** untuk download tool/APK langsung dari `config/news-feeds.json`. Lihat [`docs/operations/README.id.md`](../operations/README.id.md) untuk Token Watchdog, State Backup/Restore, dan `/yank`.
 - **Log menampilkan `Telegram News Feed skipped`**: Secret `TELEGRAM_BOT_TOKEN` atau `TELEGRAM_CHAT_ID` / `TELEGRAM_NEWS_CHAT_ID` belum terisi.
+- **Menu `/news` menampilkan `draft state hidden` / `unseeded`**: `GH_TOKEN` Worker belum diberi izin `Contents: Read and write`, sehingga draft `telegram-news-state` disembunyikan oleh GitHub. Tambah izin **Contents: Read and write** pada token lalu tekan Refresh.
 - **Belum ada run otomatis di tab Actions**: Pastikan `Deploy Telegram Bot` (`deploy-bot.yml`) sudah sukses dengan `CLOUDFLARE_API_TOKEN` & `CLOUDFLARE_ACCOUNT_ID` agar Cron Trigger Cloudflare `17 */2 * * *` ikut ter-deploy, lalu pastikan `NEWS_FEED_ENABLED` (GitHub Var) dan `NEWS_CRON_ENABLED` (Cloudflare Var) tidak bernilai `false`.
 - **Satu feed berhenti posting**: Jalankan `/news <feed>` di bot untuk mengecek apakah feed berstatus `muted`, `disabled`, atau memiliki `last_error`.
 - **Pesan Tools Directory terhapus di Telegram**: Jalankan `/news repin` untuk membuat dan mem-pin ulang direktori tanpa mengganggu pin `Latest Releases Index`.

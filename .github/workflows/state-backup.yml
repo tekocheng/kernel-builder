@@ -1,0 +1,122 @@
+name: State Backup & Restore
+
+# Weekly off-peak backup (and 1-click disaster recovery) for internal hidden
+# draft release states: telegram-news-state and telegram-channel-state.
+
+on:
+  schedule:
+    - cron: "19 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "State operation to run"
+        type: choice
+        required: true
+        default: backup
+        options:
+          - backup
+          - restore
+      backup_run_id:
+        description: "Source workflow run ID holding kb-state-backup (required for action=restore)"
+        type: string
+        required: false
+        default: ""
+      scope:
+        description: "Which state tag(s) to restore"
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - news
+          - channel
+      dry_run:
+        description: "Validate and preview restore without modifying GitHub draft releases"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: state-backup-restore
+  cancel-in-progress: false
+
+jobs:
+  state-op:
+    name: State ${{ inputs.action || 'backup' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
+
+      - name: Export state bundle
+        if: ${{ github.event_name == 'schedule' || inputs.action == 'backup' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_PATH: ${{ runner.temp }}/kb-state-backup.json
+        run: |
+          set -euo pipefail
+          python3 scripts/state_backup.py export \
+            --repo "${GITHUB_REPOSITORY}" \
+            --output "${BUNDLE_PATH}" \
+            --config-dir config \
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload state backup artifact
+        if: ${{ github.event_name == 'schedule' || inputs.action == 'backup' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: kb-state-backup
+          path: ${{ runner.temp }}/kb-state-backup.json
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Restore state bundle from backup run
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'restore' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.backup_run_id }}
+          SCOPE: ${{ inputs.scope || 'all' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${RUN_ID}" =~ ^[0-9]+$ ]]; then
+            echo "::error::backup_run_id must be a numeric workflow run ID containing the kb-state-backup artifact." >&2
+            exit 1
+          fi
+          dl_dir="${RUNNER_TEMP}/kb-restore"
+          rm -rf "${dl_dir}"
+          mkdir -p "${dl_dir}"
+          gh run download "${RUN_ID}" --repo "${GITHUB_REPOSITORY}" --name kb-state-backup --dir "${dl_dir}"
+          bundle="${dl_dir}/kb-state-backup.json"
+          if [[ ! -f "${bundle}" ]]; then
+            echo "::error::kb-state-backup.json missing in run #${RUN_ID}." >&2
+            exit 1
+          fi
+          args=(
+            restore
+            --repo "${GITHUB_REPOSITORY}"
+            --input "${bundle}"
+            --only "${SCOPE}"
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+            --send-admin-dm
+          )
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 scripts/state_backup.py "${args[@]}"
