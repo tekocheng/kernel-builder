@@ -1092,6 +1092,218 @@ handle_post_boot_tweaks() {
   return 0;
 }
 
+# Extract the first vermagic release token (e.g. 5.10.276-android12-calcite-...) from kernelsu.ko.
+_ak3_extract_lkm_vermagic() {
+  local ko="$1" raw=""
+  [ -s "$ko" ] || return 0
+  if command -v strings >/dev/null 2>&1; then
+    raw="$(strings "$ko" 2>/dev/null | sed -n 's/^vermagic=\([^[:space:]]*\).*/\1/p' | head -n1)"
+  fi
+  if [ -z "$raw" ]; then
+    raw="$(tr '\0' '\n' < "$ko" 2>/dev/null | sed -n 's/^vermagic=\([^[:space:]]*\).*/\1/p' | head -n1)"
+  fi
+  if [ -n "$raw" ]; then
+    printf '%s\n' "$raw"
+  fi
+  return 0
+}
+
+_ak3_find_new_kernel_image() {
+  local c=""
+  for c in "${AKHOME:-.}/Image" "${AKHOME:-.}/Image.gz-dtb" "${AKHOME:-.}/Image.gz"; do
+    if [ -s "$c" ]; then
+      printf '%s\n' "$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Returns 0 when the single-variant ZIP already bundles built-in KernelSU (GKI mode).
+_ak3_image_has_builtin_ksu() {
+  local img="$1" meta="${AKHOME:-.}/extras/build-meta.env" val=""
+  if [ -s "$meta" ]; then
+    val="$(sed -n 's/^HAS_BUILTIN_KSU=//p' "$meta" 2>/dev/null | tr -d '\r\n' | head -n1)"
+    case "$val" in
+      1|true|yes) return 0 ;;
+      0|false|no) return 1 ;;
+    esac
+  fi
+  [ -s "$img" ] || return 1
+  if command -v strings >/dev/null 2>&1; then
+    strings "$img" 2>/dev/null | grep -Fq '/data/adb/ksud' && return 0
+    gzip -dc "$img" 2>/dev/null | strings 2>/dev/null | grep -Fq '/data/adb/ksud' && return 0
+  fi
+  tr '\0' '\n' < "$img" 2>/dev/null | grep -Fq '/data/adb/ksud' && return 0
+  gzip -dc "$img" 2>/dev/null | tr '\0' '\n' 2>/dev/null | grep -Fq '/data/adb/ksud' && return 0
+  return 1
+}
+
+# Decompress ramdisk.cpio to an editable raw cpio work copy without mutating the source file.
+# Prints the detected compression format on stdout (empty when already raw cpio).
+_ak3_ramdisk_open() {
+  local src="$1" dst="$2" mb="$3" tmp_in="${2}.in" comp=""
+  cp -f "$src" "$tmp_in" 2>/dev/null || return 1
+  rm -f "$dst"
+  comp="$("$mb" decompress "$tmp_in" "$dst" 2>&1 | grep -v 'raw' | sed -n 's;.*\[\(.*\)\];\1;p' | head -n1)"
+  if [ -n "$comp" ]; then
+    if [ ! -s "$dst" ]; then
+      if command -v "$comp" >/dev/null 2>&1; then
+        "$comp" -dc "$tmp_in" > "$dst" 2>/dev/null || { rm -f "$tmp_in" "$dst"; return 1; }
+      else
+        rm -f "$tmp_in" "$dst"
+        return 1
+      fi
+    fi
+    rm -f "$tmp_in"
+    [ -s "$dst" ] || return 1
+    printf '%s\n' "$comp"
+    return 0
+  fi
+  mv -f "$tmp_in" "$dst" 2>/dev/null || { rm -f "$tmp_in"; return 1; }
+  return 0
+}
+
+# Save a modified raw cpio work file back to ramdisk.cpio using its original compression format.
+_ak3_ramdisk_save() {
+  local work_cpio="$1" target_rd="$2" comp="$3" mb="$4" out_file="${1}.out"
+  if [ -n "$comp" ]; then
+    rm -f "$out_file"
+    if ! "$mb" "compress=${comp}" "$work_cpio" "$out_file" >/dev/null 2>&1; then
+      if command -v "$comp" >/dev/null 2>&1; then
+        "$comp" -9c "$work_cpio" > "$out_file" 2>/dev/null || { rm -f "$out_file"; return 1; }
+      else
+        rm -f "$out_file"
+        return 1
+      fi
+    fi
+    [ -s "$out_file" ] || { rm -f "$out_file"; return 1; }
+    mv -f "$out_file" "$target_rd" 2>/dev/null || { rm -f "$out_file"; return 1; }
+    return 0
+  fi
+  mv -f "$work_cpio" "$target_rd" 2>/dev/null || return 1
+  return 0
+}
+
+# Safely remove KernelSU LKM artifacts from an unpacked raw cpio archive.
+# Restores init.real -> init when present, or removes ksuinit only when init has no init.real.
+_ak3_uninstall_ksu_lkm() {
+  local mb="$1" cpio="$2" tmp_init="${2}.init" rc=0
+  rm -f "$tmp_init"
+  if "$mb" cpio "$cpio" "exists init.real" >/dev/null 2>&1; then
+    "$mb" cpio "$cpio" "rm kernelsu.ko" "rm init" "mv init.real init" >/dev/null 2>&1 || rc=1
+  elif "$mb" cpio "$cpio" "exists init" >/dev/null 2>&1; then
+    if "$mb" cpio "$cpio" "extract init ${tmp_init}" >/dev/null 2>&1 && \
+       (tr '\0' '\n' < "$tmp_init" 2>/dev/null | grep -Eq 'kernelsu\.ko|ksuinit'); then
+      "$mb" cpio "$cpio" "rm kernelsu.ko" "rm init" >/dev/null 2>&1 || rc=1
+    else
+      "$mb" cpio "$cpio" "rm kernelsu.ko" >/dev/null 2>&1 || rc=1
+    fi
+  else
+    "$mb" cpio "$cpio" "rm kernelsu.ko" >/dev/null 2>&1 || rc=1
+  fi
+  rm -f "$tmp_init"
+  if [ "$rc" -eq 0 ]; then
+    if "$mb" cpio "$cpio" "exists .backup/.ksud" >/dev/null 2>&1; then
+      "$mb" cpio "$cpio" "rm .backup/.ksud" >/dev/null 2>&1 || true
+    fi
+  fi
+  return "$rc"
+}
+
+# Bouquet/Melt-style KernelSU LKM protection with vermagic verification and safe ramdisk handling.
+# Usage: check_ksu_lkm_compat [single|menu]
+# Exports: AK3_KSU_LKM_COMPAT (0|1), AK3_KSU_LKM_STATUS, AK3_MAGISK_DETECTED (0|1)
+check_ksu_lkm_compat() {
+  local mode="${1:-single}"
+  local split_dir="${SPLITIMG:-${AKHOME:-.}/split_img}"
+  local rd="${split_dir}/ramdisk.cpio"
+  local mb="${BIN:-${AKHOME:-.}/tools}/magiskboot"
+  local work_cpio="${AKHOME:-.}/.ak3_ramdisk_work.cpio"
+  local tmp_ko="${AKHOME:-.}/.ak3_kernelsu.ko"
+  local comp="" magisk_rc=0 new_img="" new_ver="" lkm_ver="" builtin_ksu=0
+
+  AK3_KSU_LKM_COMPAT=0
+  AK3_KSU_LKM_STATUS="none"
+  AK3_MAGISK_DETECTED=0
+
+  [ -s "$rd" ] || return 0
+  [ -x "$mb" ] || return 0
+
+  rm -f "$work_cpio" "${work_cpio}.in" "${work_cpio}.out" "${work_cpio}.init" "$tmp_ko"
+  comp="$(_ak3_ramdisk_open "$rd" "$work_cpio" "$mb" 2>/dev/null)" || {
+    rm -f "$work_cpio" "${work_cpio}.in" "${work_cpio}.out"
+    return 0
+  }
+
+  "$mb" cpio "$work_cpio" test >/dev/null 2>&1
+  magisk_rc=$?
+  if [ "$magisk_rc" -eq 1 ]; then
+    AK3_MAGISK_DETECTED=1
+  fi
+
+  new_img="$(_ak3_find_new_kernel_image 2>/dev/null || true)"
+  if [ -n "$new_img" ]; then
+    new_ver="$(extract_kernel_ver "$new_img" 2>/dev/null || true)"
+    if [ "$mode" = "single" ] && _ak3_image_has_builtin_ksu "$new_img"; then
+      builtin_ksu=1
+    fi
+  fi
+
+  if "$mb" cpio "$work_cpio" "exists kernelsu.ko" >/dev/null 2>&1; then
+    "$mb" cpio "$work_cpio" "extract kernelsu.ko ${tmp_ko}" >/dev/null 2>&1 || {
+      rm -f "$work_cpio" "${work_cpio}.out" "$tmp_ko"
+      abort "! Failed to extract kernelsu.ko from ramdisk!"
+    }
+    lkm_ver="$(_ak3_extract_lkm_vermagic "$tmp_ko" 2>/dev/null || true)"
+    rm -f "$tmp_ko"
+
+    ui_print " "
+    if [ "$mode" = "single" ] && [ "$builtin_ksu" -eq 1 ]; then
+      ui_print "- KernelSU LKM detected in ramdisk, but this ZIP includes built-in KernelSU (GKI mode)."
+      ui_print "- Uninstalling KernelSU LKM from ramdisk to prevent conflict..."
+      if _ak3_uninstall_ksu_lkm "$mb" "$work_cpio" && _ak3_ramdisk_save "$work_cpio" "$rd" "$comp" "$mb"; then
+        AK3_KSU_LKM_STATUS="uninstalled_builtin_conflict"
+        ui_print "- Successfully uninstalled KernelSU LKM!"
+      else
+        rm -f "$work_cpio" "${work_cpio}.out" "$tmp_ko"
+        abort "! Failed to uninstall KernelSU LKM!"
+      fi
+    elif [ -n "$lkm_ver" ] && [ -n "$new_ver" ] && [ "$lkm_ver" = "$new_ver" ]; then
+      AK3_KSU_LKM_COMPAT=1
+      AK3_KSU_LKM_STATUS="kept_compatible"
+      ui_print "- KernelSU LKM detected (vermagic matches: ${lkm_ver})!"
+      if [ "$mode" = "menu" ]; then
+        ui_print "- Skipping built-in KernelSU / SUSFS options to avoid conflict..."
+      else
+        ui_print "- Keeping existing compatible KernelSU LKM in ramdisk."
+      fi
+      if [ "$AK3_MAGISK_DETECTED" -eq 1 ]; then
+        ui_print "- Warning: Magisk detected alongside KernelSU LKM! Running both together is not recommended."
+      fi
+    else
+      ui_print "- Incompatible KernelSU LKM detected (LKM: ${lkm_ver:-unknown} vs Kernel: ${new_ver:-unknown})."
+      ui_print "- Uninstalling incompatible KernelSU LKM from ramdisk..."
+      if _ak3_uninstall_ksu_lkm "$mb" "$work_cpio" && _ak3_ramdisk_save "$work_cpio" "$rd" "$comp" "$mb"; then
+        AK3_KSU_LKM_STATUS="uninstalled_incompatible"
+        ui_print "- Successfully uninstalled KernelSU LKM!"
+      else
+        rm -f "$work_cpio" "${work_cpio}.out" "$tmp_ko"
+        abort "! Failed to uninstall KernelSU LKM!"
+      fi
+    fi
+  fi
+
+  if [ "$mode" = "single" ] && [ "$builtin_ksu" -eq 1 ] && [ "$AK3_MAGISK_DETECTED" -eq 1 ]; then
+    ui_print " "
+    ui_print "- Warning: Magisk detected in ramdisk!"
+    ui_print "- Using Magisk and KernelSU at the same time is not recommended."
+  fi
+
+  rm -f "$work_cpio" "${work_cpio}.in" "${work_cpio}.out" "${work_cpio}.init" "$tmp_ko"
+  return 0
+}
+
 # write_flash_log
 # Non-fatal diagnostic summary saved beside the restore backup on persistent internal storage.
 # Helps troubleshoot ROM/slot/manager mismatches without needing any extra prompts during install.
@@ -1156,6 +1368,8 @@ write_flash_log() {
     printf 'android_version=%s\n' "${android_ver:-unknown}"
     printf 'rom_fingerprint=%s\n' "${rom_fp:-unknown}"
     printf 'restore_backup=%s\n' "${AK3_BACKUP_STATUS:-unknown}"
+    printf 'ksu_lkm_status=%s\n' "${AK3_KSU_LKM_STATUS:-none}"
+    printf 'magisk_detected=%s\n' "${AK3_MAGISK_DETECTED:-0}"
     printf 'ntsync_script=%s\n' "${AK3_NTSYNC_STATUS:-unknown}"
     printf 'post_boot_tweaks=%s\n' "${AK3_TWEAKS_STATUS:-unknown}"
     if [ -n "$preserved_sha" ]; then

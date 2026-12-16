@@ -31,6 +31,7 @@ split_boot;
 # @include common.sh
 
 show_flash_info;
+check_ksu_lkm_compat "single";
 backup_current_boot;
 flash_boot;
 record_flashed_kernel_marker;

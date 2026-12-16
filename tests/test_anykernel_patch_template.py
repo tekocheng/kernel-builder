@@ -66,6 +66,17 @@ class PatchTemplateTests(unittest.TestCase):
     def test_menu_helpers_are_inside_the_tested_range(self):
         self.assertIn("pick_manager()", helper_functions(self.text))
 
+    def test_menu_template_wires_ksu_lkm_protection_and_magisk_warning(self):
+        self.assertIn('check_ksu_lkm_compat "menu";', self.text)
+        self.assertIn('if [ "${AK3_KSU_LKM_COMPAT:-0}" = "1" ]; then', self.text)
+        self.assertIn('AK3_SELECTED_VARIANT="Stock (existing KernelSU LKM)"', self.text)
+        self.assertIn('if [ "${AK3_MAGISK_DETECTED:-0}" = "1" ]; then', self.text)
+        info_pos = self.text.index("show_flash_info;")
+        lkm_pos = self.text.index('check_ksu_lkm_compat "menu";')
+        menu_pos = self.text.index("pick_manager || true;")
+        self.assertLess(info_pos, lkm_pos)
+        self.assertLess(lkm_pos, menu_pos)
+
     def test_rendered_script_parses(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "anykernel.sh"

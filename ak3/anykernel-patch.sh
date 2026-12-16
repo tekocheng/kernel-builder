@@ -143,13 +143,23 @@ pick_manager() {
 [ "$(sha1 "$AKHOME/Image")" = "$SHA1_STOCK" ] || abort "! Kernel image is corrupted!";
 
 show_flash_info;
+check_ksu_lkm_compat "menu";
 
 use_patch=;
 target_sha1=;
 AK3_SELECTED_VARIANT="Stock (no root manager)";
-pick_manager || true;
+if [ "${AK3_KSU_LKM_COMPAT:-0}" = "1" ]; then
+  AK3_SELECTED_VARIANT="Stock (existing KernelSU LKM)";
+else
+  pick_manager || true;
+fi;
 
 if [ -n "$use_patch" ]; then
+  if [ "${AK3_MAGISK_DETECTED:-0}" = "1" ]; then
+    ui_print " ";
+    ui_print "- Warning: Magisk detected in ramdisk!";
+    ui_print "- Using Magisk and KernelSU at the same time is not recommended.";
+  fi;
   ui_print " ";
   ui_print "- Patching kernel image...";
   apply_patch "$AKHOME/Image" "$SHA1_STOCK" "$target_sha1" "$use_patch";

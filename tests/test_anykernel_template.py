@@ -522,6 +522,241 @@ class AnyKernelTemplateTests(unittest.TestCase):
             self.assertTrue((ak_dir / "extras" / "tweaks.env").is_file())
             self.assertIn("HAS_MGLRU=1", (ak_dir / "extras" / "tweaks.env").read_text(encoding="utf-8"))
 
+    def test_ksu_lkm_protection_compat_incompat_builtin_compressed_and_magisk(self) -> None:
+        import gzip  # noqa: PLC0415
+        import json  # noqa: PLC0415
+        import stat  # noqa: PLC0415
+        import sys  # noqa: PLC0415
+
+        common_text = (ROOT / "ak3" / "common.sh").read_text(encoding="utf-8")
+
+        fake_mb_code = f"""#!{sys.executable}
+import gzip, json, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+cmd = args[0]
+
+if cmd == "decompress":
+    src = Path(args[1])
+    dst = Path(args[2]) if len(args) > 2 else None
+    raw = src.read_bytes()
+    if raw.startswith(b"\\x1f\\x8b"):
+        sys.stderr.write("Detected format: [gzip]\\n")
+        if dst is not None:
+            dst.write_bytes(gzip.decompress(raw))
+        sys.exit(0)
+    sys.stderr.write("Detected format: [raw]\\n")
+    sys.exit(1)
+
+if cmd.startswith("compress="):
+    fmt = cmd.split("=", 1)[1]
+    src = Path(args[1])
+    dst = Path(args[2])
+    if fmt == "gzip":
+        dst.write_bytes(gzip.compress(src.read_bytes()))
+        sys.exit(0)
+    sys.exit(1)
+
+if cmd == "cpio":
+    cpio_path = Path(args[1])
+    data = json.loads(cpio_path.read_text(encoding="utf-8"))
+    files = data.setdefault("files", {{}})
+    for op in args[2:]:
+        parts = op.split()
+        act = parts[0]
+        if act == "test":
+            sys.exit(1 if data.get("magisk") else 0)
+        elif act == "exists":
+            sys.exit(0 if parts[1] in files else 1)
+        elif act == "extract":
+            if parts[1] not in files:
+                sys.exit(1)
+            Path(parts[2]).write_text(files[parts[1]], encoding="utf-8")
+        elif act == "rm":
+            if parts[1] not in files:
+                sys.exit(1)
+            del files[parts[1]]
+        elif act == "mv":
+            if parts[1] not in files:
+                sys.exit(1)
+            files[parts[2]] = files.pop(parts[1])
+        else:
+            sys.exit(1)
+    cpio_path.write_text(json.dumps(data), encoding="utf-8")
+    sys.exit(0)
+
+sys.exit(1)
+"""
+
+        def run_check(
+            tmp: Path,
+            *,
+            mode: str,
+            img_bytes: bytes,
+            cpio_state: dict | None,
+            compressed: bool = False,
+            build_meta: str | None = None,
+        ) -> tuple[subprocess.CompletedProcess[str], dict | None, str]:
+            ak_home = tmp / "ak"
+            split_dir = ak_home / "split_img"
+            tools_dir = ak_home / "tools"
+            backup_base = tmp / "sdcard"
+            for d in (ak_home, split_dir, tools_dir, backup_base):
+                d.mkdir(parents=True, exist_ok=True)
+            (ak_home / "anykernel.sh").write_text("device.name1=marble\nkernel.string=TestKernel\n", encoding="utf-8")
+            (ak_home / "Image").write_bytes(img_bytes)
+            if build_meta is not None:
+                (ak_home / "extras").mkdir(exist_ok=True)
+                (ak_home / "extras" / "build-meta.env").write_text(build_meta, encoding="utf-8")
+            mb = tools_dir / "magiskboot"
+            mb.write_text(fake_mb_code, encoding="utf-8")
+            mb.chmod(mb.stat().st_mode | stat.S_IXUSR)
+            rd = split_dir / "ramdisk.cpio"
+            if cpio_state is not None:
+                raw_json = json.dumps(cpio_state).encode("utf-8")
+                rd.write_bytes(gzip.compress(raw_json) if compressed else raw_json)
+
+            proc = subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        'abort() { echo "ABORT: $1"; exit 1; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'SPLITIMG="{split_dir}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'BACKUP_BASE_DIR="{backup_base}"\n'
+                        f"{common_text}\n"
+                        f'check_ksu_lkm_compat "{mode}"\n'
+                        'echo "COMPAT=${AK3_KSU_LKM_COMPAT} STATUS=${AK3_KSU_LKM_STATUS} MAGISK=${AK3_MAGISK_DETECTED}"\n'
+                        "write_flash_log\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            after_state = None
+            if rd.is_file():
+                raw_after = rd.read_bytes()
+                if compressed:
+                    self.assertTrue(raw_after.startswith(b"\x1f\x8b"), "Compressed ramdisk must stay gzip-compressed")
+                    raw_after = gzip.decompress(raw_after)
+                after_state = json.loads(raw_after.decode("utf-8"))
+            log_file = backup_base / "marble-kernel-backup" / "last-flash.log"
+            log_txt = log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
+            return proc, after_state, log_txt
+
+        ver = "5.10.276-android12-calcite-ad050a7306"
+        stock_img = f"\x00Linux version {ver} (builder@host) #1 SMP\x00".encode("utf-8")
+        gki_ksu_img = stock_img + b"\x00/data/adb/ksud\x00"
+
+        # 1. Compatible LKM + stock single ZIP -> kept, Magisk warning shown when Magisk present
+        with tempfile.TemporaryDirectory() as td:
+            p, st, log_txt = run_check(
+                Path(td),
+                mode="single",
+                img_bytes=stock_img,
+                cpio_state={
+                    "magisk": True,
+                    "files": {"kernelsu.ko": f"vermagic={ver} SMP preempt mod_unload aarch64", "init": "ksuinit", "init.real": "real"},
+                },
+                build_meta="HAS_BUILTIN_KSU=0\n",
+            )
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("COMPAT=1 STATUS=kept_compatible MAGISK=1", p.stdout)
+            self.assertIn("Warning: Magisk detected alongside KernelSU LKM", p.stdout)
+            assert st is not None
+            self.assertIn("kernelsu.ko", st["files"])
+            self.assertIn("ksu_lkm_status=kept_compatible", log_txt)
+            self.assertIn("magisk_detected=1", log_txt)
+
+        # 2. Incompatible LKM with init.real + .backup/.ksud -> cleanly uninstalled & init.real restored
+        with tempfile.TemporaryDirectory() as td:
+            p, st, log_txt = run_check(
+                Path(td),
+                mode="menu",
+                img_bytes=stock_img,
+                cpio_state={
+                    "magisk": False,
+                    "files": {
+                        "kernelsu.ko": "vermagic=5.10.209-other-kernel SMP preempt aarch64",
+                        "init": "ksuinit binary",
+                        "init.real": "original-init",
+                        ".backup/.ksud": "meta",
+                    },
+                },
+            )
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("COMPAT=0 STATUS=uninstalled_incompatible MAGISK=0", p.stdout)
+            assert st is not None
+            self.assertNotIn("kernelsu.ko", st["files"])
+            self.assertNotIn("init.real", st["files"])
+            self.assertNotIn(".backup/.ksud", st["files"])
+            self.assertEqual(st["files"].get("init"), "original-init")
+            self.assertIn("ksu_lkm_status=uninstalled_incompatible", log_txt)
+
+        # 3. Incompatible LKM WITHOUT init.real (ksuinit only) + compressed gzip ramdisk -> uninstalled & recompressed
+        with tempfile.TemporaryDirectory() as td:
+            p, st, _ = run_check(
+                Path(td),
+                mode="menu",
+                img_bytes=stock_img,
+                cpio_state={
+                    "magisk": False,
+                    "files": {
+                        "kernelsu.ko": "vermagic=6.6.90-other SMP aarch64",
+                        "init": "ELF ksuinit loader kernelsu.ko",
+                    },
+                },
+                compressed=True,
+            )
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("COMPAT=0 STATUS=uninstalled_incompatible MAGISK=0", p.stdout)
+            assert st is not None
+            self.assertNotIn("kernelsu.ko", st["files"])
+            self.assertNotIn("init", st["files"])
+
+        # 4. Single ZIP with built-in GKI KSU (via build-meta.env AND via binary /data/adb/ksud fallback) uninstalls even matching LKM
+        for meta_arg, img_arg in (("HAS_BUILTIN_KSU=1\n", stock_img), (None, gki_ksu_img)):
+            with tempfile.TemporaryDirectory() as td:
+                p, st, _ = run_check(
+                    Path(td),
+                    mode="single",
+                    img_bytes=img_arg,
+                    cpio_state={
+                        "magisk": True,
+                        "files": {"kernelsu.ko": f"vermagic={ver} SMP aarch64", "init": "ksuinit", "init.real": "orig"},
+                    },
+                    build_meta=meta_arg,
+                )
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertIn("COMPAT=0 STATUS=uninstalled_builtin_conflict MAGISK=1", p.stdout)
+                self.assertIn("Using Magisk and KernelSU at the same time is not recommended", p.stdout)
+                assert st is not None
+                self.assertNotIn("kernelsu.ko", st["files"])
+                self.assertEqual(st["files"].get("init"), "orig")
+
+        # 5. Missing ramdisk.cpio (init_boot device) -> skips safely without abort
+        with tempfile.TemporaryDirectory() as td:
+            p, st, _ = run_check(Path(td), mode="single", img_bytes=stock_img, cpio_state=None)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("COMPAT=0 STATUS=none MAGISK=0", p.stdout)
+            self.assertIsNone(st)
+
+        # 6. bundle_build_meta_extra in scripts/lib/package.sh writes HAS_BUILTIN_KSU accurately
+        with tempfile.TemporaryDirectory() as td:
+            ak_dir = Path(td) / "ak"
+            ak_dir.mkdir()
+            for mgr, expected in (("none", "HAS_BUILTIN_KSU=0"), ("kernelsu", "HAS_BUILTIN_KSU=1")):
+                subprocess.run(
+                    ["bash", "-c", f'log() {{ :; }}\nsource "{ROOT}/scripts/lib/package.sh"\nbundle_build_meta_extra "{ak_dir}" "{mgr}"'],
+                    check=True,
+                )
+                self.assertEqual((ak_dir / "extras" / "build-meta.env").read_text(encoding="utf-8").strip(), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
