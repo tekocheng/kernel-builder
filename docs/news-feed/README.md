@@ -85,7 +85,7 @@ The Worker Cron uses the same `GH_TOKEN` (`Actions: Read and write`), `GH_REPO` 
 | `morphe-patches` | `github_release` | `morpheapp/morphe-patches` | Yes | No | Stable patches releases (`include_prerelease: false`). |
 | `microg-re` | `github_release` | `morpheapp/MicroG-RE` | Yes | No | Stable releases only (`include_prerelease: false`); highlights `icon-arm64-v8a.apk`. |
 | `awesome-android-root` | `github_release` | `awesome-android-root/awesome-android-root` | No | No | Extracts release highlights (`include_highlights: true`) and links `awesome-android-root.xyz`. |
-| `fc-barcelona` | `rss` | `https://feeds.bbci.co.uk/sport/football/teams/barcelona/rss.xml` | No | Yes | BBC Sport FC Barcelona off-topic football updates (`#FCBarcelona #OOT`). |
+| `fc-barcelona` | `rss` | `https://feeds.bbci.co.uk/sport/football/teams/barcelona/rss.xml` | No | Yes | BBC Sport FC Barcelona off-topic football updates (`#FCBarcelona #OOT`, `link_preview_only: true` for compact small link preview without full-size `sendPhoto`). |
 
 ---
 

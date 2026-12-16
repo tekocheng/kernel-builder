@@ -397,6 +397,7 @@
       "subtitle": "BBC Sport",
       "enabled": true,
       "respect_quiet_hours": true,
+      "link_preview_only": true,
       "hashtags": ["#FCBarcelona", "#OOT"],
       "max_posts_per_run": 1
     }

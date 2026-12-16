@@ -385,6 +385,7 @@ class TestNewsFeedFetchAndFormat(unittest.TestCase):
     <guid>https://www.bbc.com/sport/football/articles/c123456</guid>
     <description>Hansi Flick praised his squad after the victory.</description>
     <pubDate>Tue, 16 Dec 2026 07:00:00 GMT</pubDate>
+    <media:thumbnail xmlns:media="http://search.yahoo.com/mrss/" url="https://ichef.bbci.co.uk/test-large.jpg" />
   </item>
 </channel></rss>"""
         barca_feed = {
@@ -395,12 +396,23 @@ class TestNewsFeedFetchAndFormat(unittest.TestCase):
             "subtitle": "BBC Sport",
             "enabled": True,
             "respect_quiet_hours": True,
+            "link_preview_only": True,
             "hashtags": ["#FCBarcelona", "#OOT"],
             "max_posts_per_run": 1,
         }
         barca_posts = nf.fetch_rss_posts(barca_feed, raw_getter=lambda u, headers=None: barca_rss)
         self.assertEqual(len(barca_posts), 1)
         self.assertNotRegex(barca_posts[0].text, EMOJI_RE)
+        self.assertEqual(barca_posts[0].photo_url, "")
+        self.assertEqual(
+            barca_posts[0].link_preview_options,
+            {
+                "is_disabled": False,
+                "url": "https://www.bbc.com/sport/football/articles/c123456",
+                "prefer_small_media": True,
+                "show_above_text": False,
+            },
+        )
         self.assertIn(
             '<b><a href="https://www.bbc.com/sport/football/articles/c123456">Barcelona win El Clasico 3-1</a></b>',
             barca_posts[0].text,
@@ -710,6 +722,7 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
         self.assertEqual(by_id["awesome-android-root"]["highlights_max_lines"], 6)
         self.assertFalse(by_id["awesome-android-root"]["directory"])
         self.assertTrue(by_id["fc-barcelona"]["respect_quiet_hours"])
+        self.assertTrue(by_id["fc-barcelona"]["link_preview_only"])
         self.assertEqual(by_id["fc-barcelona"]["hashtags"], ["#FCBarcelona", "#OOT"])
 
         # Protect telegram-news-state everywhere.

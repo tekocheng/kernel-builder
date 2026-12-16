@@ -85,7 +85,7 @@ Worker Cron memakai `GH_TOKEN` (`Actions: Read and write`), `GH_REPO` (default `
 | `morphe-patches` | `github_release` | `morpheapp/morphe-patches` | Ya | Tidak | Hanya rilis patch stable (`include_prerelease: false`). |
 | `microg-re` | `github_release` | `morpheapp/MicroG-RE` | Ya | Tidak | Hanya rilis stable (`include_prerelease: false`); sorot `icon-arm64-v8a.apk`. |
 | `awesome-android-root` | `github_release` | `awesome-android-root/awesome-android-root` | Tidak | Tidak | Mengekstrak highlight rilis (`include_highlights: true`) dan tautan `awesome-android-root.xyz`. |
-| `fc-barcelona` | `rss` | `https://feeds.bbci.co.uk/sport/football/teams/barcelona/rss.xml` | Tidak | Ya | Berita bola OOT FC Barcelona dari BBC Sport (`#FCBarcelona #OOT`). |
+| `fc-barcelona` | `rss` | `https://feeds.bbci.co.uk/sport/football/teams/barcelona/rss.xml` | Tidak | Ya | Berita bola OOT FC Barcelona dari BBC Sport (`#FCBarcelona #OOT`, `link_preview_only: true` agar tampil sebagai link preview kecil minimalis tanpa `sendPhoto` besar). |
 
 ---
 
