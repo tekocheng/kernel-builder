@@ -124,4 +124,4 @@ That fingerprint is embedded inside each auto-build release body (`<!-- autobuil
 | Check job says `SKIP (up to date)` even though you want a rebuild | Upstream commits and all `AUTOBUILD_*` options match the latest `autobuild-*` release. Run manually with `force_build=true` to rebuild anyway. |
 | Source skipped with `unresolved upstream ref` | Remote Git server timed out or returned 404 (e.g. a deleted upstream repo). Smart Auto-Build skips that source safely while still building healthy sources. |
 | Release created as Draft instead of Public | `AUTOBUILD_PUBLISH` defaults to `false`. Set `AUTOBUILD_PUBLISH=true` in Variables to publish automatically. |
-| Want to trigger ad-hoc builds from Telegram | See the stateless Cloudflare Workers bot guide in [`bot/README.md`](../../bot/README.md). |
+| Want to trigger ad-hoc builds from Telegram | See the stateless Cloudflare Workers bot guide in [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact/blob/main/bot/README.md). |

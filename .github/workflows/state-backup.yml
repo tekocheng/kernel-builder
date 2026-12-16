@@ -1,7 +1,7 @@
 name: State Backup & Restore
 
 # Weekly off-peak backup (and 1-click disaster recovery) for internal hidden
-# draft release states: telegram-news-state and telegram-channel-state.
+# draft release state (telegram-channel-state) and curated configs.
 
 on:
   schedule:

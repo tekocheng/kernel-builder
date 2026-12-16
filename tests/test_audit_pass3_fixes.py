@@ -49,55 +49,6 @@ class AuditPass3FixesTests(unittest.TestCase):
         script = (ROOT / "scripts" / "notify_lkm_telegram.sh").read_text(encoding="utf-8")
         self.assertIn('tg_resolve_topic_from_map "${TELEGRAM_TOPIC_MAP}" "aospa-lkm"', script)
 
-    def test_bot_extract_release_sha256_and_compat_uname_with_g_prefix(self) -> None:
-        script = r"""
-import { summarizeLatestReleases, parseCompatUname } from './bot/worker.js';
-
-const shaNm = 'a'.repeat(64);
-const shaKsu = 'b'.repeat(64);
-const body = [
-  '## AOSPA Marble LKM (calcite | KernelSU-Official v3.3.2)',
-  '',
-  '- **Vermagic:** `5.10.272-calcite-4512be1ce8-m228ad48b-d3c821dc3 SMP preempt mod_unload modversions aarch64`',
-  '',
-  '### SHA-256 Checksums',
-  '```text',
-  `${shaNm}  NoMount-marble-calcite-v2.3.1.zip`,
-  `${shaKsu}  kernelsu-lkm-KernelSU-Official-calcite-v3.3.2.zip`,
-  '```',
-  '<!-- release-audit:{"source":"aospa-lkm"} -->',
-].join('\n');
-
-const rel = {
-  tag_name: 'lkm-calcite-r10',
-  name: 'AOSPA Marble LKM (calcite | KernelSU-Official v3.3.2)',
-  published_at: '2026-12-13T10:00:00Z',
-  html_url: 'https://github.com/tekocheng/kernel-builder/releases/tag/lkm-calcite-r10',
-  body,
-  assets: [
-    { name: 'NoMount-marble-calcite-v2.3.1.zip', size: 150000, download_count: 1 },
-    { name: 'kernelsu-lkm-KernelSU-Official-calcite-v3.3.2.zip', size: 155000, download_count: 2 },
-  ],
-};
-
-const summary = summarizeLatestReleases([rel], 'tekocheng/kernel-builder', 'lkm');
-const parsed = parseCompatUname('5.10.226-calcite-g1a2b3c4d5e6f');
-console.log(JSON.stringify({ text: summary.text, parsed }));
-"""
-        proc = subprocess.run(
-            ["node", "--input-type=module", "-e", script],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        data = json.loads(proc.stdout)
-        self.assertIn("aaaaaaaaaaaa", data["text"])
-        self.assertNotIn("bbbbbbbbbbbb", data["text"])
-        self.assertEqual(data["parsed"]["aospaBranch"], "calcite")
-        self.assertEqual(data["parsed"]["aospaSha"], "1a2b3c4d5e6f")
-
     def test_web_hub_parses_aospa_lkm_vermagic_sha_and_source(self) -> None:
         script = r"""
 const fs = require('fs');

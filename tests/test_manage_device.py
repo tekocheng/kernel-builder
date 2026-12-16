@@ -42,7 +42,7 @@ class TestManageDevice(unittest.TestCase):
     def test_end_to_end_add_device_syncs_workflows_bot_hub_and_passes_validate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp)
-            for sub in ("config", ".github", "ak3", "bot", "docs", "lkm", "patches", "scripts"):
+            for sub in ("config", ".github", "ak3", "docs", "lkm", "patches", "scripts"):
                 src = ROOT / sub
                 if src.is_dir():
                     shutil.copytree(src, t / sub)
@@ -79,13 +79,10 @@ class TestManageDevice(unittest.TestCase):
                 self.assertIn("marble", opts, wf)
                 self.assertIn("peridot", opts, wf)
 
-            # Verify Bot & Hub updated and pass Node syntax check
-            self.assertIn('"peridot"', (t / "bot" / "worker.js").read_text(encoding="utf-8"))
+            # Verify Hub updated and passes Node syntax check
             self.assertIn('"peridot"', (t / "docs" / "app.js").read_text(encoding="utf-8"))
             self.assertIn('value="peridot"', (t / "docs" / "index.html").read_text(encoding="utf-8"))
 
-            n1 = subprocess.run(["node", "--check", str(t / "bot" / "worker.js")], capture_output=True, text=True)
-            self.assertEqual(n1.returncode, 0, n1.stderr)
             n2 = subprocess.run(["node", "--check", str(t / "docs" / "app.js")], capture_output=True, text=True)
             self.assertEqual(n2.returncode, 0, n2.stderr)
 

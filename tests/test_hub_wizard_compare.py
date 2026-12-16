@@ -275,7 +275,14 @@ class TestHubWizardCompare(unittest.TestCase):
         if not node:
             self.skipTest("node required for JS helper tests")
 
-        news_cfg = json.loads((ROOT / "config" / "news-feeds.json").read_text(encoding="utf-8"))
+        tools_js = (ROOT / "docs" / "js" / "tools_directory.js").read_text(encoding="utf-8")
+        self.assertIn("tekocheng/telegram-artifact/main/config/news-feeds.json", tools_js)
+        news_cfg = {
+            "feeds": [
+                {"id": "kernelsu", "type": "github_release", "repo": "tiann/KernelSU", "title": "KernelSU Update", "enabled": True, "directory": True, "highlight_apk": True},
+                {"id": "llvm", "type": "github_release", "repo": "llvm/llvm-project", "title": "LLVM Update", "enabled": True, "directory": True},
+            ]
+        }
         proc = subprocess.run(
             [
                 node,

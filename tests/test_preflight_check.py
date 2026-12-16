@@ -190,32 +190,12 @@ class TestPreflightCheck(unittest.TestCase):
             self.assertFalse(data["ok"])
             self.assertIn("preflight_ok=false", gh_out.read_text(encoding="utf-8"))
 
-    def test_workflow_bot_and_hub_wiring(self) -> None:
+    def test_workflow_and_hub_wiring(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "preflight.yml").read_text(encoding="utf-8")
         self.assertIn("scripts/preflight_check.py", wf)
         ab = (ROOT / ".github" / "workflows" / "auto-build.yml").read_text(encoding="utf-8")
         self.assertIn("AUTOBUILD_PREFLIGHT_GUARD", ab)
         self.assertIn("scripts/preflight_check.py", ab)
-
-        # Verify bot/worker.js parsePreflightCommand via Node
-        js_bot = """
-import { parsePreflightCommand, getOpsAction } from './bot/worker.js';
-const a = parsePreflightCommand('evox stable kconfig=ntsync,bbr ref=main notg');
-if (a.workflow !== 'preflight.yml') throw new Error('bad workflow');
-if (a.inputs.kernel_source !== 'evolutionx') throw new Error('bad source');
-if (a.inputs.susfs !== 'stable') throw new Error('bad susfs');
-if (a.inputs.extra_kconfig !== 'ntsync,bbr') throw new Error('bad kconfig: ' + a.inputs.extra_kconfig);
-if (a.inputs.source_ref !== 'main') throw new Error('bad ref');
-if (a.inputs.notify_telegram !== 'false') throw new Error('bad notify');
-const bad = parsePreflightCommand('source=doesnotexist');
-if (!bad.error) throw new Error('expected error for bad source');
-const op = getOpsAction('preflight');
-if (!op || op.workflow !== 'preflight.yml') throw new Error('missing preflight ops action');
-console.log('BOT_OK');
-"""
-        res = subprocess.run(["node", "--input-type=module", "-e", js_bot], cwd=ROOT, capture_output=True, text=True, check=False)
-        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
-        self.assertIn("BOT_OK", res.stdout)
 
         # Verify docs/app.js buildGhWorkflowCommand supports preflight.yml
         js_hub = """

@@ -69,13 +69,13 @@ Sistem build kernel, verifikasi otomatis, dan distribusi OTA via GitHub Actions 
 | Guard / Preflight | **Test SUSFS Sandbox** | `test-susfs.yml` | Uji kombinasi patch SUSFS + manager tanpa build penuh. |
 | Pemantauan | **Check SUSFS Stable Updates** | `check-updates.yml` | Auto-PR pin SUSFS/NoMount, deteksi risiko upstream, cek kesehatan manager, watchdog expired `CORE_REPO_TOKEN` & pelacak triple AOSPA LKM. |
 | Pemantauan | **Weekly Upstream Digest** | `weekly-digest.yml` | Rekap mingguan rilis & commit upstream di Telegram tiap hari Minggu (opt-in). |
-| Telegram / News | **Telegram News Feed** | `news-feed.yml` | Otomatisasi 2 jam via Cloudflare Worker Cron (`17 */2 * * *`) + cadangan GitHub Actions (`47 */4 * * *`) untuk rilis upstream, commit SUSFS GitLab, commit kernel AOSPA & 6.6, RSS kernel/ASB, Direktori Tool ter-pin, tombol 1-tap Admin, quiet hours & `/announce` ([Panduan](docs/news-feed/README.id.md)). |
+| Telegram / News | **Telegram Bot & News Feed** | [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact) | Repo publik terpisah untuk Cloudflare Worker Admin Bot (`bot/worker.js`, `deploy-bot.yml`) dan Telegram News Feed otomatis (`news-feed.yml`, `config/news-feeds.json`). |
 | Telegram / Ops | **Promote Release** | `promote-release.yml` | Promosi rilis draft/beta yang sudah lolos tes ke channel publik tanpa rebuild. |
 | Telegram / Ops | **Telegram Channel Manager** | `channel-manager.yml` | Pengelola pesan indeks rilis ter-pin, hapus slot, edit caption in-place & tarik darurat rilis `/yank` ([Panduan Ops](docs/operations/README.id.md)). |
 | Telegram / Ops | **Reproduce Build** | `reproduce.yml` | Build ulang konfigurasi historis dari Release tag / Run ID (dengan override opsional). |
 | Pemeliharaan | **Add Device / Source / Manager / Toolchain** | `add-device.yml`, `add-source.yml`, `add-manager.yml`, `update-toolchain.yml` | Onboarding & update toolchain otomatis via Auto-PR tervalidasi. |
 | Pemeliharaan | **Clean Releases / Cleanup / State Backup** | `clean-releases.yml`, `cleanup.yml`, `state-backup.yml` | Pemangkasan rilis lama (melindungi `melt-seed` & `latest`), run/ccache harian, dan backup/restore mingguan terverifikasi SHA-256 untuk state internal ([Panduan Ops](docs/operations/README.id.md)). |
-| CI | **Validate Builder & Deploy Bot** | `validate.yml`, `deploy-bot.yml` | Validasi skema, 600+ unit test, `shellcheck`, `actionlint`, dan auto-deploy Worker Telegram. |
+| CI | **Validate Builder** | `validate.yml` | Validasi skema, unit test, `shellcheck`, dan `actionlint`. |
 
 ---
 
@@ -94,12 +94,12 @@ Di repositori publik ini, komponen UI dan bot juga tersusun modular: Bot Telegra
 - `TELEGRAM_CHAT_ID` — Channel/grup publik rilis ZIP (dipisah koma, opsional `:<topic_id>`).
 - `TELEGRAM_ADMIN_CHAT_ID` *(Secret atau Variable)* — Chat admin pribadi untuk alert start/fail/tombol pemulihan 1-tap, pre-flight, auto-retry, dan preview draft.
 - `TELEGRAM_TOPIC_ID` *(Secret atau Variable)* — `message_thread_id` forum default.
-- `CLOUDFLARE_API_TOKEN` — Token opsional untuk auto-deploy `deploy-bot.yml` (lihat [`bot/README.id.md`](bot/README.id.md)).
+- `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID` — Diperlukan untuk notifikasi build, Draft/Promote, dan Channel Index (`bot/worker.js` dan `news-feed.yml` berada di [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact)).
 
 ### Repository Variables Opsional
 - **Core / Identitas**: `CORE_REPO`, `CORE_REF`, `KBUILD_BUILD_USER`, `KBUILD_BUILD_HOST`, `KERNEL_HUB_URL`.
 - **Smart Auto-Build & LKM**: `AUTOBUILD_ENABLED`, `AUTOBUILD_SOURCES`, `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`, `AUTOBUILD_PREFLIGHT_GUARD`, `AUTOBUILD_LKM_ENABLED` (`true` otomatis memicu draft `build-aospa-lkm.yml` saat `check-updates.yml` mendeteksi triple AOSPA baru).
-- **Telegram & Channel Manager**: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE` (`index`/`latest`/`off`), `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS` (rilis publik menampilkan tombol `Releases`/`OTA`/`Hub` tanpa emoji sementara `Run Logs`, `Promote to Public`, dan alert ops CI tetap privat khusus DM Admin), `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`, `NEWS_FEED_ENABLED` (`false` menjeda cron Cloudflare & GitHub untuk `news-feed.yml`), `TELEGRAM_NEWS_CHAT_ID` *(Secret atau Variable; channel berita terpisah, fallback ke `TELEGRAM_CHAT_ID`)*, `TELEGRAM_NEWS_TOPIC_ID` *(Secret atau Variable; topic ID khusus jika `TELEGRAM_NEWS_CHAT_ID` diisi)*.
+- **Telegram & Channel Manager**: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE` (`index`/`latest`/`off`), `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS` (rilis publik menampilkan tombol `Releases`/`OTA`/`Hub` tanpa emoji sementara `Run Logs`, `Promote to Public`, dan alert ops CI tetap privat khusus DM Admin), `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`. *(Variabel berita `NEWS_FEED_ENABLED`, `TELEGRAM_NEWS_CHAT_ID`, `TELEGRAM_NEWS_TOPIC_ID` berada di [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact).)*
 - **Auto-Retry & Bot**: `AUTO_RETRY_ENABLED`, `AUTO_RETRY_FALLBACK_THIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKER_NAME`.
 
 </details>

@@ -124,4 +124,4 @@ Fingerprint ini disisipkan di deskripsi setiap release auto-build (`<!-- autobui
 | Job check menampilkan `SKIP (up to date)` padahal ingin rebuild | Commit upstream dan semua opsi `AUTOBUILD_*` sama dengan release `autobuild-*` terakhir. Jalankan manual dengan `force_build=true` jika ingin memaksa rebuild. |
 | Source dilewati dengan `unresolved upstream ref` | Server Git remote timeout atau 404 (mis. repo upstream dihapus). Smart Auto-Build melewati source bermasalah tersebut secara aman sementara source lain tetap di-build. |
 | Release masuk sebagai Draft, bukan Publik | Default `AUTOBUILD_PUBLISH` adalah `false`. Set `AUTOBUILD_PUBLISH=true` di Variables agar langsung terbit publik. |
-| Ingin trigger build langsung dari Telegram | Lihat panduan bot Cloudflare Workers gratis di [`bot/README.id.md`](../../bot/README.id.md). |
+| Ingin trigger build langsung dari Telegram | Lihat panduan bot Cloudflare Workers gratis di [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact/blob/main/bot/README.id.md). |

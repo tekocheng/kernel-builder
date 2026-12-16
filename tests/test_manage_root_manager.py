@@ -30,15 +30,11 @@ class ManageRootManagerTests(unittest.TestCase):
             ".github/actions/build-menu-kernel/action.yml",
             "docs/index.html",
             "docs/app.js",
-            "bot/worker.js",
         ):
             src = ROOT / rel
             dst = dest / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
-        bot_src = ROOT / "bot" / "src"
-        if bot_src.is_dir():
-            shutil.copytree(bot_src, dest / "bot" / "src")
 
     def test_adds_new_manager_respecting_25_input_limit_and_detects_builtin_susfs(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -75,7 +71,6 @@ class ManageRootManagerTests(unittest.TestCase):
             self.assertIn("config/aospa-lkm.json", res["touched_files"])
             self.assertIn(".github/workflows/build-aospa-lkm.yml", res["touched_files"])
             self.assertIn("docs/app.js", res["touched_files"])
-            self.assertIn("bot/worker.js", res["touched_files"])
 
             mgrs = json.loads((repo_copy / "config" / "managers.json").read_text(encoding="utf-8"))
             self.assertIn("wildksu", mgrs)
@@ -101,32 +96,8 @@ class ManageRootManagerTests(unittest.TestCase):
 
             node = shutil.which("node")
             if node:
-                worker_copy = repo_copy / "bot" / "worker.js"
-                chk = subprocess.run([node, "--check", str(worker_copy)], capture_output=True, text=True)
-                self.assertEqual(chk.returncode, 0, chk.stderr)
                 app_chk = subprocess.run([node, "--check", str(repo_copy / "docs" / "app.js")], capture_output=True, text=True)
                 self.assertEqual(app_chk.returncode, 0, app_chk.stderr)
-
-                probe_js = (
-                    f"import * as w from {json.dumps(worker_copy.as_uri())}; "
-                    "console.log(JSON.stringify({"
-                    "presets: w.BUILD_PRESETS, "
-                    "managers: w.MANAGERS, "
-                    "quick: w.parseQuickCommand('aospa', 'wild'), "
-                    "dryrun: w.parseDryRunCommand('aospa wksu'), "
-                    "rebuild: w.parseRebuildCommand('v1 manager=wild'), "
-                    "lkm: w.parseLkmCommand('wildksu')"
-                    "}));"
-                )
-                run_res = subprocess.run([node, "--input-type=module", "-e", probe_js], capture_output=True, text=True)
-                self.assertEqual(run_res.returncode, 0, run_res.stderr)
-                parsed = json.loads(run_res.stdout)
-                cfg_presets = json.loads((repo_copy / "config" / "presets.json").read_text(encoding="utf-8"))["presets"]
-                self.assertEqual(parsed["presets"], cfg_presets)
-                self.assertEqual(parsed["quick"]["inputs"]["build_wildksu"], "true")
-                self.assertEqual(parsed["dryrun"]["inputs"]["manager"], "wildksu")
-                self.assertEqual(parsed["rebuild"]["inputs"]["override_manager"], "wildksu")
-                self.assertEqual(parsed["lkm"]["inputs"]["ksu_variant"], "WildKSU")
 
     def test_susfs_false_manager_skips_menu_susfs_step(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -145,31 +116,13 @@ class ManageRootManagerTests(unittest.TestCase):
             self.assertIn("Build NoSusfs\n", menu_txt)
             self.assertNotIn("Build NoSusfs + SUSFS", menu_txt)
 
-    def test_bot_managers_and_presets_stay_in_sync_with_config(self) -> None:
+    def test_managers_and_presets_config_integrity(self) -> None:
         mgrs = json.loads((ROOT / "config" / "managers.json").read_text(encoding="utf-8"))
         self.assertNotIn("kowsu", mgrs)
         expected_keys = [k for k in mgrs if k != "none"]
+        self.assertTrue(expected_keys)
         cfg_presets = json.loads((ROOT / "config" / "presets.json").read_text(encoding="utf-8"))["presets"]
-
-        node = shutil.which("node")
-        if node:
-            worker = ROOT / "bot" / "worker.js"
-            probe_js = (
-                f"import * as w from {json.dumps(worker.as_uri())}; "
-                "const menu = w.renderMenu({ kind: 'p', m: 15, s: 'l', nm: 'n', d: 0, l: 't', sc: 'm', h: 1, dr: 0, tw: 0, k: 0 }); "
-                "console.log(JSON.stringify({"
-                "managerKeys: w.MANAGERS.map((m) => m.key), "
-                "presets: w.BUILD_PRESETS, "
-                "callbacks: menu.reply_markup.inline_keyboard.flat().map((b) => b.callback_data).filter(Boolean)"
-                "}));"
-            )
-            run_res = subprocess.run([node, "--input-type=module", "-e", probe_js], capture_output=True, text=True)
-            self.assertEqual(run_res.returncode, 0, run_res.stderr)
-            out = json.loads(run_res.stdout)
-            self.assertEqual(out["managerKeys"], expected_keys)
-            self.assertEqual(out["presets"], cfg_presets)
-            for cb in out["callbacks"]:
-                self.assertLessEqual(len(cb.encode("utf-8")), 64, cb)
+        self.assertTrue(cfg_presets)
 
     def test_rejects_broken_setup_script_and_duplicate_alias(self) -> None:
         with tempfile.TemporaryDirectory() as td:

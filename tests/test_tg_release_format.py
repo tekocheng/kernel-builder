@@ -169,19 +169,15 @@ class TestTgReleaseFormat(unittest.TestCase):
             self.assertEqual(empty_proc.stdout, "")
 
     def test_shared_sanitizer_constants_stay_in_sync(self) -> None:
-        import news_feed as nf  # noqa: PLC0415
         import telegram_channel_manager as tcm  # noqa: PLC0415
 
-        self.assertIs(trf.EMOJI_RE, nf.EMOJI_RE)
         self.assertIs(trf.EMOJI_RE, tcm.EMOJI_RE)
         self.assertIs(trf.GITHUB_URL_RE, tcm.GITHUB_URL_RE)
-        self.assertIs(trf.utc_now_iso, nf.utc_now_iso)
         self.assertIs(trf.utc_now_iso, tcm.utc_now_iso)
 
         sample = "Hello \U0001F680\uFE0E\uFE0F world https://github.com/tekocheng/kernel-builder/releases/tag/v1 done"
         cleaned = tcm.sanitize_public_text(sample)
         self.assertEqual(cleaned, "Hello world https://github.com/tekocheng/kernel-builder/releases/tag/v1 done")
-        self.assertEqual(nf.strip_emojis("Icon\u2600\uFE0E\uFE0F test"), "Icon test")
 
 
 if __name__ == "__main__":

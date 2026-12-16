@@ -49,7 +49,7 @@ jobs:
 
       - name: Check JavaScript syntax
         run: |
-          for js in bot/worker.js bot/src/*.js docs/app.js docs/js/*.js; do
+          for js in docs/app.js docs/js/*.js; do
             node --check "$js"
           done
 

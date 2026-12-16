@@ -34,19 +34,6 @@ def run_node_json(expr: str):
     return json.loads(proc.stdout)
 
 
-def run_worker_json(expr: str):
-    worker_url = (ROOT / "bot" / "worker.js").as_uri()
-    script = (
-        f"import * as w from {json.dumps(worker_url)};\n"
-        f"const result = await (async () => {{ {expr} }})();\n"
-        "process.stdout.write(JSON.stringify(result));\n"
-    )
-    proc = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise AssertionError(f"Worker script failed ({proc.returncode}): {proc.stderr}\n{proc.stdout}")
-    return json.loads(proc.stdout)
-
-
 class TestPostFeatureAuditFixes(unittest.TestCase):
     def test_create_auto_pr_detects_untracked_new_files(self):
         script_txt = (ROOT / "scripts" / "create_auto_pr.sh").read_text(encoding="utf-8")
@@ -183,61 +170,6 @@ class TestPostFeatureAuditFixes(unittest.TestCase):
             self.assertEqual(snap["entries"][0]["zip_name"], "EvoX-marble-KSUN.zip")
             self.assertEqual(snap["entries"][0]["zip_size_bytes"], 22_000_000)
 
-    def test_worker_preflight_device_and_restore_zip_filtering(self):
-        res = run_worker_json(
-            """
-            const badDev = w.parsePreflightCommand("evolutionx device=unknown_phone");
-            const goodDev = w.parsePreflightCommand("evolutionx device=marble");
-            const rb = w.summarizeRollbackCandidates(
-              [
-                {
-                  tag_name: "restore-only-r1",
-                  name: "Restore only",
-                  published_at: "2026-04-12T10:00:00Z",
-                  assets: [{ name: "restore-boot-marble.zip", size: 1000 }],
-                },
-                {
-                  tag_name: "evo-r2",
-                  name: "Evolution X r2",
-                  published_at: "2026-04-12T10:00:00Z",
-                  assets: [
-                    { name: "restore-boot-marble.zip", size: 1000 },
-                    { name: "EvoX-marble-KSUN.zip", size: 22000000 },
-                  ],
-                },
-              ],
-              "tekocheng/kernel-builder",
-              ""
-            );
-            const diff = w.formatReleaseDiff(
-              {
-                tag_name: "evo-r1",
-                body: '<!-- release-audit: {"source":"evolutionx","entries":[{"key":"evolutionx/ksun","image_size_bytes":20971520}]} -->',
-                assets: [
-                  { name: "restore-boot-marble.zip", size: 1048576 },
-                  { name: "EvoX-r1.zip", size: 20971520 },
-                ],
-              },
-              {
-                tag_name: "evo-r2",
-                body: '<!-- release-audit: {"source":"evolutionx","entries":[{"key":"evolutionx/ksun","image_size_bytes":20971520}]} -->',
-                assets: [
-                  { name: "restore-boot-marble.zip", size: 1048576 },
-                  { name: "EvoX-r2.zip", size: 22020096 },
-                ],
-              },
-              "tekocheng/kernel-builder"
-            );
-            return { badDev, goodDev, rbText: rb.text, diffText: diff.text };
-            """
-        )
-        self.assertIn("Unknown device", res["badDev"]["error"])
-        self.assertEqual(res["goodDev"]["inputs"]["device"], "marble")
-        self.assertNotIn("restore-only-r1", res["rbText"])
-        self.assertIn("evo-r2", res["rbText"])
-        self.assertIn("1 ZIP", res["rbText"])
-        self.assertIn("20.0 MiB -&gt; 21.0 MiB", res["diffText"])
-
     def test_manage_kernel_source_syncs_preflight_workflow(self):
         src = (ROOT / "scripts" / "manage_kernel_source.py").read_text(encoding="utf-8")
         self.assertIn('"preflight.yml"', src)
@@ -245,7 +177,6 @@ class TestPostFeatureAuditFixes(unittest.TestCase):
             root = Path(tmp)
             (root / "config").mkdir(parents=True)
             (root / ".github" / "workflows").mkdir(parents=True)
-            (root / "bot").mkdir(parents=True)
             for cfg in ("sources.json", "toolchains.json"):
                 (root / "config" / cfg).write_text(
                     (ROOT / "config" / cfg).read_text(encoding="utf-8"),
@@ -256,10 +187,6 @@ class TestPostFeatureAuditFixes(unittest.TestCase):
                     (ROOT / ".github" / "workflows" / wf).read_text(encoding="utf-8"),
                     encoding="utf-8",
                 )
-            (root / "bot" / "worker.js").write_text(
-                (ROOT / "bot" / "worker.js").read_text(encoding="utf-8"),
-                encoding="utf-8",
-            )
             res = manage_kernel_source.add_or_update_source(
                 root=root,
                 key="derpfest",
@@ -272,26 +199,6 @@ class TestPostFeatureAuditFixes(unittest.TestCase):
             self.assertIn(".github/workflows/preflight.yml", res["touched_files"])
             pf_txt = (root / ".github" / "workflows" / "preflight.yml").read_text(encoding="utf-8")
             self.assertIn("- derpfest", pf_txt)
-
-    def test_worker_quick_and_dryrun_device_option(self):
-        res = run_worker_json(
-            """
-            return {
-              aospOk: w.parseQuickCommand("aosp", "evolutionx next device=marble"),
-              aospBad: w.parseQuickCommand("aosp", "evolutionx device=unknown_phone"),
-              aospaOk: w.parseQuickCommand("aospa", "next dev=marble"),
-              pzqqtBlocked: w.parseQuickCommand("melt", "device=marble"),
-              dryOk: w.parseDryRunCommand("evolutionx device=marble"),
-              dryBad: w.parseDryRunCommand("evolutionx dev=unknown_phone"),
-            };
-            """
-        )
-        self.assertEqual(res["aospOk"]["inputs"]["device"], "marble")
-        self.assertIn("Unknown device", res["aospBad"]["error"])
-        self.assertEqual(res["aospaOk"]["inputs"]["device"], "marble")
-        self.assertIn("marble", res["pzqqtBlocked"]["error"])
-        self.assertEqual(res["dryOk"]["inputs"]["device"], "marble")
-        self.assertIn("Unknown device", res["dryBad"]["error"])
 
     def test_auto_retry_refuses_public_telegram_fallback_and_gh_http_parse_mode(self):
         wf = (ROOT / ".github" / "workflows" / "auto-retry.yml").read_text(encoding="utf-8")

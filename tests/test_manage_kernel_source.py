@@ -22,7 +22,6 @@ class ManageKernelSourceTests(unittest.TestCase):
             ".github/workflows/build-aosp.yml",
             ".github/workflows/auto-build.yml",
             ".github/workflows/dry-run.yml",
-            "bot/worker.js",
         ):
             src = ROOT / rel
             dst = dest / rel
@@ -58,7 +57,6 @@ class ManageKernelSourceTests(unittest.TestCase):
             self.assertEqual(len(res["entry"]["extra"]), 2)
             self.assertIn("config/sources.json", res["touched_files"])
             self.assertIn(".github/workflows/build-aosp.yml", res["touched_files"])
-            self.assertIn("bot/worker.js", res["touched_files"])
             self.assertIn("- derpfest", (repo_copy / ".github" / "workflows" / "build-aosp.yml").read_text())
 
     def test_rejects_reserved_key_and_unknown_toolchain(self) -> None:

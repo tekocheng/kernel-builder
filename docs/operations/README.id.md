@@ -42,7 +42,7 @@ Gunakan `/yank` jika build yang sudah terlanjur terbit ternyata bootloop atau be
 
 ## 3. Notifikasi Admin 1-Tap Build (`admin_build_actions`)
 
-Untuk feed yang memasang `admin_build_actions` di `config/news-feeds.json` (`aospa-kernel`, `aospa-modules`, `evox-66`, `pixelos-66`, `kernelsu`, `susfs-510`, `susfs-66`, `nomount`):
+Untuk feed yang memasang `admin_build_actions` di `config/news-feeds.json` ([`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact)) (`aospa-kernel`, `aospa-modules`, `evox-66`, `pixelos-66`, `kernelsu`, `susfs-510`, `susfs-66`, `nomount`):
 - Channel publik tetap menerima berita bersih tanpa tombol/link builder.
 - **`TELEGRAM_ADMIN_CHAT_ID`** menerima ringkasan update beserta tombol 1-tap (`Build AOSPA`, `Build AOSPA LKM`, `Build EvoX`, `Pre-Flight AOSPA`, `Pre-Flight EvoX`, `Pre-Flight PixelOS`, `Check SUSFS Pins`) yang terhubung langsung ke bot Telegram.
 
@@ -70,4 +70,4 @@ Semua jadwal memakai menit ganjil agar terhindar dari antrean padat GitHub setia
 | `check-updates.yml` | `23 5 * * *`, `23 17 * * *` | Cek SUSFS/NoMount/AOSPA LKM/patch + watchdog `CORE_REPO_TOKEN` |
 | `auto-build.yml` | `37 6 * * *` | Cek Smart Auto-Build harian (butuh `AUTOBUILD_ENABLED=true`) |
 | `weekly-digest.yml` | `41 9 * * 0` | Rekap mingguan hari Minggu (butuh `WEEKLY_DIGEST_ENABLED=true`) |
-| `news-feed.yml` (cadangan) | `47 */4 * * *` | Cadangan poll news feed bawaan GitHub Actions |
+| `news-feed.yml` (`telegram-artifact`) | `47 */4 * * *` | Cadangan poll news feed bawaan GitHub Actions di `tekocheng/telegram-artifact` |

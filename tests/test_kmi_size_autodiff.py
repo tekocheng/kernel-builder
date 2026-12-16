@@ -160,39 +160,7 @@ class TestKmiSizeAutoDiff(unittest.TestCase):
             self.assertIn("ZIP 28.00 MiB (+3.00 MiB)", dm)
             self.assertIn("KMI OK->MISMATCH (1ch/1rm)", dm)
 
-    def test_bot_diff_and_hub_kmi_zip_parsing(self) -> None:
-        js_bot = """
-import { formatReleaseDiff } from './bot/worker.js';
-const oldAudit = {
-  v: 1, device: 'marble', source: 'evolutionx', kernel_commit: 'aaaa11112222',
-  entries: [{
-    key: 'evolutionx/kernelsu-next', zip_name: 'Evo.zip',
-    image_size_bytes: 20 * 1024 * 1024, zip_size_bytes: 25 * 1024 * 1024,
-    modules_count: 10, lto: 'thin', cfi: 'y', tracked: { KSU: 'y' },
-    kmi: { status: 'ok', base_symbols: 4000, changed_count: 0, removed_count: 0, digest: '1111222233334444' }
-  }]
-};
-const newAudit = {
-  v: 1, device: 'marble', source: 'evolutionx', kernel_commit: 'bbbb33334444',
-  entries: [{
-    key: 'evolutionx/kernelsu-next', zip_name: 'Evo.zip',
-    image_size_bytes: 21 * 1024 * 1024, zip_size_bytes: 28 * 1024 * 1024,
-    modules_count: 10, lto: 'thin', cfi: 'y', tracked: { KSU: 'y' },
-    kmi: { status: 'mismatch', base_symbols: 4000, changed_count: 2, removed_count: 1, digest: '1111222233334444' }
-  }]
-};
-const older = { tag_name: 'evo-r1', published_at: '2026-01-01T00:00:00Z', body: `<!-- release-audit:${JSON.stringify(oldAudit)} -->`, assets: [] };
-const newer = { tag_name: 'evo-r2', published_at: '2026-01-02T00:00:00Z', body: `<!-- release-audit:${JSON.stringify(newAudit)} -->`, assets: [] };
-const out = formatReleaseDiff(older, newer, 'tekocheng/kernel-builder', 'evolutionx');
-if (!out.text.includes('ZIP 25.0 MiB -&gt; 28.0 MiB (+3.00 MiB)')) throw new Error('missing ZIP delta: ' + out.text);
-if (!out.text.includes('KMI OK -&gt; MISMATCH (2 CRC / 1 rm)')) throw new Error('missing KMI transition: ' + out.text);
-if (!out.text.includes('KMI ABI regressed')) throw new Error('missing KMI alert: ' + out.text);
-console.log('BOT_DIFF_OK');
-"""
-        res = subprocess.run(["node", "--input-type=module", "-e", js_bot], cwd=ROOT, capture_output=True, text=True, check=False)
-        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
-        self.assertIn("BOT_DIFF_OK", res.stdout)
-
+    def test_hub_kmi_zip_parsing(self) -> None:
         js_hub = """
 const hub = require('./docs/app.js');
 const audit = {

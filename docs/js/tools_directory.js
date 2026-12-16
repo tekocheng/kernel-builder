@@ -14,6 +14,7 @@
 
   const TOOLS_CACHE_KEY = "kb_hub_tools_cache_v1";
   const TOOLS_CACHE_TTL_MS = 30 * 60 * 1000;
+  const TELEGRAM_ARTIFACT_NEWS_CONFIG_URL = "https://raw.githubusercontent.com/tekocheng/telegram-artifact/main/config/news-feeds.json";
 
   let _core = {
     fmtMiB: (bytes) => `${(Number(bytes || 0) / (1024 * 1024)).toFixed(2)} MiB`,
@@ -182,7 +183,7 @@
     try {
       let feeds = FALLBACK_DIRECTORY_TOOLS;
       try {
-        const cfgResp = await fetch(`${ctx.getConfigBaseUrl()}/news-feeds.json`);
+        const cfgResp = await fetch(TELEGRAM_ARTIFACT_NEWS_CONFIG_URL);
         if (cfgResp.ok) {
           feeds = selectDirectoryFeeds(await cfgResp.json());
         }

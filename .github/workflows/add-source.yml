@@ -120,7 +120,7 @@ jobs:
         run: |
           python3 scripts/validate.py
           python3 -m unittest discover -s tests -v
-          node --check bot/worker.js
+          node --check docs/app.js
 
       - name: Push branch & open Pull Request
         if: ${{ inputs.create_pr }}

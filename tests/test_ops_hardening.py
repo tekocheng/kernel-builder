@@ -179,7 +179,6 @@ class TestOpsHardening(unittest.TestCase):
             gh_request=mock_export_req,
         )
         self.assertEqual(sorted(bundle["states"].keys()), ["telegram-channel-state", "telegram-news-state"])
-        self.assertIn("news-feeds.json", bundle["configs"])
         self.assertIn("patch.json", bundle["configs"])
         self.assertEqual(sb.validate_state_bundle(bundle)["sha256"], sb.compute_states_sha256(bundle["states"]))
 
@@ -244,7 +243,6 @@ class TestOpsHardening(unittest.TestCase):
             "auto-build.yml",
             "compat-matrix.yml",
             "weekly-digest.yml",
-            "news-feed.yml",
             "state-backup.yml",
         ):
             txt = (ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")

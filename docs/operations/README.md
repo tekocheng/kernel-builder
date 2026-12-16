@@ -42,7 +42,7 @@ Use `/yank` when a published kernel release causes regressions or bootloops afte
 
 ## 3. Admin 1-Tap Upstream Build Alerts (`admin_build_actions`)
 
-When `config/news-feeds.json` defines `admin_build_actions` on an updated feed (e.g. `aospa-kernel`, `aospa-modules`, `evox-66`, `pixelos-66`, `kernelsu`, `susfs-510`, `susfs-66`, `nomount`):
+When `config/news-feeds.json` (in [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact)) defines `admin_build_actions` on an updated feed (e.g. `aospa-kernel`, `aospa-modules`, `evox-66`, `pixelos-66`, `kernelsu`, `susfs-510`, `susfs-66`, `nomount`):
 - The public Telegram channel receives the normal clean news card (zero emojis, zero builder links).
 - Your private **`TELEGRAM_ADMIN_CHAT_ID`** receives a concise summary with deduplicated 1-tap inline buttons (`Build AOSPA`, `Build AOSPA LKM`, `Build EvoX`, `Pre-Flight AOSPA`, `Pre-Flight EvoX`, `Pre-Flight PixelOS`, `Check SUSFS Pins`) wired directly to the Telegram Worker callbacks.
 
@@ -70,4 +70,4 @@ All scheduled workflows use odd off-peak minutes to avoid top-of-the-hour (`:00`
 | `check-updates.yml` | `23 5 * * *`, `23 17 * * *` | Twice-daily SUSFS/NoMount/AOSPA LKM/patch monitor + `CORE_REPO_TOKEN` watchdog |
 | `auto-build.yml` | `37 6 * * *` | Daily zero-clone Smart Auto-Build check (requires `AUTOBUILD_ENABLED=true`) |
 | `weekly-digest.yml` | `41 9 * * 0` | Sunday weekly release & commit summary (requires `WEEKLY_DIGEST_ENABLED=true`) |
-| `news-feed.yml` (backup) | `47 */4 * * *` | Native GitHub Actions off-peak fallback news poll |
+| `news-feed.yml` (`telegram-artifact`) | `47 */4 * * *` | Native GitHub Actions off-peak fallback news poll in `tekocheng/telegram-artifact` |
