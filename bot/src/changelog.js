@@ -12,25 +12,46 @@ import {
   utf8ByteLen,
 } from "./core.js";
 import {
-  SOURCE_KEY_TO_ROM_REGISTRY,
+  DEFAULT_SOURCE_KEY_TO_ROM,
   classifyReleaseRom,
   extractBodyKernelCommit,
   parseAuditMarker,
   parseCompatUname,
 } from "./releases_diff.js";
 
-const CL_CATALOG = {
-  aospSources: [],
-  lkmBranches: ["calcite", "beryl", "vauxite"],
+const DEFAULT_CHANGELOG_CATALOG = Object.freeze({
+  aospSources: Object.freeze(["evolutionx", "pixelos", "lineage", "crdroid", "infinityx", "lunaris"]),
+  lkmBranches: Object.freeze(["calcite", "beryl", "vauxite"]),
   preflightAllowedSources: new Set(["aospa-shadedark"]),
-  defaultState: () => ({ kind: "a", src: 0, m: 15, s: "l", nm: "d", d: 1, l: "f", sc: "i", h: 0, dr: 0, tw: 0, k: 0 }),
+  defaultState: (kind = "a") => ({ kind, src: 0, m: 15, s: "l", nm: "d", d: 1, l: "f", sc: "i", h: 0, dr: 0, tw: 0, k: 0 }),
   encodeState: () => "",
-};
+  sourceKeyToRom: DEFAULT_SOURCE_KEY_TO_ROM,
+  classifyReleaseRom: (rel) => classifyReleaseRom(rel, DEFAULT_SOURCE_KEY_TO_ROM),
+});
 
-export function registerChangelogCatalog(catalog) {
-  if (catalog && typeof catalog === "object") {
-    Object.assign(CL_CATALOG, catalog);
-  }
+function resolveCatalogOpts(opts) {
+  if (!opts || typeof opts !== "object") return DEFAULT_CHANGELOG_CATALOG;
+  const sourceMap = Object.freeze({
+    ...DEFAULT_SOURCE_KEY_TO_ROM,
+    ...(opts.sourceKeyToRom && typeof opts.sourceKeyToRom === "object" ? opts.sourceKeyToRom : {}),
+  });
+  return {
+    aospSources: Array.isArray(opts.aospSources) ? opts.aospSources : DEFAULT_CHANGELOG_CATALOG.aospSources,
+    lkmBranches: Array.isArray(opts.lkmBranches) ? opts.lkmBranches : DEFAULT_CHANGELOG_CATALOG.lkmBranches,
+    preflightAllowedSources:
+      opts.preflightAllowedSources instanceof Set
+        ? opts.preflightAllowedSources
+        : Array.isArray(opts.preflightAllowedSources)
+          ? new Set(opts.preflightAllowedSources)
+          : DEFAULT_CHANGELOG_CATALOG.preflightAllowedSources,
+    defaultState: typeof opts.defaultState === "function" ? opts.defaultState : DEFAULT_CHANGELOG_CATALOG.defaultState,
+    encodeState: typeof opts.encodeState === "function" ? opts.encodeState : DEFAULT_CHANGELOG_CATALOG.encodeState,
+    sourceKeyToRom: sourceMap,
+    classifyReleaseRom:
+      typeof opts.classifyReleaseRom === "function"
+        ? opts.classifyReleaseRom
+        : (rel) => classifyReleaseRom(rel, sourceMap),
+  };
 }
 
 export const UPSTREAM_HIGH_RISK_PREFIXES = [
@@ -227,7 +248,8 @@ export async function loadLiveSourcesConfig(env) {
   return merged;
 }
 
-export function parseChangelogTarget(rawText, sourcesMap = null) {
+export function parseChangelogTarget(rawText, sourcesMap = null, opts = {}) {
+  const cat = resolveCatalogOpts(opts);
   const tokens = String(rawText || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return { picker: true };
 
@@ -238,21 +260,21 @@ export function parseChangelogTarget(rawText, sourcesMap = null) {
   let lkmBranch = "";
   if (rawFirst === "lkm" || rawFirst === "aospa-lkm") {
     const cand = rawSecond || "calcite";
-    if (!CL_CATALOG.lkmBranches.includes(cand)) {
-      return { error: `Unknown AOSPA LKM branch '${cand}'. Use: ${CL_CATALOG.lkmBranches.join(", ")}.` };
+    if (!cat.lkmBranches.includes(cand)) {
+      return { error: `Unknown AOSPA LKM branch '${cand}'. Use: ${cat.lkmBranches.join(", ")}.` };
     }
     lkmBranch = cand;
   } else if (rawFirst.startsWith("lkm-")) {
     const cand = rawFirst.slice(4);
-    if (!CL_CATALOG.lkmBranches.includes(cand)) {
-      return { error: `Unknown AOSPA LKM branch '${cand}'. Use: ${CL_CATALOG.lkmBranches.join(", ")}.` };
+    if (!cat.lkmBranches.includes(cand)) {
+      return { error: `Unknown AOSPA LKM branch '${cand}'. Use: ${cat.lkmBranches.join(", ")}.` };
     }
     lkmBranch = cand;
   }
 
   if (lkmBranch) {
     const baseAospa = table["aospa-shadedark"] || FALLBACK_UPSTREAM_SOURCES["aospa-shadedark"];
-    const brIdx = Math.max(0, CL_CATALOG.lkmBranches.indexOf(lkmBranch));
+    const brIdx = Math.max(0, cat.lkmBranches.indexOf(lkmBranch));
     return {
       key: `lkm-${lkmBranch}`,
       label: `AOSPA LKM (${lkmBranch})`,
@@ -260,7 +282,7 @@ export function parseChangelogTarget(rawText, sourcesMap = null) {
       upstreamRef: lkmBranch,
       releaseMatchKey: "aospa-lkm",
       preflightSource: "aospa-shadedark",
-      buildState: { ...CL_CATALOG.defaultState("l"), br: brIdx },
+      buildState: { ...cat.defaultState("l"), br: brIdx },
       lkmBranch,
     };
   }
@@ -301,7 +323,7 @@ export function parseChangelogTarget(rawText, sourcesMap = null) {
       upstreamRef: meta.ref,
       releaseMatchKey: "aospa-shadedark",
       preflightSource: "aospa-shadedark",
-      buildState: CL_CATALOG.defaultState("p"),
+      buildState: cat.defaultState("p"),
       lkmBranch: "",
     };
   }
@@ -313,31 +335,32 @@ export function parseChangelogTarget(rawText, sourcesMap = null) {
       upstreamRef: meta.ref,
       releaseMatchKey: canonical,
       preflightSource: "",
-      buildState: { ...CL_CATALOG.defaultState("z"), v: canonical === "melt" ? "m" : "b" },
+      buildState: { ...cat.defaultState("z"), v: canonical === "melt" ? "m" : "b" },
       lkmBranch: "",
     };
   }
 
-  const aospIdx = Math.max(0, CL_CATALOG.aospSources.indexOf(canonical));
+  const aospIdx = Math.max(0, cat.aospSources.indexOf(canonical));
   return {
     key: canonical,
     label: meta.display || canonical,
     upstreamRepo: meta.repo,
     upstreamRef: meta.ref,
     releaseMatchKey: canonical,
-    preflightSource: CL_CATALOG.preflightAllowedSources.has(canonical) ? canonical : "",
-    buildState: { ...CL_CATALOG.defaultState("a"), src: aospIdx },
+    preflightSource: cat.preflightAllowedSources.has(canonical) ? canonical : "",
+    buildState: { ...cat.defaultState("a"), src: aospIdx },
     lkmBranch: "",
   };
 }
 
-export function extractBaselineFromReleases(releases, target) {
+export function extractBaselineFromReleases(releases, target, opts = {}) {
+  const cat = resolveCatalogOpts(opts);
   const list = (Array.isArray(releases) ? releases : []).filter(
     (r) => r && r.tag_name && !isProtectedInternalTag(r.tag_name),
   );
-  const expectedRom = SOURCE_KEY_TO_ROM_REGISTRY[target.releaseMatchKey] || "";
+  const expectedRom = cat.sourceKeyToRom[target.releaseMatchKey] || "";
   const matches = list.filter((r) => {
-    const rom = classifyReleaseRom(r);
+    const rom = cat.classifyReleaseRom(r);
     if (expectedRom && rom.toLowerCase() !== expectedRom.toLowerCase()) return false;
     if (target.lkmBranch) {
       const hay = `${r.tag_name || ""} ${r.name || ""} ${r.body || ""}`.toLowerCase();
@@ -415,7 +438,8 @@ export function shaMatchesPrefix(a, b) {
   return sa === sb || sa.startsWith(sb) || sb.startsWith(sa);
 }
 
-export function formatUpstreamChangelog(target, baseline, compareData, fallbackCommits = [], headCommitPayload = null, errorMsg = "") {
+export function formatUpstreamChangelog(target, baseline, compareData, fallbackCommits = [], headCommitPayload = null, errorMsg = "", opts = {}) {
+  const cat = resolveCatalogOpts(opts);
   const treeUrl = `https://github.com/${target.upstreamRepo}/commits/${encodeURIComponent(target.upstreamRef)}`;
   const lines = [
     `<b>Upstream Changelog — ${escapeHtml(target.label)}</b>`,
@@ -503,7 +527,8 @@ export function formatUpstreamChangelog(target, baseline, compareData, fallbackC
   }
 
   const keyboard = [];
-  const row1 = [{ text: `Build Now (${target.label})`, callback_data: CL_CATALOG.encodeState(target.buildState) }];
+  const encodedState = String(cat.encodeState(target.buildState) || "") || "menu:root";
+  const row1 = [{ text: `Build Now (${target.label})`, callback_data: encodedState }];
   if (target.lkmBranch && /^[0-9a-f]{7,40}$/i.test(headSha)) {
     const lkmCb = `compat:lkm:${target.lkmBranch}:${headSha.slice(0, 12)}`;
     if (utf8ByteLen(lkmCb) <= 64) {
@@ -512,7 +537,7 @@ export function formatUpstreamChangelog(target, baseline, compareData, fallbackC
   }
   keyboard.push(row1);
 
-  if (riskLevel === "HIGH" && target.preflightSource && CL_CATALOG.preflightAllowedSources.has(target.preflightSource)) {
+  if (riskLevel === "HIGH" && target.preflightSource && cat.preflightAllowedSources.has(target.preflightSource)) {
     keyboard.push([{ text: "Pre-Flight Guard", callback_data: `cl:pf:${target.preflightSource}` }]);
   }
 
@@ -553,9 +578,9 @@ export async function fetchRecentCommitFilenames(env, upstreamRepo, commits, max
   return files;
 }
 
-export async function renderChangelogMessage(env, rawArgs = "") {
+export async function renderChangelogMessage(env, rawArgs = "", opts = {}) {
   const sourcesMap = await loadLiveSourcesConfig(env);
-  const parsed = parseChangelogTarget(rawArgs, sourcesMap);
+  const parsed = parseChangelogTarget(rawArgs, sourcesMap, opts);
   if (parsed.picker) return renderChangelogPicker();
   if (parsed.error) return { text: parsed.error, reply_markup: renderChangelogPicker().reply_markup };
 
@@ -579,14 +604,14 @@ export async function renderChangelogMessage(env, rawArgs = "") {
 
   if (!commitsRes || !commitsRes.ok) {
     errorMsg = `GitHub commits HTTP ${commitsRes ? commitsRes.status : "network error"}`;
-    return formatUpstreamChangelog(parsed, extractBaselineFromReleases(releases, parsed), null, [], null, errorMsg);
+    return formatUpstreamChangelog(parsed, extractBaselineFromReleases(releases, parsed, opts), null, [], null, errorMsg, opts);
   }
   const cData = await commitsRes.json().catch(() => []);
   if (Array.isArray(cData)) commits = cData;
 
-  const baseline = extractBaselineFromReleases(releases, parsed);
+  const baseline = extractBaselineFromReleases(releases, parsed, opts);
   if (commits.length === 0) {
-    return formatUpstreamChangelog(parsed, baseline, null, [], null, "");
+    return formatUpstreamChangelog(parsed, baseline, null, [], null, "", opts);
   }
 
   const headCommit = commits[0];
@@ -597,11 +622,11 @@ export async function renderChangelogMessage(env, rawArgs = "") {
       ? await fetchGitHubPublicFallback(env, `/repos/${parsed.upstreamRepo}/commits/${encodeURIComponent(headSha)}`).catch(() => null)
       : null;
     const headCommitPayload = hRes && hRes.ok ? await hRes.json().catch(() => null) : null;
-    return formatUpstreamChangelog(parsed, baseline, null, commits, headCommitPayload, "");
+    return formatUpstreamChangelog(parsed, baseline, null, commits, headCommitPayload, "", opts);
   }
 
   if (shaMatchesPrefix(headSha, baseline.sha)) {
-    return formatUpstreamChangelog(parsed, baseline, { status: "identical", ahead_by: 0, commits: [], files: [] }, [], null, "");
+    return formatUpstreamChangelog(parsed, baseline, { status: "identical", ahead_by: 0, commits: [], files: [] }, [], null, "", opts);
   }
 
   const baseIdx = commits.findIndex((c) => c && shaMatchesPrefix(c.sha, baseline.sha));
@@ -612,7 +637,7 @@ export async function renderChangelogMessage(env, rawArgs = "") {
     if (cmpRes && cmpRes.ok) {
       const cmpJson = await cmpRes.json().catch(() => null);
       if (cmpJson && cmpJson.status !== "diverged") {
-        return formatUpstreamChangelog(parsed, baseline, cmpJson, [], null, "");
+        return formatUpstreamChangelog(parsed, baseline, cmpJson, [], null, "", opts);
       }
     }
     const recentFiles = await fetchRecentCommitFilenames(env, parsed.upstreamRepo, commits.slice(0, baseIdx), 3);
@@ -623,7 +648,7 @@ export async function renderChangelogMessage(env, rawArgs = "") {
       commits: commits.slice(0, baseIdx).reverse(),
       files: recentFiles.map((filename) => ({ filename })),
     };
-    return formatUpstreamChangelog(parsed, baseline, synthCompare, [], null, "");
+    return formatUpstreamChangelog(parsed, baseline, synthCompare, [], null, "", opts);
   }
 
   // Baseline is >= 10 commits behind (e.g. Linux LTS merge) or rebased: avoid 2 MB /compare payload in Cloudflare Worker.
@@ -635,5 +660,31 @@ export async function renderChangelogMessage(env, rawArgs = "") {
     commits: [...commits].reverse(),
     files: recentFiles.map((filename) => ({ filename })),
   };
-  return formatUpstreamChangelog(parsed, baseline, manyCompare, [], null, "");
+  return formatUpstreamChangelog(parsed, baseline, manyCompare, [], null, "", opts);
+}
+
+export function createChangelog(opts = {}) {
+  const cat = resolveCatalogOpts(opts);
+  return {
+    UPSTREAM_HIGH_RISK_PREFIXES,
+    UPSTREAM_MEDIUM_RISK_PREFIXES,
+    matchUpstreamRiskPrefix,
+    assessUpstreamChangedFiles,
+    FALLBACK_UPSTREAM_SOURCES,
+    loadLiveSourcesConfig,
+    parseChangelogTarget: (rawText, sourcesMap = null) => parseChangelogTarget(rawText, sourcesMap, cat),
+    extractBaselineFromReleases: (releases, target) => extractBaselineFromReleases(releases, target, cat),
+    renderChangelogPicker,
+    shaMatchesPrefix,
+    formatUpstreamChangelog: (
+      target,
+      baseline,
+      compareData,
+      fallbackCommits = [],
+      headCommitPayload = null,
+      errorMsg = "",
+    ) => formatUpstreamChangelog(target, baseline, compareData, fallbackCommits, headCommitPayload, errorMsg, cat),
+    fetchRecentCommitFilenames,
+    renderChangelogMessage: (env, rawArgs = "") => renderChangelogMessage(env, rawArgs, cat),
+  };
 }

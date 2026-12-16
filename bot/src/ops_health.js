@@ -16,29 +16,44 @@ import {
   statusIcon,
 } from "./core.js";
 import {
+  DEFAULT_SOURCE_KEY_TO_ROM,
   RELEASE_ROM_ORDER,
-  SOURCE_KEY_TO_ROM_REGISTRY,
   classifyReleaseRom,
   parseAuditMarker,
 } from "./releases_diff.js";
 
-const WORKFLOW_REG = {
-  buildWorkflowNames: new Set(),
-  healthWorkflowNames: [],
-  statsWorkflowNames: new Set(),
-};
+const DEFAULT_BUILD_WORKFLOW_NAMES = new Set([
+  "Build Kernel AOSPA",
+  "Build AOSPA LKM",
+  "Build Kernel AOSP",
+  "Build Kernel Custom",
+  "Build Kernel Bouquet / Melt",
+  "Smart Auto-Build",
+  "Fast Dry-Run (Patch & Config Check)",
+  "Reproduce Build",
+  "Auto-Retry Watcher",
+]);
 
-export function registerWorkflowRegistries(reg) {
-  if (reg && reg.buildWorkflowNames instanceof Set) {
-    WORKFLOW_REG.buildWorkflowNames = reg.buildWorkflowNames;
-  }
-  if (reg && Array.isArray(reg.healthWorkflowNames)) {
-    WORKFLOW_REG.healthWorkflowNames = reg.healthWorkflowNames;
-  }
-  if (reg && reg.statsWorkflowNames instanceof Set) {
-    WORKFLOW_REG.statsWorkflowNames = reg.statsWorkflowNames;
-  }
-}
+const DEFAULT_HEALTH_WORKFLOW_NAMES = Object.freeze([
+  "Smart Auto-Build",
+  "Check SUSFS Stable Updates",
+  "Weekly Upstream Digest",
+  "Telegram News Feed",
+  "State Backup & Restore",
+  "Cleanup runs & stale caches",
+  "Deploy Telegram Bot",
+  "Validate Builder",
+]);
+
+const DEFAULT_STATS_WORKFLOW_NAMES = new Set([
+  "Build Kernel AOSPA",
+  "Build AOSPA LKM",
+  "Build Kernel AOSP",
+  "Build Kernel Custom",
+  "Build Kernel Bouquet / Melt",
+  "Smart Auto-Build",
+  "Reproduce Build",
+]);
 
 export const OPS_ACTIONS = [
   {
@@ -339,7 +354,11 @@ export function parseTokenExpiryHeader(rawHeader, nowMs = Date.now()) {
   };
 }
 
-export function summarizeHealth(runs, rateLimit, repo, tokenExpiry = null) {
+export function summarizeHealth(runs, rateLimit, repo, tokenExpiry = null, opts = {}) {
+  const healthList =
+    opts && Array.isArray(opts.healthWorkflowNames)
+      ? opts.healthWorkflowNames
+      : DEFAULT_HEALTH_WORKFLOW_NAMES;
   const list = Array.isArray(runs) ? runs : [];
   const latestByName = new Map();
   for (const run of list) {
@@ -347,7 +366,7 @@ export function summarizeHealth(runs, rateLimit, repo, tokenExpiry = null) {
     latestByName.set(run.name, run);
   }
   const lines = [`<b>System Health</b> (${escapeHtml(repo)})`, ""];
-  for (const wfName of WORKFLOW_REG.healthWorkflowNames) {
+  for (const wfName of healthList) {
     const run = latestByName.get(wfName);
     const tag = healthStatusTag(run);
     if (run) {
@@ -389,7 +408,7 @@ export function summarizeHealth(runs, rateLimit, repo, tokenExpiry = null) {
   };
 }
 
-export async function renderHealthMessage(env) {
+export async function renderHealthMessage(env, opts = {}) {
   const repo = repoFromEnv(env);
   const [runsRes, rateRes] = await Promise.all([
     ghFetch(env, `/repos/${repo}/actions/runs?per_page=50`),
@@ -410,7 +429,7 @@ export async function renderHealthMessage(env) {
   const tokenExpiry = parseTokenExpiryHeader(expHdr);
   const runsData = await runsRes.json();
   const rateData = rateRes && rateRes.ok ? await rateRes.json().catch(() => null) : null;
-  return summarizeHealth(runsData.workflow_runs || [], rateData, repo, tokenExpiry);
+  return summarizeHealth(runsData.workflow_runs || [], rateData, repo, tokenExpiry, opts);
 }
 
 export function summarizeRunLogs(run, jobs, annotationsByJobId, repo) {
@@ -634,7 +653,13 @@ export function renderCheckCommandMessage() {
   };
 }
 
-export function summarizeBuildStats(runs, releases, repo, filterQuery = "") {
+export function summarizeBuildStats(runs, releases, repo, filterQuery = "", opts = {}) {
+  const statsSet =
+    opts && opts.statsWorkflowNames instanceof Set
+      ? opts.statsWorkflowNames
+      : DEFAULT_STATS_WORKFLOW_NAMES;
+  const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
+  const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const filterLow = String(filterQuery || "").trim().toLowerCase();
   const cleanFilter = filterLow.replace(/[^a-z0-9._-]/g, "").slice(0, 32);
   const runList = Array.isArray(runs) ? runs : [];
@@ -649,7 +674,7 @@ export function summarizeBuildStats(runs, releases, repo, filterQuery = "") {
   for (const run of runList) {
     if (!run || run.status !== "completed") continue;
     const name = String(run.name || "").trim();
-    if (!WORKFLOW_REG.statsWorkflowNames.has(name)) continue;
+    if (!statsSet.has(name)) continue;
     if (!matchesStatsWorkflowFilter(name, filterLow)) continue;
     if (!groups.has(name)) {
       groups.set(name, { ok: 0, fail: 0, cancel: 0, durations: [] });
@@ -676,12 +701,12 @@ export function summarizeBuildStats(runs, releases, repo, filterQuery = "") {
     }
   }
 
-  const mappedRomFilter = SOURCE_KEY_TO_ROM_REGISTRY[filterLow] || "";
+  const mappedRomFilter = sourceMap[filterLow] || "";
   const relsByRom = new Map();
   for (const rel of relList) {
     if (!rel || rel.draft) continue;
     if (isProtectedInternalTag(rel.tag_name)) continue;
-    const rom = classifyReleaseRom(rel);
+    const rom = classifyRom(rel);
     if (filterLow) {
       const romMatch = mappedRomFilter ? rom === mappedRomFilter : rom.toLowerCase().includes(filterLow);
       if (!romMatch) continue;
@@ -805,7 +830,7 @@ export function summarizeBuildStats(runs, releases, repo, filterQuery = "") {
   };
 }
 
-export async function renderStatsMessage(env, filterQuery = "") {
+export async function renderStatsMessage(env, filterQuery = "", opts = {}) {
   const repo = repoFromEnv(env);
   const [runsRes, relsRes] = await Promise.all([
     ghFetch(env, `/repos/${repo}/actions/runs?per_page=50`),
@@ -823,7 +848,7 @@ export async function renderStatsMessage(env, filterQuery = "") {
   const relsPayload = relsRes.ok ? await relsRes.json().catch(() => []) : [];
   const runs = Array.isArray(runsPayload.workflow_runs) ? runsPayload.workflow_runs : [];
   const rels = Array.isArray(relsPayload) ? relsPayload : [];
-  return summarizeBuildStats(runs, rels, repo, filterQuery);
+  return summarizeBuildStats(runs, rels, repo, filterQuery, opts);
 }
 
 export function findStaleDuplicateRuns(runs) {
@@ -934,9 +959,11 @@ export function isValidRollbackTag(tag) {
   return /^[A-Za-z0-9._-]{1,48}$/.test(clean);
 }
 
-export function summarizeRollbackCandidates(releases, repo, filterQuery = "") {
+export function summarizeRollbackCandidates(releases, repo, filterQuery = "", opts = {}) {
+  const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
+  const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const cleanFilter = String(filterQuery || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 24);
-  const filterRom = cleanFilter ? (SOURCE_KEY_TO_ROM_REGISTRY[cleanFilter] || "") : "";
+  const filterRom = cleanFilter ? (sourceMap[cleanFilter] || "") : "";
   const flashableZipsOf = (rel) =>
     (Array.isArray(rel && rel.assets) ? rel.assets : []).filter(
       (a) => a && /\.zip$/i.test(String(a.name || "")) && !/^restore-boot-/i.test(String(a.name || ""))
@@ -947,7 +974,7 @@ export function summarizeRollbackCandidates(releases, repo, filterQuery = "") {
     if (!isValidRollbackTag(tag)) return false;
     if (flashableZipsOf(rel).length === 0) return false;
     if (!cleanFilter) return true;
-    const rom = classifyReleaseRom(rel);
+    const rom = classifyRom(rel);
     if (filterRom && rom.toLowerCase() === filterRom.toLowerCase()) return true;
     const hay = `${tag} ${rel.name || ""} ${rom}`.toLowerCase();
     return hay.includes(cleanFilter);
@@ -968,7 +995,7 @@ export function summarizeRollbackCandidates(releases, repo, filterQuery = "") {
     for (const rel of picked) {
       const tag = String(rel.tag_name || "").trim();
       const date = String(rel.published_at || rel.created_at || "").slice(0, 10) || "n/a";
-      const rom = classifyReleaseRom(rel);
+      const rom = classifyRom(rel);
       const body = String(rel.body || "");
       const auditMatch = body.match(/<!--\s*release-audit:\s*([\s\S]*?)\s*-->/);
       let kmiTag = "";
@@ -1037,7 +1064,7 @@ export function renderRollbackConfirm(tag, repo) {
   };
 }
 
-export async function renderRollbackMessage(env, filterQuery = "") {
+export async function renderRollbackMessage(env, filterQuery = "", opts = {}) {
   const repo = repoFromEnv(env);
   const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=50`);
   if (!res.ok) {
@@ -1049,10 +1076,14 @@ export async function renderRollbackMessage(env, filterQuery = "") {
     };
   }
   const releases = await res.json().catch(() => []);
-  return summarizeRollbackCandidates(releases, repo, filterQuery);
+  return summarizeRollbackCandidates(releases, repo, filterQuery, opts);
 }
 
-export async function renderStatusMessage(env) {
+export async function renderStatusMessage(env, opts = {}) {
+  const buildSet =
+    opts && opts.buildWorkflowNames instanceof Set
+      ? opts.buildWorkflowNames
+      : DEFAULT_BUILD_WORKFLOW_NAMES;
   const repo = repoFromEnv(env);
   const res = await ghFetch(env, `/repos/${repo}/actions/runs?per_page=25`);
   if (!res.ok) {
@@ -1074,7 +1105,7 @@ export async function renderStatusMessage(env) {
     };
   }
   const isActive = (r) => r.status === "in_progress" || r.status === "queued" || r.status === "waiting" || r.status === "pending";
-  const buildRuns = allRuns.filter((r) => isActive(r) || WORKFLOW_REG.buildWorkflowNames.has(r.name));
+  const buildRuns = allRuns.filter((r) => isActive(r) || buildSet.has(r.name));
   const runs = (buildRuns.length > 0 ? buildRuns : allRuns).slice(0, 6);
   const stamp = new Date().toISOString().slice(11, 19);
   const lines = [`Build Status (${repo})`, ""];
@@ -1100,4 +1131,66 @@ export async function renderStatusMessage(env) {
     { text: "Menu", callback_data: "menu:root" },
   ]);
   return { text: lines.join("\n"), reply_markup: { inline_keyboard: keyboard } };
+}
+
+export function createOpsHealth({
+  buildWorkflowNames,
+  healthWorkflowNames,
+  statsWorkflowNames,
+  sourceKeyToRom,
+  classifyReleaseRom: customClassifyRom,
+} = {}) {
+  const buildSet =
+    buildWorkflowNames instanceof Set
+      ? buildWorkflowNames
+      : Array.isArray(buildWorkflowNames)
+        ? new Set(buildWorkflowNames)
+        : DEFAULT_BUILD_WORKFLOW_NAMES;
+  const healthList = Array.isArray(healthWorkflowNames)
+    ? Object.freeze([...healthWorkflowNames])
+    : DEFAULT_HEALTH_WORKFLOW_NAMES;
+  const statsSet =
+    statsWorkflowNames instanceof Set
+      ? statsWorkflowNames
+      : Array.isArray(statsWorkflowNames)
+        ? new Set(statsWorkflowNames)
+        : DEFAULT_STATS_WORKFLOW_NAMES;
+  const sourceMap = Object.freeze({
+    ...DEFAULT_SOURCE_KEY_TO_ROM,
+    ...(sourceKeyToRom && typeof sourceKeyToRom === "object" ? sourceKeyToRom : {}),
+  });
+  const classifyRom =
+    typeof customClassifyRom === "function" ? customClassifyRom : (rel) => classifyReleaseRom(rel, sourceMap);
+  const opts = {
+    buildWorkflowNames: buildSet,
+    healthWorkflowNames: healthList,
+    statsWorkflowNames: statsSet,
+    sourceKeyToRom: sourceMap,
+    classifyReleaseRom: classifyRom,
+  };
+  return {
+    OPS_ACTIONS,
+    getOpsAction,
+    renderOpsMenu,
+    renderOpsConfirm,
+    parseTokenExpiryHeader,
+    summarizeHealth: (runs, rateLimit, repo, tokenExpiry = null) =>
+      summarizeHealth(runs, rateLimit, repo, tokenExpiry, opts),
+    renderHealthMessage: (env) => renderHealthMessage(env, opts),
+    summarizeRunLogs,
+    renderLogsMessage,
+    renderCheckCommandMessage,
+    summarizeBuildStats: (runs, releases, repo, filterQuery = "") =>
+      summarizeBuildStats(runs, releases, repo, filterQuery, opts),
+    renderStatsMessage: (env, filterQuery = "") => renderStatsMessage(env, filterQuery, opts),
+    findStaleDuplicateRuns,
+    summarizeQueueRuns,
+    renderQueueMessage,
+    isValidRollbackTag,
+    summarizeRollbackCandidates: (releases, repo, filterQuery = "") =>
+      summarizeRollbackCandidates(releases, repo, filterQuery, opts),
+    renderRollbackConfirm,
+    renderRollbackMessage: (env, filterQuery = "") => renderRollbackMessage(env, filterQuery, opts),
+    renderStatusMessage: (env) => renderStatusMessage(env, opts),
+  };
 }

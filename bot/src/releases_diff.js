@@ -4,7 +4,6 @@
 
 import {
   EMOJI_STRIP_RE,
-  PUBLIC_GITHUB_URL_RE,
   escapeHtml,
   fetchGitHubPublicFallback,
   fmtAgeShort,
@@ -17,7 +16,7 @@ import {
   repoFromEnv,
 } from "./core.js";
 
-export const SOURCE_KEY_TO_ROM_REGISTRY = {
+export const DEFAULT_SOURCE_KEY_TO_ROM = Object.freeze({
   "aospa-shadedark": "AOSPA",
   aospa: "AOSPA",
   "aospa-lkm": "AOSPA LKM",
@@ -36,13 +35,7 @@ export const SOURCE_KEY_TO_ROM_REGISTRY = {
   melt: "Melt",
   glow: "Melt",
   custom: "Custom",
-};
-
-export function registerSourceKeyToRom(map) {
-  if (map && typeof map === "object") {
-    Object.assign(SOURCE_KEY_TO_ROM_REGISTRY, map);
-  }
-}
+});
 
 export const RELEASE_ROM_ORDER = [
   "AOSPA",
@@ -58,7 +51,8 @@ export const RELEASE_ROM_ORDER = [
   "Custom",
 ];
 
-export function classifyReleaseRom(rel) {
+export function classifyReleaseRom(rel, sourceKeyToRom = DEFAULT_SOURCE_KEY_TO_ROM) {
+  const sourceMap = sourceKeyToRom && typeof sourceKeyToRom === "object" ? sourceKeyToRom : DEFAULT_SOURCE_KEY_TO_ROM;
   const body = String(rel && rel.body ? rel.body : "");
   const markerMatch = body.match(/<!--\s*release-audit:\s*([\s\S]*?)\s*-->/);
   if (markerMatch) {
@@ -68,7 +62,7 @@ export function classifyReleaseRom(rel) {
       const srcKey = String(
         (parsed && parsed.source) || (entries[0] && entries[0].source) || ""
       ).trim().toLowerCase();
-      if (srcKey && SOURCE_KEY_TO_ROM_REGISTRY[srcKey]) return SOURCE_KEY_TO_ROM_REGISTRY[srcKey];
+      if (srcKey && sourceMap[srcKey]) return sourceMap[srcKey];
     } catch {
       // Fall through to text heuristics.
     }
@@ -129,18 +123,20 @@ function encodeLatestRefreshCallback(filterLow) {
   return `latest:r:${clean.slice(0, 32)}`;
 }
 
-export function summarizeLatestReleases(releases, repo, filterQuery = "") {
+export function summarizeLatestReleases(releases, repo, filterQuery = "", opts = {}) {
+  const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
+  const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const list = Array.isArray(releases) ? releases : [];
   const latestByRom = new Map();
   for (const rel of list) {
     if (!rel || rel.draft) continue;
     if (isProtectedInternalTag(rel.tag_name)) continue;
-    const rom = classifyReleaseRom(rel);
+    const rom = classifyRom(rel);
     if (!latestByRom.has(rom)) latestByRom.set(rom, rel);
   }
 
   const filterLow = String(filterQuery || "").trim().toLowerCase();
-  const mappedFilter = SOURCE_KEY_TO_ROM_REGISTRY[filterLow] || "";
+  const mappedFilter = sourceMap[filterLow] || "";
   const orderedRoms = [
     ...RELEASE_ROM_ORDER.filter((r) => latestByRom.has(r)),
     ...[...latestByRom.keys()].filter((r) => !RELEASE_ROM_ORDER.includes(r)),
@@ -203,7 +199,7 @@ export function summarizeLatestReleases(releases, repo, filterQuery = "") {
   };
 }
 
-export async function renderLatestMessage(env, filterQuery = "") {
+export async function renderLatestMessage(env, filterQuery = "", opts = {}) {
   const repo = repoFromEnv(env);
   const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=100`);
   if (!res.ok) {
@@ -216,7 +212,7 @@ export async function renderLatestMessage(env, filterQuery = "") {
     };
   }
   const releases = await res.json();
-  return summarizeLatestReleases(releases, repo, filterQuery);
+  return summarizeLatestReleases(releases, repo, filterQuery, opts);
 }
 
 const QUICK_RELEASE_FILTERS = [
@@ -227,16 +223,18 @@ const QUICK_RELEASE_FILTERS = [
   { label: "EvoX", key: "evolutionx" },
 ];
 
-export function summarizeRomReleases(releases, repo, filterQuery = "") {
+export function summarizeRomReleases(releases, repo, filterQuery = "", opts = {}) {
+  const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
+  const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const list = Array.isArray(releases) ? releases : [];
   const filterLow = String(filterQuery || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
-  const mappedFilter = SOURCE_KEY_TO_ROM_REGISTRY[filterLow] || "";
+  const mappedFilter = sourceMap[filterLow] || "";
 
   const matched = [];
   for (const rel of list) {
     if (!rel || rel.draft) continue;
     if (isProtectedInternalTag(rel.tag_name)) continue;
-    const rom = classifyReleaseRom(rel);
+    const rom = classifyRom(rel);
     if (filterLow) {
       const ok = mappedFilter ? rom === mappedFilter : rom.toLowerCase().includes(filterLow);
       if (!ok) continue;
@@ -328,7 +326,7 @@ export function summarizeRomReleases(releases, repo, filterQuery = "") {
   };
 }
 
-export async function renderReleasesMessage(env, filterQuery = "") {
+export async function renderReleasesMessage(env, filterQuery = "", opts = {}) {
   const repo = repoFromEnv(env);
   const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=100`);
   if (!res.ok) {
@@ -341,10 +339,12 @@ export async function renderReleasesMessage(env, filterQuery = "") {
     };
   }
   const releases = await res.json();
-  return summarizeRomReleases(releases, repo, filterQuery);
+  return summarizeRomReleases(releases, repo, filterQuery, opts);
 }
 
-export async function renderReleaseRebuildConfirm(env, relId) {
+export async function renderReleaseRebuildConfirm(env, relId, opts = {}) {
+  const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
+  const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const repo = repoFromEnv(env);
   const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases/${encodeURIComponent(relId)}`);
   if (!res.ok) {
@@ -353,7 +353,7 @@ export async function renderReleaseRebuildConfirm(env, relId) {
   const rel = await res.json();
   const tag = String(rel.tag_name || "").trim();
   if (!tag) return { error: `Release #${relId} has no tag_name` };
-  const rom = classifyReleaseRom(rel);
+  const rom = classifyRom(rel);
   const dateStr = String(rel.published_at || rel.created_at || "").slice(0, 10) || "-";
   return {
     text: [
@@ -430,17 +430,19 @@ export function parseDiffCommand(rawText) {
   return { error: "Usage: /diff [rom] or /diff <tag1> <tag2>" };
 }
 
-export function selectReleasesForDiff(releases, filterQuery = "") {
+export function selectReleasesForDiff(releases, filterQuery = "", opts = {}) {
+  const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
+  const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const list = Array.isArray(releases) ? releases : [];
   const pub = [];
   for (const rel of list) {
     if (!rel || rel.draft) continue;
     if (isProtectedInternalTag(rel.tag_name)) continue;
-    pub.push({ rel, rom: classifyReleaseRom(rel) });
+    pub.push({ rel, rom: classifyRom(rel) });
   }
   const filterLow = String(filterQuery || "").trim().toLowerCase();
   if (filterLow) {
-    const mappedFilter = SOURCE_KEY_TO_ROM_REGISTRY[filterLow] || "";
+    const mappedFilter = sourceMap[filterLow] || "";
     const matched = pub.filter(({ rom, rel }) => {
       if (mappedFilter) return rom === mappedFilter;
       return (
@@ -476,13 +478,15 @@ export function extractBodyKernelCommit(body) {
   return { repo: normalizeGhRepoSlug(m[1]), commit: m[2].trim() };
 }
 
-export function formatReleaseDiff(olderRel, newerRel, repo, filterKey = "") {
+export function formatReleaseDiff(olderRel, newerRel, repo, filterKey = "", opts = {}) {
+  const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
+  const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const oldTag = String(olderRel && olderRel.tag_name ? olderRel.tag_name : "older").trim();
   const newTag = String(newerRel && newerRel.tag_name ? newerRel.tag_name : "newer").trim();
   const oldDate = String((olderRel && (olderRel.published_at || olderRel.created_at)) || "").slice(0, 10) || "-";
   const newDate = String((newerRel && (newerRel.published_at || newerRel.created_at)) || "").slice(0, 10) || "-";
-  const oldRom = classifyReleaseRom(olderRel);
-  const newRom = classifyReleaseRom(newerRel);
+  const oldRom = classifyRom(olderRel);
+  const newRom = classifyRom(newerRel);
   const romHeading = oldRom === newRom ? oldRom : `${oldRom} -> ${newRom}`;
 
   const oldUrl = String(
@@ -775,7 +779,7 @@ async function resolveDiffReleaseByTag(env, repo, tag, listCache) {
   return { ok: false, status: byTag.status };
 }
 
-export async function renderDiffMessage(env, rawArgs = "") {
+export async function renderDiffMessage(env, rawArgs = "", opts = {}) {
   const parsed = parseDiffCommand(rawArgs);
   if (!parsed || parsed.error) {
     return { text: `Error: ${parsed ? parsed.error : "Invalid /diff arguments."}` };
@@ -793,7 +797,7 @@ export async function renderDiffMessage(env, rawArgs = "") {
     if (!r2.ok) {
       return { text: `Release tag '${parsed.newerTag}' not found (HTTP ${r2.status}).` };
     }
-    return formatReleaseDiff(r1.rel, r2.rel, repo, "");
+    return formatReleaseDiff(r1.rel, r2.rel, repo, "", opts);
   }
 
   const res = await fetchGitHubPublicFallback(env, `/repos/${repo}/releases?per_page=100`);
@@ -802,7 +806,7 @@ export async function renderDiffMessage(env, rawArgs = "") {
     return { text: `Failed to fetch releases (HTTP ${res.status}).${hint}` };
   }
   const releases = await res.json();
-  const pick = selectReleasesForDiff(releases, parsed.filter);
+  const pick = selectReleasesForDiff(releases, parsed.filter, opts);
   if (pick.error) {
     return {
       text: pick.error,
@@ -811,7 +815,7 @@ export async function renderDiffMessage(env, rawArgs = "") {
       },
     };
   }
-  return formatReleaseDiff(pick.older, pick.newer, repo, parsed.filter);
+  return formatReleaseDiff(pick.older, pick.newer, repo, parsed.filter, opts);
 }
 
 export function parseCompatUname(raw) {
@@ -921,10 +925,8 @@ const KB_VERIFIED_MARKER_GLOBAL_RE = /<!--\s*kb-verified:\s*\{[\s\S]*?\}\s*-->/g
 const KB_VERIFIED_LINE_GLOBAL_RE = /^[ \t]*>\s*\*\*Device Verified[^*\n]*:?\*\*:?[^\n]*$/gm;
 
 export function sanitizeVerifiedNote(raw) {
-  const ghGlobal = new RegExp(PUBLIC_GITHUB_URL_RE.source, "gi");
   let cleaned = String(raw || "")
     .replace(EMOJI_STRIP_RE, "")
-    .replace(ghGlobal, "")
     .replace(/-->/g, "->")
     .replace(/[\r\n]+/g, " ")
     .replace(/\s+/g, " ")
@@ -1108,7 +1110,9 @@ export async function applyReleaseVerification(env, { tag = "", relId = "", clea
   return { ok: true, rel: updatedRel, stamp, clear, kmiError };
 }
 
-export function summarizeDraftReleases(releases, repo, nowMs = Date.now()) {
+export function summarizeDraftReleases(releases, repo, nowMs = Date.now(), opts = {}) {
+  const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
+  const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const pending = (Array.isArray(releases) ? releases : [])
     .filter((r) => r && (r.draft || r.prerelease) && r.tag_name && !isProtectedInternalTag(r.tag_name))
     .sort(
@@ -1130,7 +1134,7 @@ export function summarizeDraftReleases(releases, repo, nowMs = Date.now()) {
     for (const rel of pending.slice(0, 6)) {
       const tag = String(rel.tag_name || "").trim();
       const kindTag = rel.draft ? "DRAFT" : "PRE";
-      const rom = classifyReleaseRom(rel);
+      const rom = classifyRom(rel);
       const age = fmtAgeShort(rel.created_at || rel.published_at || "", nowMs);
       const primaryZip = (Array.isArray(rel.assets) ? rel.assets : []).find(
         (a) => a && /\.zip$/i.test(String(a.name || "")) && !/^restore-boot-/i.test(String(a.name || "")),
@@ -1176,7 +1180,7 @@ export function summarizeDraftReleases(releases, repo, nowMs = Date.now()) {
   };
 }
 
-export async function renderDraftsMessage(env) {
+export async function renderDraftsMessage(env, opts = {}) {
   const repo = repoFromEnv(env);
   const res = await ghFetch(env, `/repos/${repo}/releases?per_page=30`);
   if (!res.ok) {
@@ -1192,5 +1196,43 @@ export async function renderDraftsMessage(env) {
     };
   }
   const releases = await res.json().catch(() => []);
-  return summarizeDraftReleases(releases, repo);
+  return summarizeDraftReleases(releases, repo, Date.now(), opts);
+}
+
+export function createReleasesDiff({ sourceKeyToRom } = {}) {
+  const sourceMap = Object.freeze({
+    ...DEFAULT_SOURCE_KEY_TO_ROM,
+    ...(sourceKeyToRom && typeof sourceKeyToRom === "object" ? sourceKeyToRom : {}),
+  });
+  const classifyRom = (rel) => classifyReleaseRom(rel, sourceMap);
+  const opts = { sourceKeyToRom: sourceMap, classifyReleaseRom: classifyRom };
+  return {
+    sourceKeyToRom: sourceMap,
+    classifyReleaseRom: classifyRom,
+    summarizeLatestReleases: (releases, repo, filterQuery = "") =>
+      summarizeLatestReleases(releases, repo, filterQuery, opts),
+    renderLatestMessage: (env, filterQuery = "") => renderLatestMessage(env, filterQuery, opts),
+    summarizeRomReleases: (releases, repo, filterQuery = "") =>
+      summarizeRomReleases(releases, repo, filterQuery, opts),
+    renderReleasesMessage: (env, filterQuery = "") => renderReleasesMessage(env, filterQuery, opts),
+    renderReleaseRebuildConfirm: (env, relId) => renderReleaseRebuildConfirm(env, relId, opts),
+    selectReleasesForDiff: (releases, filterQuery = "") => selectReleasesForDiff(releases, filterQuery, opts),
+    formatReleaseDiff: (olderRel, newerRel, repo, filterKey = "") =>
+      formatReleaseDiff(olderRel, newerRel, repo, filterKey, opts),
+    renderDiffMessage: (env, rawArgs = "") => renderDiffMessage(env, rawArgs, opts),
+    summarizeDraftReleases: (releases, repo, nowMs = Date.now()) =>
+      summarizeDraftReleases(releases, repo, nowMs, opts),
+    renderDraftsMessage: (env) => renderDraftsMessage(env, opts),
+    parseAuditMarker,
+    parseDiffCommand,
+    extractBodyKernelCommit,
+    parseCompatUname,
+    renderCompatMessage,
+    sanitizeVerifiedNote,
+    parseVerifiedStamp,
+    parseVerifyCommand,
+    upsertVerifiedStamp,
+    findReleaseByTagOrId,
+    applyReleaseVerification,
+  };
 }

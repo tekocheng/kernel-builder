@@ -74,7 +74,7 @@ Open a chat with your bot and try:
 - `/health` — status summary of scheduled/maintenance workflows, remaining GitHub API core quota, and `GH_TOKEN` expiration countdown.
 - `/stats [rom]` — build analytics across recent workflow runs and audited releases (success rate, average/min/max build durations, Image size delta, and ccache hit rate trends).
 - `/check` — prints the on-device Termux kernel health check command (`kb-check.sh` installed automatically by AnyKernel3, with `--brief` for `/verify` and `--doctor` safe auto-fix).
-- `/verify <tag> [note | --clear]` — marks a draft or published release as **Tested on device** (accepts raw pasted `kb-check.sh --brief` output), showing a **Verified** badge in the Web Kernel Hub and `Status: Tested on device (...)` in promoted public Telegram captions.
+- `/verify <tag> [note | --clear]` — marks a draft or published release as **Tested on device** (accepts raw pasted `kb-check.sh --brief` output and optional GitHub/Hub URLs while stripping emojis), showing a **Verified** badge in the Web Kernel Hub and `Status: Tested on device (...)` in promoted public Telegram captions.
 - `/drafts` — lists pending draft and pre-release builds with 1-tap **Promote**, **Verify**, and confirmed draft-only **Delete** buttons.
 - `/changelog [rom]` — fetches live upstream commits since your last release via GitHub Compare API, scores hook risk (`HIGH` / `MEDIUM` / `LOW`), and gives 1-tap **Build Now** / **Pre-Flight Guard** buttons.
 - `/logs [run_id]` — inspects failed jobs, failed steps, and error annotations directly in chat (defaults to the latest failed completed run when `run_id` is omitted).
@@ -90,7 +90,7 @@ Open a chat with your bot and try:
 - `/promote <tag> [dry] [nopublic] [force]` — dispatches `promote-release.yml` to promote a tested draft/beta release to stable and publish its verified ZIP(s) to the public channel without rebuilding (skips already-published releases unless `force` is passed). When `draft_release=true` (or optional Repo Variable `TELEGRAM_PROMOTE_ONLY=true`), the initial ZIP is sent to Admin DM only with an automatic **Promote to Public** button (1-tap confirmation).
 - `/yank <tag> [reason] [--announce] [dry]` — 2-step emergency pull returning a faulty published release back to draft (`[YANKED]`), pruning its pinned index slot, and optionally posting a channel pull advisory (see [`docs/operations/README.md`](../docs/operations/README.md)).
 - `/news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]` — inspects curated news feeds (`config/news-feeds.json`, state in `telegram-news-state`), mutes/unmutes individual feeds, refreshes/re-pins the **Latest APK & Tools Directory**, and triggers `news-feed.yml` (see [`docs/news-feed/README.md`](../docs/news-feed/README.md)).
-- `/announce <channel|news> [--silent] <message>` — previews and confirms a clean zero-emoji broadcast announcement to either the main build channel (`TELEGRAM_CHAT_ID`) or the news channel (`TELEGRAM_NEWS_CHAT_ID`, falling back to `TELEGRAM_CHAT_ID`).
+- `/announce <channel|news> [--silent] <message>` — previews and confirms a clean zero-emoji broadcast announcement (GitHub and Hub URLs permitted) to either the main build channel (`TELEGRAM_CHAT_ID`) or the news channel (`TELEGRAM_NEWS_CHAT_ID`, falling back to `TELEGRAM_CHAT_ID`).
 - `/id` — prints your numeric Telegram User ID (ready to paste into `TELEGRAM_ADMIN_CHAT_ID` for personal completion/failure DMs).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` — instant AOSPA dispatch.
 - `/aosp evolutionx ksu-next susfs=stable scope=image-only` — instant AOSP dispatch.
@@ -99,13 +99,14 @@ Open a chat with your bot and try:
 ---
 
 ## Architecture (`bot/src/`)
-- [`bot/worker.js`](worker.js): facade entrypoint, build catalog arrays/presets (`DEVICES`, `AOSP_SOURCES`, `MANAGERS`, `LKM_VARIANTS`, `BUILD_PRESETS`), quick-command parsers, interactive menu state, and Cloudflare `fetch` / `scheduled` exports.
+- [`bot/worker.js`](worker.js): facade entrypoint, build catalog arrays/presets (`DEVICES`, `AOSP_SOURCES`, `MANAGERS`, `LKM_VARIANTS`, `BUILD_PRESETS`), quick-command parsers, interactive menu state, pure factory dependency injection (`createReleasesDiff`, `createOpsHealth`, `createChangelog`, `createCron`, `createHandlers` — zero mutable singleton state), and Cloudflare `fetch` / `scheduled` exports.
 - `bot/src/core.js`: webhook secret check, user allowlist, formatting helpers, `ghFetch`, `tgApi`, and workflow dispatch.
-- `bot/src/ops_health.js`: `/ops`, `/health` (including `GH_TOKEN` expiration), `/logs`, `/stats`, `/queue`, `/rollback`, `/status`, and `/check`.
-- `bot/src/releases_diff.js`: `/latest`, `/releases`, `/diff`, `/compat`, `/verify`, and `/drafts`.
+- `bot/src/ops_health.js`: `/ops`, `/health` (including `GH_TOKEN` expiration), `/logs`, `/stats`, `/queue`, `/rollback`, `/status`, and `/check` (`createOpsHealth` factory).
+- `bot/src/releases_diff.js`: `/latest`, `/releases`, `/diff`, `/compat`, `/verify`, and `/drafts` (`createReleasesDiff` factory).
 - `bot/src/channel_news.js`: `/channel`, `/news`, `/announce`, `/yank`, `/editcaption`, `/pinindex`, and `/promote`.
-- `bot/src/changelog.js`: `/changelog` upstream Compare inspector and hook risk classifier.
-- `bot/src/handlers.js` & `bot/src/cron.js`: webhook command/callback router and scheduled news/token-alert cron runner.
+- `bot/src/changelog.js`: `/changelog` upstream Compare inspector and hook risk classifier (`createChangelog` factory).
+- `bot/src/handlers.js`, `bot/src/handlers_commands.js`, `bot/src/handlers_callbacks_ops.js`, `bot/src/handlers_callbacks_build.js`: thin handler composer plus modular routers for slash commands, ops/channel/news callbacks, and build/release/diff/draft callbacks.
+- `bot/src/cron.js`: scheduled news/token-alert cron runner (`createCron` factory).
 
 ## Auto-Deploy via GitHub Actions (No Copy-Paste Required)
 Instead of editing code manually in a mobile browser, `.github/workflows/deploy-bot.yml` automatically validates and deploys the bundled Worker (`bot/worker.js` + `bot/src/*.js`) whenever files under `bot/` change on `main` (or when triggered manually under **Actions → Deploy Telegram Bot**). Existing Cloudflare Secrets and Variables are preserved via `--keep-vars`.

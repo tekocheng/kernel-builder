@@ -24,37 +24,29 @@ import {
   isProtectedInternalTag,
 } from "./src/core.js";
 import {
+  createOpsHealth,
   OPS_ACTIONS,
-  registerWorkflowRegistries,
   getOpsAction,
   renderOpsMenu,
   renderOpsConfirm,
   parseTokenExpiryHeader,
-  summarizeHealth,
   summarizeRunLogs,
   renderCheckCommandMessage,
-  summarizeBuildStats,
   findStaleDuplicateRuns,
   summarizeQueueRuns,
   isValidRollbackTag,
-  summarizeRollbackCandidates,
   renderRollbackConfirm,
 } from "./src/ops_health.js";
 import {
-  registerSourceKeyToRom,
-  summarizeLatestReleases,
-  summarizeRomReleases,
+  createReleasesDiff,
   parseAuditMarker,
   parseDiffCommand,
-  selectReleasesForDiff,
-  formatReleaseDiff,
   parseCompatUname,
   renderCompatMessage,
   sanitizeVerifiedNote,
   parseVerifiedStamp,
   parseVerifyCommand,
   upsertVerifiedStamp,
-  summarizeDraftReleases,
 } from "./src/releases_diff.js";
 import {
   parseChannelStateFromReleases,
@@ -74,16 +66,13 @@ import {
   parsePromoteCommand,
 } from "./src/channel_news.js";
 import {
-  registerChangelogCatalog,
+  createChangelog,
   UPSTREAM_HIGH_RISK_PREFIXES,
   UPSTREAM_MEDIUM_RISK_PREFIXES,
   assessUpstreamChangedFiles,
-  parseChangelogTarget,
-  extractBaselineFromReleases,
   renderChangelogPicker,
-  formatUpstreamChangelog,
 } from "./src/changelog.js";
-import { handleScheduledCron } from "./src/cron.js";
+import { createCron } from "./src/cron.js";
 import { createHandlers } from "./src/handlers.js";
 
 export const DEVICES = ["marble"];
@@ -1538,6 +1527,83 @@ function helpText() {
   ].join("\n");
 }
 
+const BUILD_WORKFLOW_NAMES = new Set([
+  "Build Kernel AOSPA",
+  "Build AOSPA LKM",
+  "Build Kernel AOSP",
+  "Build Kernel Custom",
+  "Build Kernel Bouquet / Melt",
+  "Smart Auto-Build",
+  "Fast Dry-Run (Patch & Config Check)",
+  "Reproduce Build",
+  "Auto-Retry Watcher",
+]);
+
+export const HEALTH_WORKFLOW_NAMES = [
+  "Smart Auto-Build",
+  "Check SUSFS Stable Updates",
+  "Weekly Upstream Digest",
+  "Telegram News Feed",
+  "State Backup & Restore",
+  "Cleanup runs & stale caches",
+  "Deploy Telegram Bot",
+  "Validate Builder",
+];
+
+const STATS_WORKFLOW_NAMES = new Set([
+  "Build Kernel AOSPA",
+  "Build AOSPA LKM",
+  "Build Kernel AOSP",
+  "Build Kernel Bouquet / Melt",
+  "Build Kernel Custom",
+  "Smart Auto-Build",
+  "Reproduce Build",
+]);
+
+const releasesDiff = createReleasesDiff({
+  sourceKeyToRom: SOURCE_KEY_TO_ROM,
+});
+const {
+  summarizeLatestReleases,
+  summarizeRomReleases,
+  selectReleasesForDiff,
+  formatReleaseDiff,
+  summarizeDraftReleases,
+} = releasesDiff;
+
+const opsHealth = createOpsHealth({
+  buildWorkflowNames: BUILD_WORKFLOW_NAMES,
+  healthWorkflowNames: HEALTH_WORKFLOW_NAMES,
+  statsWorkflowNames: STATS_WORKFLOW_NAMES,
+  sourceKeyToRom: SOURCE_KEY_TO_ROM,
+  classifyReleaseRom: releasesDiff.classifyReleaseRom,
+});
+const {
+  summarizeHealth,
+  summarizeBuildStats,
+  summarizeRollbackCandidates,
+} = opsHealth;
+
+const changelog = createChangelog({
+  aospSources: AOSP_SOURCES,
+  lkmBranches: LKM_BRANCHES,
+  preflightAllowedSources: PREFLIGHT_ALLOWED_SOURCES,
+  defaultState,
+  encodeState,
+  sourceKeyToRom: SOURCE_KEY_TO_ROM,
+  classifyReleaseRom: releasesDiff.classifyReleaseRom,
+});
+const {
+  parseChangelogTarget,
+  extractBaselineFromReleases,
+  formatUpstreamChangelog,
+} = changelog;
+
+const { handleScheduledCron } = createCron({
+  parseTokenExpiryHeader,
+  summarizeHealth,
+});
+
 export {
   verifyWebhookSecret,
   getAllowedUserIds,
@@ -1597,58 +1663,14 @@ export {
   handleScheduledCron,
 };
 
-const BUILD_WORKFLOW_NAMES = new Set([
-  "Build Kernel AOSPA",
-  "Build AOSPA LKM",
-  "Build Kernel AOSP",
-  "Build Kernel Custom",
-  "Build Kernel Bouquet / Melt",
-  "Smart Auto-Build",
-  "Fast Dry-Run (Patch & Config Check)",
-  "Reproduce Build",
-  "Auto-Retry Watcher",
-]);
-
-export const HEALTH_WORKFLOW_NAMES = [
-  "Smart Auto-Build",
-  "Check SUSFS Stable Updates",
-  "Weekly Upstream Digest",
-  "Telegram News Feed",
-  "State Backup & Restore",
-  "Cleanup runs & stale caches",
-  "Deploy Telegram Bot",
-  "Validate Builder",
-];
-
-const STATS_WORKFLOW_NAMES = new Set([
-  "Build Kernel AOSPA",
-  "Build AOSPA LKM",
-  "Build Kernel AOSP",
-  "Build Kernel Bouquet / Melt",
-  "Build Kernel Custom",
-  "Smart Auto-Build",
-  "Reproduce Build",
-]);
-
-registerWorkflowRegistries({
-  buildWorkflowNames: BUILD_WORKFLOW_NAMES,
-  healthWorkflowNames: HEALTH_WORKFLOW_NAMES,
-  statsWorkflowNames: STATS_WORKFLOW_NAMES,
-});
-registerSourceKeyToRom(SOURCE_KEY_TO_ROM);
-registerChangelogCatalog({
-  aospSources: AOSP_SOURCES,
-  lkmBranches: LKM_BRANCHES,
-  preflightAllowedSources: PREFLIGHT_ALLOWED_SOURCES,
-  defaultState,
-  encodeState,
-});
-
 const { handleMessage, handleCallback } = createHandlers({
   LKM_BRANCHES,
   LKM_VARIANTS,
   BUILD_PRESETS,
   PREFLIGHT_ALLOWED_SOURCES,
+  opsHealth,
+  releasesDiff,
+  changelog,
   getBuildPreset,
   renderPresetsMenu,
   renderPresetConfirm,

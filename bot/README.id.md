@@ -73,7 +73,7 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/health` → ringkasan status terakhir seluruh workflow terjadwal, sisa kuota GitHub API core, dan sisa masa aktif `GH_TOKEN`.
 - `/stats [rom]` → analitik build dari run & rilis terbaru (success rate, rata-rata/min/maks durasi build, selisih ukuran Image, dan tren ccache hit rate).
 - `/check` → menampilkan perintah cek kesehatan kernel di Termux (`kb-check.sh` yang otomatis terpasang lewat AnyKernel3, mendukung `--brief` untuk `/verify` dan `--doctor` auto-fix).
-- `/verify <tag> [catatan | --clear]` → menandai rilis draft/publik sebagai **Tested on device** (mendukung paste langsung output `kb-check.sh --brief`), menampilkan badge **Verified** di Web Kernel Hub dan baris `Status: Tested on device (...)` saat `/promote` ke channel publik.
+- `/verify <tag> [catatan | --clear]` → menandai rilis draft/publik sebagai **Tested on device** (mendukung paste langsung output `kb-check.sh --brief` maupun link GitHub/Hub, tetap membersihkan emoji), menampilkan badge **Verified** di Web Kernel Hub dan baris `Status: Tested on device (...)` saat `/promote` ke channel publik.
 - `/drafts` → daftar build draft & pre-release yang tertunda dengan tombol 1-tap **Promote**, **Verify**, dan konfirmasi **Delete** (khusus draft).
 - `/changelog [rom]` → cek commit upstream terbaru sejak rilis terakhir via GitHub Compare API, menampilkan tingkat risiko (`HIGH` / `MEDIUM` / `LOW`), plus tombol 1-tap **Build Now** & **Pre-Flight Guard**.
 - `/logs [run_id]` → cek job yang gagal, step yang gagal, dan pesan error langsung di chat (otomatis ambil run gagal terakhir jika `run_id` kosong).
@@ -89,7 +89,7 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/promote <tag> [dry] [nopublic] [force]` → jalankan `promote-release.yml` untuk mempromosikan release draft/beta yang sudah dites menjadi stable dan upload ZIP terverifikasi ke channel publik tanpa rebuild (otomatis melewati release yang sudah stable kecuali diberi `force`). Saat `draft_release=true` (atau Repo Variable opsional `TELEGRAM_PROMOTE_ONLY=true`), ZIP awal dikirim khusus ke DM Admin lengkap dengan tombol otomatis **Promote to Public** (konfirmasi 1-tap).
 - `/yank <tag> [alasan] [--announce] [dry]` → konfirmasi 2 langkah tarik darurat release publik bermasalah kembali ke draft (`[YANKED]`), menghapus slot di indeks ter-pin, serta opsional kirim peringatan penarikan ke channel (lihat [`docs/operations/README.id.md`](../docs/operations/README.id.md)).
 - `/news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]` → cek status feed berita terkurasi (`config/news-feeds.json`, state `telegram-news-state`), mute/unmute feed, perbarui/pin ulang **Latest APK & Tools Directory**, dan jalankan `news-feed.yml` (lihat [`docs/news-feed/README.id.md`](../docs/news-feed/README.id.md)).
-- `/announce <channel|news> [--silent] <message>` → preview dan konfirmasi 2 langkah untuk kirim pengumuman rapi tanpa emoji ke channel build (`TELEGRAM_CHAT_ID`) atau channel berita (`TELEGRAM_NEWS_CHAT_ID`, fallback ke `TELEGRAM_CHAT_ID`).
+- `/announce <channel|news> [--silent] <message>` → preview dan konfirmasi 2 langkah untuk kirim pengumuman rapi tanpa emoji (link GitHub dan Hub diizinkan) ke channel build (`TELEGRAM_CHAT_ID`) atau channel berita (`TELEGRAM_NEWS_CHAT_ID`, fallback ke `TELEGRAM_CHAT_ID`).
 - `/id` → tampilkan Telegram User ID kamu (tinggal tempel ke `TELEGRAM_ADMIN_CHAT_ID` agar dapat DM pribadi saat build selesai/gagal).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` → langsung jalan tanpa menu.
 - `/aosp evolutionx ksu-next susfs=stable scope=image-only` → langsung build AOSP.
@@ -98,13 +98,14 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 ---
 
 ## Arsitektur Modular (`bot/src/`)
-- [`bot/worker.js`](worker.js): facade entrypoint, katalog build (`DEVICES`, `AOSP_SOURCES`, `MANAGERS`, `LKM_VARIANTS`, `BUILD_PRESETS`), parser command cepat, state menu interaktif, serta export handler `fetch` & `scheduled`.
+- [`bot/worker.js`](worker.js): facade entrypoint, katalog build (`DEVICES`, `AOSP_SOURCES`, `MANAGERS`, `LKM_VARIANTS`, `BUILD_PRESETS`), parser command cepat, state menu interaktif, dependency injection berbasis pure factory (`createReleasesDiff`, `createOpsHealth`, `createChangelog`, `createCron`, `createHandlers` tanpa mutable singleton), serta export handler `fetch` & `scheduled`.
 - `bot/src/core.js`: validasi webhook secret, allowlist user, utilitas format HTML, client `ghFetch` / `tgApi`, dan dispatch workflow.
-- `bot/src/ops_health.js`: `/ops`, `/health` (termasuk hitung mundur kedaluwarsa `GH_TOKEN`), `/logs`, `/stats`, `/queue`, `/rollback`, `/status`, dan `/check`.
-- `bot/src/releases_diff.js`: `/latest`, `/releases`, `/diff`, `/compat`, `/verify`, dan `/drafts`.
+- `bot/src/ops_health.js`: `/ops`, `/health` (termasuk hitung mundur kedaluwarsa `GH_TOKEN`), `/logs`, `/stats`, `/queue`, `/rollback`, `/status`, dan `/check` (`createOpsHealth` factory).
+- `bot/src/releases_diff.js`: `/latest`, `/releases`, `/diff`, `/compat`, `/verify`, dan `/drafts` (`createReleasesDiff` factory).
 - `bot/src/channel_news.js`: `/channel`, `/news`, `/announce`, `/yank`, `/editcaption`, `/pinindex`, dan `/promote`.
-- `bot/src/changelog.js`: inspeksi commit upstream `/changelog` dan deteksi risiko hook kernel.
-- `bot/src/handlers.js` & `bot/src/cron.js`: router pesan/callback Telegram dan cron schedule news feed + alert token.
+- `bot/src/changelog.js`: inspeksi commit upstream `/changelog` dan deteksi risiko hook kernel (`createChangelog` factory).
+- `bot/src/handlers.js`, `bot/src/handlers_commands.js`, `bot/src/handlers_callbacks_ops.js`, `bot/src/handlers_callbacks_build.js`: komposer tipis beserta router terpisah untuk slash command, callback ops/channel/news, dan callback build/release/diff/draft.
+- `bot/src/cron.js`: runner cron schedule news feed + alert token (`createCron` factory).
 
 ## Auto-Deploy via GitHub Actions (Tanpa Copy-Paste di Browser HP)
 Daripada edit manual di Chrome HP, workflow `.github/workflows/deploy-bot.yml` otomatis mengecek syntax/unit test lalu meng-update Worker bundle (`bot/worker.js` + `bot/src/*.js`) di Cloudflare setiap kali folder `bot/` berubah di `main` (atau bisa dijalankan manual lewat **Actions → Deploy Telegram Bot**). Semua Secrets & Variables lama di Cloudflare tetap aman karena memakai `--keep-vars`.
