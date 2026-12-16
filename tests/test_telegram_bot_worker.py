@@ -25,8 +25,10 @@ class TelegramBotWorkerTests(unittest.TestCase):
         return json.loads(proc.stdout)
 
     def test_worker_syntax_is_valid(self) -> None:
-        proc = subprocess.run([NODE, "--check", str(WORKER)], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        files = [WORKER, *sorted((ROOT / "bot" / "src").glob("*.js"))]
+        for path in files:
+            proc = subprocess.run([NODE, "--check", str(path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"{path.name}: {proc.stderr}")
 
     def test_aosp_sources_and_workflow_inputs_match_actual_workflows(self) -> None:
         aosp_wf = (ROOT / ".github" / "workflows" / "build-aosp.yml").read_text(encoding="utf-8")
@@ -974,14 +976,15 @@ class TelegramBotWorkerTests(unittest.TestCase):
     def test_worker_contains_zero_emojis(self) -> None:
         import re
 
-        text = WORKER.read_text(encoding="utf-8")
         emoji_re = re.compile(r"[\U0001F000-\U0001FAFF\u2139\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]")
-        matches = [
-            f"line {i}: {line.strip()}"
-            for i, line in enumerate(text.splitlines(), 1)
-            if emoji_re.search(line)
-        ]
-        self.assertEqual(matches, [], f"bot/worker.js must not contain emojis:\n" + "\n".join(matches))
+        files = [WORKER, *sorted((ROOT / "bot" / "src").glob("*.js"))]
+        matches = []
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            for i, line in enumerate(text.splitlines(), 1):
+                if emoji_re.search(line):
+                    matches.append(f"{path.name}:{i}: {line.strip()}")
+        self.assertEqual(matches, [], "bot/worker.js and bot/src/*.js must not contain emojis:\n" + "\n".join(matches))
 
     def test_aospa_lkm_command_menu_and_workflow_parity(self) -> None:
         lkm_cfg = json.loads((ROOT / "config" / "aospa-lkm.json").read_text(encoding="utf-8"))

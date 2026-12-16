@@ -36,6 +36,9 @@ class ManageRootManagerTests(unittest.TestCase):
             dst = dest / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
+        bot_src = ROOT / "bot" / "src"
+        if bot_src.is_dir():
+            shutil.copytree(bot_src, dest / "bot" / "src")
 
     def test_adds_new_manager_respecting_25_input_limit_and_detects_builtin_susfs(self) -> None:
         with tempfile.TemporaryDirectory() as td:

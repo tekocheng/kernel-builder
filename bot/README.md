@@ -24,14 +24,12 @@ To ensure strangers cannot trigger builds on your repository, the bot only respo
 6. Click **Generate token** and copy the token starting with `github_pat_...`.
 
 ### Step 3 — Deploy the Worker on Cloudflare (Free Tier)
+> **Note:** The Worker is structured as modular ES files ([`bot/worker.js`](worker.js) facade + `bot/src/*.js`), so deploy via **Actions → Deploy Telegram Bot** (below) or `wrangler deploy` rather than single-file browser paste, so Wrangler bundles every module automatically.
+
 1. Sign in or create a free account at https://dash.cloudflare.com
-2. In the sidebar, open **Compute (Workers) → Workers & Pages**.
-3. Click **Create** → choose **Start with Hello World!**.
-4. Name your worker (e.g. `kernel-builder-bot`) and click **Deploy**.
-5. Click **Edit code**.
-6. Delete all starter code, then **copy-paste the entire contents of `bot/worker.js`** from this repository.
-7. Click **Deploy** (top-right).
-8. Open your Worker URL (`https://kernel-builder-bot.<your-subdomain>.workers.dev`) in a browser — it should display:
+2. In the sidebar, open **Compute (Workers) → Workers & Pages** and create a Worker (`tekocheng-lab` or your chosen name).
+3. Configure **Secrets & Variables** below, then run **Actions → Deploy Telegram Bot** (recommended) or `npx wrangler deploy --keep-vars` from `bot/`.
+4. Open your Worker URL (`https://kernel-builder-bot.<your-subdomain>.workers.dev`) in a browser — it should display:
    `kernel-builder telegram bot ok`
 
 ### Step 4 — Add Secrets & Variables in Cloudflare
@@ -100,8 +98,17 @@ Open a chat with your bot and try:
 
 ---
 
+## Architecture (`bot/src/`)
+- [`bot/worker.js`](worker.js): facade entrypoint, build catalog arrays/presets (`DEVICES`, `AOSP_SOURCES`, `MANAGERS`, `LKM_VARIANTS`, `BUILD_PRESETS`), quick-command parsers, interactive menu state, and Cloudflare `fetch` / `scheduled` exports.
+- `bot/src/core.js`: webhook secret check, user allowlist, formatting helpers, `ghFetch`, `tgApi`, and workflow dispatch.
+- `bot/src/ops_health.js`: `/ops`, `/health` (including `GH_TOKEN` expiration), `/logs`, `/stats`, `/queue`, `/rollback`, `/status`, and `/check`.
+- `bot/src/releases_diff.js`: `/latest`, `/releases`, `/diff`, `/compat`, `/verify`, and `/drafts`.
+- `bot/src/channel_news.js`: `/channel`, `/news`, `/announce`, `/yank`, `/editcaption`, `/pinindex`, and `/promote`.
+- `bot/src/changelog.js`: `/changelog` upstream Compare inspector and hook risk classifier.
+- `bot/src/handlers.js` & `bot/src/cron.js`: webhook command/callback router and scheduled news/token-alert cron runner.
+
 ## Auto-Deploy via GitHub Actions (No Copy-Paste Required)
-Instead of editing `worker.js` manually in a mobile browser, `.github/workflows/deploy-bot.yml` automatically validates and deploys `bot/worker.js` whenever it changes on `main` (or when triggered manually under **Actions → Deploy Telegram Bot**). Existing Cloudflare Secrets and Variables are preserved via `--keep-vars`.
+Instead of editing code manually in a mobile browser, `.github/workflows/deploy-bot.yml` automatically validates and deploys the bundled Worker (`bot/worker.js` + `bot/src/*.js`) whenever files under `bot/` change on `main` (or when triggered manually under **Actions → Deploy Telegram Bot**). Existing Cloudflare Secrets and Variables are preserved via `--keep-vars`.
 
 1. **Create a Cloudflare API Token**:
    - Open https://dash.cloudflare.com/profile/api-tokens → **Create Token**.

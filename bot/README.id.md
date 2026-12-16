@@ -24,16 +24,12 @@ Supaya orang lain tidak bisa memicu build di repo kamu, bot hanya merespons User
 6. Klik **Generate token** lalu salin token yang diawali `github_pat_...`.
 
 ### Langkah 3 — Deploy Worker di Cloudflare (Gratis)
+> **Catatan:** Worker ini tersusun modular menggunakan ES module ([`bot/worker.js`](worker.js) facade + `bot/src/*.js`), jadi gunakan **Actions → Deploy Telegram Bot** (di bawah) atau `wrangler deploy` alih-alih copy-paste satu file di editor browser agar seluruh modul ikut ter-bundle.
+
 1. Login / daftar gratis di https://dash.cloudflare.com
-2. Di menu kiri, buka **Compute (Workers) → Workers & Pages**.
-3. Klik **Create** → pilih **Start with Hello World!**.
-4. Beri nama worker (contoh: `kernel-builder-bot`), lalu klik **Deploy**.
-5. Setelah selesai, klik **Edit code**.
-6. Hapus semua kode bawaan, lalu **copy-paste seluruh isi file `bot/worker.js`** dari repo ini.
-7. Klik **Deploy** (pojok kanan atas).
-8. Catat URL worker kamu, bentuknya:
-   `https://kernel-builder-bot.<subdomain-kamu>.workers.dev`
-   *(Coba buka URL tersebut di browser: harus muncul tulisan `kernel-builder telegram bot ok`.)*
+2. Di menu kiri, buka **Compute (Workers) → Workers & Pages**, buat Worker (`tekocheng-lab` atau nama pilihanmu).
+3. Isi **Secrets & Variables** di bawah, lalu jalankan **Actions → Deploy Telegram Bot** (disarankan) atau `npx wrangler deploy --keep-vars` di folder `bot/`.
+4. Buka URL worker kamu (`https://kernel-builder-bot.<subdomain-kamu>.workers.dev`) di browser — harus muncul tulisan `kernel-builder telegram bot ok`.
 
 ### Langkah 4 — Isi Secrets & Variables di Cloudflare
 1. Kembali ke halaman worker `kernel-builder-bot` → tab **Settings** → **Variables and Secrets** → klik **+ Add**.
@@ -101,8 +97,17 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 
 ---
 
+## Arsitektur Modular (`bot/src/`)
+- [`bot/worker.js`](worker.js): facade entrypoint, katalog build (`DEVICES`, `AOSP_SOURCES`, `MANAGERS`, `LKM_VARIANTS`, `BUILD_PRESETS`), parser command cepat, state menu interaktif, serta export handler `fetch` & `scheduled`.
+- `bot/src/core.js`: validasi webhook secret, allowlist user, utilitas format HTML, client `ghFetch` / `tgApi`, dan dispatch workflow.
+- `bot/src/ops_health.js`: `/ops`, `/health` (termasuk hitung mundur kedaluwarsa `GH_TOKEN`), `/logs`, `/stats`, `/queue`, `/rollback`, `/status`, dan `/check`.
+- `bot/src/releases_diff.js`: `/latest`, `/releases`, `/diff`, `/compat`, `/verify`, dan `/drafts`.
+- `bot/src/channel_news.js`: `/channel`, `/news`, `/announce`, `/yank`, `/editcaption`, `/pinindex`, dan `/promote`.
+- `bot/src/changelog.js`: inspeksi commit upstream `/changelog` dan deteksi risiko hook kernel.
+- `bot/src/handlers.js` & `bot/src/cron.js`: router pesan/callback Telegram dan cron schedule news feed + alert token.
+
 ## Auto-Deploy via GitHub Actions (Tanpa Copy-Paste di Browser HP)
-Daripada edit `worker.js` manual di Chrome HP, workflow `.github/workflows/deploy-bot.yml` otomatis mengecek syntax/unit test lalu meng-update Worker di Cloudflare setiap kali `bot/worker.js` berubah di `main` (atau bisa dijalankan manual lewat **Actions → Deploy Telegram Bot**). Semua Secrets & Variables lama di Cloudflare tetap aman karena memakai `--keep-vars`.
+Daripada edit manual di Chrome HP, workflow `.github/workflows/deploy-bot.yml` otomatis mengecek syntax/unit test lalu meng-update Worker bundle (`bot/worker.js` + `bot/src/*.js`) di Cloudflare setiap kali folder `bot/` berubah di `main` (atau bisa dijalankan manual lewat **Actions → Deploy Telegram Bot**). Semua Secrets & Variables lama di Cloudflare tetap aman karena memakai `--keep-vars`.
 
 1. **Buat Cloudflare API Token**:
    - Buka https://dash.cloudflare.com/profile/api-tokens → **Create Token**.

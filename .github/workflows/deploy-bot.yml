@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "bot/worker.js"
+      - "bot/src/**"
       - "bot/wrangler.toml"
   workflow_dispatch:
     inputs:
@@ -47,6 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           node --check bot/worker.js
+          for f in bot/src/*.js; do node --check "$f"; done
           python3 -m unittest tests/test_telegram_bot_worker.py -v
 
       - name: Resolve Worker target and check Cloudflare credentials
