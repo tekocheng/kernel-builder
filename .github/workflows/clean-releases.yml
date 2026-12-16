@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "per-source = keep newest per ROM/source + melt-seed; global-latest = keep ONLY 1 global Latest + melt-seed"
+        description: "per-source = keep newest per ROM/source + root manager/multi + melt-seed; global-latest = keep ONLY 1 global Latest + melt-seed"
         type: choice
         default: per-source
         options:

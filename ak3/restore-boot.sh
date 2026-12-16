@@ -36,9 +36,28 @@ if [ -f "${_kb_svc}/kb-tweaks.sh" ] && grep -q '^# managed-by: kernel-builder-tw
   rm -f "${_kb_svc}/kb-tweaks.sh" 2>/dev/null || true;
 fi;
 rm -f "${_kb_adb}/.kb-last-flashed${SLOT:-}.sha1" 2>/dev/null || true;
+_kb_slot_key="$(printf '%s' "${SLOT:-}" | tr -cd 'A-Za-z0-9_')";
 for _kb_base in "${BACKUP_BASE_DIR:-}" /data/media/0 /sdcard /storage/emulated/0; do
   [ -n "$_kb_base" ] || continue
   rm -f "${_kb_base}/${_kb_dev}-kernel-backup/.last-flashed${SLOT:-}.sha1" 2>/dev/null || true;
+  _kb_log="${_kb_base}/${_kb_dev}-kernel-backup/last-flash.log";
+  if [ -s "$_kb_log" ]; then
+    _kb_tmp="${_kb_log}.restore.tmp";
+    if awk -v k1="flashed_sha1${_kb_slot_key}" -v k2="flashed_sha1${_kb_slot_key}_dec" '
+      {
+        eq = index($0, "=")
+        if (eq > 0) {
+          k = substr($0, 1, eq - 1)
+          if (k == k1 || k == k2) next
+        }
+        print
+      }
+    ' "$_kb_log" > "$_kb_tmp" 2>/dev/null; then
+      mv -f "$_kb_tmp" "$_kb_log" 2>/dev/null || rm -f "$_kb_tmp" 2>/dev/null || true
+    else
+      rm -f "$_kb_tmp" 2>/dev/null || true
+    fi
+  fi
 done;
 
 ui_print " ";

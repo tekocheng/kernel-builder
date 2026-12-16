@@ -321,6 +321,17 @@ export function parseNewsCommand(rest) {
   return { error: "Format: /news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]" };
 }
 
+export function sanitizeAnnounceBody(body) {
+  const cleanText = stripNewsEmojis(String(body || "")).replace(/[ \t]+\n/g, "\n").trim();
+  if (!cleanText) {
+    return { error: "Announcement message cannot be empty." };
+  }
+  if (cleanText.length > 3500) {
+    return { error: "Announcement message is too long (max 3500 characters)." };
+  }
+  return { text: cleanText };
+}
+
 export function parseAnnounceCommand(rest, _selfRepo = "tekocheng/kernel-builder") {
   const raw = String(rest || "").trim();
   if (!raw) {
@@ -338,14 +349,9 @@ export function parseAnnounceCommand(rest, _selfRepo = "tekocheng/kernel-builder
     silent = true;
     body = (mSilent[1] || "").trim();
   }
-  const cleanText = stripNewsEmojis(body).replace(/[ \t]+\n/g, "\n").trim();
-  if (!cleanText) {
-    return { error: "Announcement message cannot be empty." };
-  }
-  if (cleanText.length > 3500) {
-    return { error: "Announcement message is too long (max 3500 characters)." };
-  }
-  return { target, silent, text: cleanText };
+  const sanitized = sanitizeAnnounceBody(body);
+  if (sanitized.error) return sanitized;
+  return { target, silent, text: sanitized.text };
 }
 
 export function renderAnnounceConfirm(parsed) {

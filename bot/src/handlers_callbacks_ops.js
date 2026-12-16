@@ -15,9 +15,9 @@ import {
   VALID_NEWS_FEED_RE,
   extractAnnounceFromPreviewMessage,
   extractYankFromPreviewMessage,
-  parseAnnounceCommand,
   renderChannelMessage,
   renderNewsMessage,
+  sanitizeAnnounceBody,
 } from "./channel_news.js";
 
 export function createOpsCallbackHandler(deps) {
@@ -326,7 +326,7 @@ export function createOpsCallbackHandler(deps) {
           await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Could not read announcement body.", show_alert: true });
           return true;
         }
-        const rechecked = parseAnnounceCommand(`${target}${silent ? " --silent" : ""} ${bodyText}`, repoFromEnv(env));
+        const rechecked = sanitizeAnnounceBody(bodyText);
         if (!rechecked || rechecked.error) {
           await tgApi(env, "answerCallbackQuery", { callback_query_id: cb.id, text: rechecked ? rechecked.error : "Invalid announcement", show_alert: true });
           return true;

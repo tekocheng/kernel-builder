@@ -41,7 +41,7 @@
 
 
   const isNodeEnv = typeof require === "function" && typeof module !== "undefined" && !!module.exports;
-  const HUB_ASSET_VERSION = "20261216b";
+  const HUB_ASSET_VERSION = "20261216c";
   const HUB_MODULE_FILES = [
     ["tools", "js/tools_directory.js"],
     ["metrics", "js/metrics.js"],
@@ -71,7 +71,6 @@
             el.textContent = hubModulesLoading
               ? "Loading section..."
               : "This section could not load (stale cache or network error). Hard-refresh the page.";
-            break;
           }
         }
       };

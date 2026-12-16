@@ -42,6 +42,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.WORKFLOW_PR_TOKEN || github.token }}
 
       - name: Verify upstream & fetch private core
         uses: ./.github/actions/fetch-core
@@ -78,7 +80,7 @@ jobs:
       - name: Push branch & open Pull Request
         if: ${{ steps.bump.outputs.changed == 'true' && inputs.create_pr }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.WORKFLOW_PR_TOKEN || github.token }}
           IN_TOOLCHAIN: ${{ inputs.toolchain }}
           OLD_VER: ${{ steps.bump.outputs.old_version }}
           NEW_VER: ${{ steps.bump.outputs.new_version }}

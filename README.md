@@ -89,6 +89,7 @@ In this public repository, client-side components use modular layouts as well: t
 
 ### Required & Optional Secrets
 - `CORE_REPO_TOKEN` *(Required)* — Fine-grained PAT (`Contents: Read-only` on `tekocheng/kernel-builder-core`).
+- `WORKFLOW_PR_TOKEN` *(Optional)* — PAT with `Contents: write`, `Pull requests: write`, and `Workflows: write` on `tekocheng/kernel-builder` (needed only when Auto-PR workflows `add-device.yml`, `add-manager.yml`, `add-source.yml`, or `update-toolchain.yml` push `.github/workflows/*.yml` edits; falls back to `GITHUB_TOKEN`).
 - `TELEGRAM_BOT_TOKEN` — Telegram Bot API token for build/ops notifications & Cloudflare Bot replies.
 - `TELEGRAM_CHAT_ID` — Public release channel/chat (comma-separated, optional `:<topic_id>`).
 - `TELEGRAM_ADMIN_CHAT_ID` *(Secret or Variable)* — Private admin chat for start/failure/recovery alerts, pre-flight, auto-retry, and draft previews.

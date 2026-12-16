@@ -89,6 +89,7 @@ Di repositori publik ini, komponen UI dan bot juga tersusun modular: Bot Telegra
 
 ### Secrets (Wajib & Opsional)
 - `CORE_REPO_TOKEN` *(Wajib)* — Fine-grained PAT dengan izin `Contents: Read-only` khusus ke `tekocheng/kernel-builder-core`.
+- `WORKFLOW_PR_TOKEN` *(Opsional)* — PAT dengan izin `Contents: write`, `Pull requests: write`, dan `Workflows: write` ke `tekocheng/kernel-builder` (diperlukan saat workflow Auto-PR `add-device.yml`, `add-manager.yml`, `add-source.yml`, atau `update-toolchain.yml` mem-push perubahan `.github/workflows/*.yml`; jika kosong jatuh ke `GITHUB_TOKEN`).
 - `TELEGRAM_BOT_TOKEN` — Token Bot Telegram untuk notifikasi CI dan Cloudflare Bot.
 - `TELEGRAM_CHAT_ID` — Channel/grup publik rilis ZIP (dipisah koma, opsional `:<topic_id>`).
 - `TELEGRAM_ADMIN_CHAT_ID` *(Secret atau Variable)* — Chat admin pribadi untuk alert start/fail/tombol pemulihan 1-tap, pre-flight, auto-retry, dan preview draft.

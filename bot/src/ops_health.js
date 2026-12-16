@@ -661,7 +661,7 @@ export function summarizeBuildStats(runs, releases, repo, filterQuery = "", opts
   const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
   const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const filterLow = String(filterQuery || "").trim().toLowerCase();
-  const cleanFilter = filterLow.replace(/[^a-z0-9._-]/g, "").slice(0, 32);
+  const cleanFilter = filterLow.replace(/\s+/g, "-").replace(/[^a-z0-9._-]/g, "").slice(0, 32);
   const runList = Array.isArray(runs) ? runs : [];
   const relList = Array.isArray(releases) ? releases : [];
 
@@ -962,7 +962,7 @@ export function isValidRollbackTag(tag) {
 export function summarizeRollbackCandidates(releases, repo, filterQuery = "", opts = {}) {
   const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
   const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
-  const cleanFilter = String(filterQuery || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 24);
+  const cleanFilter = String(filterQuery || "").trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9._-]/g, "").slice(0, 24);
   const filterRom = cleanFilter ? (sourceMap[cleanFilter] || "") : "";
   const flashableZipsOf = (rel) =>
     (Array.isArray(rel && rel.assets) ? rel.assets : []).filter(

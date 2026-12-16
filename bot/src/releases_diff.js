@@ -20,6 +20,7 @@ export const DEFAULT_SOURCE_KEY_TO_ROM = Object.freeze({
   "aospa-shadedark": "AOSPA",
   aospa: "AOSPA",
   "aospa-lkm": "AOSPA LKM",
+  aospalkm: "AOSPA LKM",
   lkm: "AOSPA LKM",
   evolutionx: "Evolution X",
   "evolution-x": "Evolution X",
@@ -117,7 +118,7 @@ function extractReleaseSha256(body, zipName) {
 }
 
 function encodeLatestRefreshCallback(filterLow) {
-  const clean = String(filterLow || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  const clean = String(filterLow || "").trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9._-]/g, "");
   if (!clean) return "latest:refresh";
   // Keep well under Telegram's 64-byte callback_data limit.
   return `latest:r:${clean.slice(0, 32)}`;
@@ -227,7 +228,7 @@ export function summarizeRomReleases(releases, repo, filterQuery = "", opts = {}
   const sourceMap = (opts && opts.sourceKeyToRom) || DEFAULT_SOURCE_KEY_TO_ROM;
   const classifyRom = (opts && opts.classifyReleaseRom) || ((r) => classifyReleaseRom(r, sourceMap));
   const list = Array.isArray(releases) ? releases : [];
-  const filterLow = String(filterQuery || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  const filterLow = String(filterQuery || "").trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9._-]/g, "");
   const mappedFilter = sourceMap[filterLow] || "";
 
   const matched = [];
@@ -334,7 +335,7 @@ export async function renderReleasesMessage(env, filterQuery = "", opts = {}) {
     return {
       text: `Failed to fetch releases (HTTP ${res.status}).${hint}`,
       reply_markup: {
-        inline_keyboard: [[{ text: "Retry", callback_data: `rel:f:${String(filterQuery || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 32)}` }]],
+        inline_keyboard: [[{ text: "Retry", callback_data: `rel:f:${String(filterQuery || "").trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9._-]/g, "").slice(0, 32)}` }]],
       },
     };
   }

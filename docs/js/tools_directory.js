@@ -191,6 +191,7 @@
       }
 
       const items = [];
+      let resolvedCount = 0;
       for (const feed of feeds) {
         let rel = null;
         try {
@@ -209,16 +210,23 @@
         } catch {
           rel = null;
         }
+        if (rel) resolvedCount += 1;
         items.push(formatToolDirectoryCardData(feed, rel));
       }
 
       const nowIso = new Date().toISOString();
       renderToolsDirectoryCards(items, nowIso);
-      toolsLoaded = true;
-      try {
-        window.localStorage.setItem(TOOLS_CACHE_KEY, JSON.stringify({ repo: ctx.getRepo(), ts: Date.now(), updatedIso: nowIso, items }));
-      } catch {
-        // ignore quota errors
+      if (resolvedCount > 0) {
+        toolsLoaded = true;
+        try {
+          window.localStorage.setItem(TOOLS_CACHE_KEY, JSON.stringify({ repo: ctx.getRepo(), ts: Date.now(), updatedIso: nowIso, items }));
+        } catch {
+          // ignore quota errors
+        }
+      } else {
+        toolsLoaded = false;
+        const st = document.getElementById("tools-status");
+        if (st) st.textContent = "GitHub API rate limit or network error — click Refresh Tools to retry.";
       }
     } finally {
       toolsLoading = false;

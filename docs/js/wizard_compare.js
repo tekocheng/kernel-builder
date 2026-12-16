@@ -152,7 +152,9 @@
       const relUnameInfo = parseWizardUname(relUname);
       const kmi = _core.parseKmiInfo(rel, marker);
 
-      const romMatches = rom === "All" || srcLabel === rom || _core.matchSource(hay, rom);
+      const romMatches =
+        rom === "All" ||
+        (srcLabel && srcLabel !== "Custom" ? srcLabel === rom : _core.matchSource(hay, rom));
       if (!romMatches) continue;
 
       let score = 1000 - Math.min(idx, 200);
@@ -931,9 +933,10 @@
     const swapBtn = document.getElementById("cmp-swap-btn");
     if (swapBtn) {
       swapBtn.addEventListener("click", () => {
-        const tmp = ctx.getCompareTagA();
-        ctx.getCompareTagA() = ctx.getCompareTagB();
-        ctx.getCompareTagB() = tmp;
+        const prevA = ctx.getCompareTagA();
+        const prevB = ctx.getCompareTagB();
+        ctx.setCompareTagA(prevB);
+        ctx.setCompareTagB(prevA);
         if (selA) selA.value = ctx.getCompareTagA();
         if (selB) selB.value = ctx.getCompareTagB();
         ctx.syncUrlState();

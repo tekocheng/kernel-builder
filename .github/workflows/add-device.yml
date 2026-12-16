@@ -70,6 +70,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.WORKFLOW_PR_TOKEN || github.token }}
 
       - name: Verify upstream & fetch private core
         uses: ./.github/actions/fetch-core
@@ -117,7 +119,7 @@ jobs:
       - name: Push branch & open Pull Request
         if: ${{ inputs.create_pr }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.WORKFLOW_PR_TOKEN || github.token }}
           IN_CODENAME: ${{ inputs.codename }}
           IN_DISPLAY: ${{ inputs.display_name }}
         run: |

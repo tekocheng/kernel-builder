@@ -1318,7 +1318,7 @@ check_ksu_lkm_compat() {
 
   "$mb" cpio "$work_cpio" test >/dev/null 2>&1
   magisk_rc=$?
-  if [ "$magisk_rc" -eq 1 ]; then
+  if [ $(( magisk_rc & 1 )) -ne 0 ]; then
     AK3_MAGISK_DETECTED=1
   fi
 
