@@ -1,13 +1,13 @@
 {
-  "name": "Kernel Hub — Automated Android Kernel Releases",
-  "short_name": "Kernel Hub",
+  "name": "KerneLab — Automated Android Kernel Releases",
+  "short_name": "KerneLab",
   "description": "Automated Android kernel releases with SHA-256, FKM OTA JSON, Guided Install Wizard, and Tools Directory.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0b0f14",
-  "theme_color": "#0b0f14",
+  "background_color": "#090c10",
+  "theme_color": "#090c10",
   "icons": [
     {
       "src": "icons/icon-192.png",

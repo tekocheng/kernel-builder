@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for Kernel Hub PWA manifest, icons, service worker, and HTML hooks."""
+"""Unit tests for KerneLab PWA manifest, icons, service worker, and HTML hooks."""
 
 from __future__ import annotations
 
@@ -19,6 +19,8 @@ class TestHubPwa(unittest.TestCase):
         manifest_path = DOCS / "manifest.webmanifest"
         self.assertTrue(manifest_path.is_file())
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["short_name"], "KerneLab")
+        self.assertEqual(data["theme_color"], "#090c10")
         self.assertEqual(data["display"], "standalone")
         self.assertEqual(data["start_url"], "./")
         self.assertEqual(data["scope"], "./")
@@ -51,6 +53,7 @@ class TestHubPwa(unittest.TestCase):
         html = (DOCS / "index.html").read_text(encoding="utf-8")
         app = (DOCS / "app.js").read_text(encoding="utf-8")
         self.assertIn('rel="manifest" href="manifest.webmanifest"', html)
+        self.assertIn('<h1 id="hub-title">KerneLab</h1>', html)
         self.assertIn('id="pwa-install-btn"', html)
         self.assertIn("https://github.com/tekocheng/kernel-hub-app/releases/latest", html)
         self.assertIn('navigator.serviceWorker.register("sw.js"', app)

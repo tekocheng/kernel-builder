@@ -1,4 +1,4 @@
-// Kernel Hub frontend logic (zero-backend GitHub Pages portal).
+// KerneLab frontend logic (zero-backend GitHub Pages portal).
 ((root) => {
   const SOURCES = ["All", "AOSPA", "AOSPA LKM", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Lunaris", "Bouquet", "Melt", "Custom"];
   const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "Menu"];
@@ -41,7 +41,7 @@
 
 
   const isNodeEnv = typeof require === "function" && typeof module !== "undefined" && !!module.exports;
-  const HUB_ASSET_VERSION = "20261216d";
+  const HUB_ASSET_VERSION = "20261216e";
   const HUB_MODULE_FILES = [
     ["tools", "js/tools_directory.js"],
     ["metrics", "js/metrics.js"],
@@ -1181,7 +1181,7 @@
     window.addEventListener("appinstalled", () => {
       deferredPrompt = null;
       if (installBtn) installBtn.classList.add("hidden");
-      showToast("Kernel Hub PWA installed");
+      showToast("KerneLab PWA installed");
     });
     if (installBtn) {
       installBtn.addEventListener("click", async () => {
