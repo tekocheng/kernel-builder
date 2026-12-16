@@ -41,11 +41,22 @@
 
 
   const isNodeEnv = typeof require === "function" && typeof module !== "undefined" && !!module.exports;
-  const kbMods = root.KBHubModules || {};
-  const toolsMod = (isNodeEnv ? require("./js/tools_directory.js") : kbMods.tools) || {};
-  const metricsMod = (isNodeEnv ? require("./js/metrics.js") : kbMods.metrics) || {};
-  const wizardMod = (isNodeEnv ? require("./js/wizard_compare.js") : kbMods.wizard) || {};
-  const composerMod = (isNodeEnv ? require("./js/composer_catalog.js") : kbMods.composer) || {};
+  const HUB_ASSET_VERSION = "20261216b";
+  const HUB_MODULE_FILES = [
+    ["tools", "js/tools_directory.js"],
+    ["metrics", "js/metrics.js"],
+    ["wizard", "js/wizard_compare.js"],
+    ["composer", "js/composer_catalog.js"],
+  ];
+  const currentScriptSrc =
+    !isNodeEnv && typeof document !== "undefined" && document.currentScript && document.currentScript.src
+      ? String(document.currentScript.src)
+      : "";
+  let hubModulesLoading = false;
+  let toolsMod = {};
+  let metricsMod = {};
+  let wizardMod = {};
+  let composerMod = {};
 
   function noop() {}
 
@@ -57,7 +68,9 @@
         for (const id of targetIds) {
           const el = document.getElementById(id);
           if (el) {
-            el.textContent = "This section could not load (stale cache or network error). Hard-refresh the page.";
+            el.textContent = hubModulesLoading
+              ? "Loading section..."
+              : "This section could not load (stale cache or network error). Hard-refresh the page.";
             break;
           }
         }
@@ -319,67 +332,109 @@
   }
 
 
-  const {
-    FALLBACK_DIRECTORY_TOOLS = [],
-    selectDirectoryFeeds = () => [],
-    pickToolDownloadAsset = () => null,
-    formatToolDirectoryCardData = () => null,
-    createToolsDirectoryController = makeFallbackControllerFactory(["tools-status", "tools-grid"], ["renderToolsDirectoryCards", "loadToolsDirectory"]),
-  } = toolsMod;
+  let FALLBACK_DIRECTORY_TOOLS = [];
+  let selectDirectoryFeeds = () => [];
+  let pickToolDownloadAsset = () => null;
+  let formatToolDirectoryCardData = () => null;
+  let createToolsDirectoryController = makeFallbackControllerFactory(["tools-status", "tools-grid"], ["renderToolsDirectoryCards", "loadToolsDirectory"]);
 
-  const {
-    parseDurationText = () => null,
-    fmtDuration = () => "",
-    parseAuditMarker = () => null,
-    parseVerifiedStamp = () => null,
-    SOURCE_KEY_TO_LABEL = {},
-    detectReleaseSourceLabel = () => "",
-    parseBuildMetrics = () => null,
-    parseKmiInfo = () => null,
-    computeChartPoints = () => [],
-    createStatsController = makeFallbackControllerFactory(["stats-kpis", "stats-charts"], ["renderBuildStats"]),
-  } = metricsMod;
+  let parseDurationText = () => null;
+  let fmtDuration = () => "";
+  let parseAuditMarker = () => null;
+  let parseVerifiedStamp = () => null;
+  let SOURCE_KEY_TO_LABEL = {};
+  let detectReleaseSourceLabel = () => "";
+  let parseBuildMetrics = () => null;
+  let parseKmiInfo = () => null;
+  let computeChartPoints = () => [];
+  let createStatsController = makeFallbackControllerFactory(["stats-kpis", "stats-charts"], ["renderBuildStats"]);
 
-  const {
-    parseWizardUname = () => null,
-    formatKmiStatusLabel = () => "N/A",
-    pickPrimaryAsset = () => null,
-    detectInstallMethod = () => "",
-    recommendWizardRelease = () => null,
-    formatSignedDelta = () => "",
-    buildReleaseComparison = () => null,
-    createWizardCompareController = makeFallbackControllerFactory(
-      ["wiz-result", "compare-result"],
-      ["openCompareWithRelease", "renderWizard", "initWizard", "populateCompareSelectors", "renderCompare", "initCompare"]
-    ),
-  } = wizardMod;
+  let parseWizardUname = () => null;
+  let formatKmiStatusLabel = () => "N/A";
+  let pickPrimaryAsset = () => null;
+  let detectInstallMethod = () => "";
+  let recommendWizardRelease = () => null;
+  let formatSignedDelta = () => "";
+  let buildReleaseComparison = () => null;
+  let createWizardCompareController = makeFallbackControllerFactory(
+    ["wiz-result", "compare-result"],
+    ["openCompareWithRelease", "renderWizard", "initWizard", "populateCompareSelectors", "renderCompare", "initCompare"]
+  );
 
-  const {
-    formatPresetSummary = () => "",
-    createComposerCatalogController = makeFallbackControllerFactory(["cmp-cmd-out", "sources-grid"], ["initComposer", "loadCatalog"]),
-  } = composerMod;
+  let formatPresetSummary = () => "";
+  let createComposerCatalogController = makeFallbackControllerFactory(["cmp-cmd-out", "sources-grid"], ["initComposer", "loadCatalog"]);
 
-  if (typeof toolsMod.initToolsCore === "function") toolsMod.initToolsCore({ fmtMiB });
-  if (typeof metricsMod.initMetricsCore === "function") metricsMod.initMetricsCore({ SOURCES, classifySourceText, matchSource, stripMarkers });
-  if (typeof wizardMod.initWizardCore === "function") {
-    wizardMod.initWizardCore({
-      fmtMiB,
-      parseUname,
-      parseShaMap,
-      classifyText,
-      classifySourceText,
-      matchSource,
-      matchManager,
-      totalDownloads,
-      parseFeatureBadges,
-      detectReleaseSourceLabel,
-      fmtDuration,
-      parseAuditMarker,
-      parseBuildMetrics,
-      parseKmiInfo,
-      parseVerifiedStamp,
-    });
+  function syncHubModules() {
+    const kbMods = root.KBHubModules || {};
+    toolsMod = (isNodeEnv ? require("./js/tools_directory.js") : kbMods.tools) || {};
+    metricsMod = (isNodeEnv ? require("./js/metrics.js") : kbMods.metrics) || {};
+    wizardMod = (isNodeEnv ? require("./js/wizard_compare.js") : kbMods.wizard) || {};
+    composerMod = (isNodeEnv ? require("./js/composer_catalog.js") : kbMods.composer) || {};
+
+    ({
+      FALLBACK_DIRECTORY_TOOLS = [],
+      selectDirectoryFeeds = () => [],
+      pickToolDownloadAsset = () => null,
+      formatToolDirectoryCardData = () => null,
+      createToolsDirectoryController = makeFallbackControllerFactory(["tools-status", "tools-grid"], ["renderToolsDirectoryCards", "loadToolsDirectory"]),
+    } = toolsMod);
+
+    ({
+      parseDurationText = () => null,
+      fmtDuration = () => "",
+      parseAuditMarker = () => null,
+      parseVerifiedStamp = () => null,
+      SOURCE_KEY_TO_LABEL = {},
+      detectReleaseSourceLabel = () => "",
+      parseBuildMetrics = () => null,
+      parseKmiInfo = () => null,
+      computeChartPoints = () => [],
+      createStatsController = makeFallbackControllerFactory(["stats-kpis", "stats-charts"], ["renderBuildStats"]),
+    } = metricsMod);
+
+    ({
+      parseWizardUname = () => null,
+      formatKmiStatusLabel = () => "N/A",
+      pickPrimaryAsset = () => null,
+      detectInstallMethod = () => "",
+      recommendWizardRelease = () => null,
+      formatSignedDelta = () => "",
+      buildReleaseComparison = () => null,
+      createWizardCompareController = makeFallbackControllerFactory(
+        ["wiz-result", "compare-result"],
+        ["openCompareWithRelease", "renderWizard", "initWizard", "populateCompareSelectors", "renderCompare", "initCompare"]
+      ),
+    } = wizardMod);
+
+    ({
+      formatPresetSummary = () => "",
+      createComposerCatalogController = makeFallbackControllerFactory(["cmp-cmd-out", "sources-grid"], ["initComposer", "loadCatalog"]),
+    } = composerMod);
+
+    if (typeof toolsMod.initToolsCore === "function") toolsMod.initToolsCore({ fmtMiB });
+    if (typeof metricsMod.initMetricsCore === "function") metricsMod.initMetricsCore({ SOURCES, classifySourceText, matchSource, stripMarkers });
+    if (typeof wizardMod.initWizardCore === "function") {
+      wizardMod.initWizardCore({
+        fmtMiB,
+        parseUname,
+        parseShaMap,
+        classifyText,
+        classifySourceText,
+        matchSource,
+        matchManager,
+        totalDownloads,
+        parseFeatureBadges,
+        detectReleaseSourceLabel,
+        fmtDuration,
+        parseAuditMarker,
+        parseBuildMetrics,
+        parseKmiInfo,
+        parseVerifiedStamp,
+      });
+    }
   }
+
+  syncHubModules();
 
   const helpers = {
     SOURCES,
@@ -592,59 +647,156 @@
 
   const getConfigBaseUrl = () => `https://raw.githubusercontent.com/${repo}/HEAD/config`;
 
-  const { renderToolsDirectoryCards, loadToolsDirectory } = createToolsDirectoryController({
-    getRepo: () => repo,
-    getConfigBaseUrl,
-    createLink,
-    createButton,
-    openQrModal,
-  });
+  const boundRealModules = { tools: false, metrics: false, wizard: false, composer: false };
+  let renderToolsDirectoryCards = noop;
+  let loadToolsDirectory = noop;
+  let renderBuildStats = noop;
+  let openCompareWithRelease = noop;
+  let renderWizard = noop;
+  let initWizard = noop;
+  let populateCompareSelectors = noop;
+  let renderCompare = noop;
+  let initCompare = noop;
+  let initComposer = noop;
+  let loadCatalog = noop;
 
-  const { renderBuildStats } = createStatsController({
-    getReleases: () => allReleases,
-    getReleasesLoaded: () => releasesLoaded,
-    getReleasesError: () => releasesError,
-    getSources: () => SOURCES,
-    buildPills,
-  });
+  function bindHubControllers(isRebind = false) {
+    const hasTools = typeof toolsMod.createToolsDirectoryController === "function";
+    if (!isRebind || (!boundRealModules.tools && hasTools)) {
+      ({ renderToolsDirectoryCards, loadToolsDirectory } = createToolsDirectoryController({
+        getRepo: () => repo,
+        getConfigBaseUrl,
+        createLink,
+        createButton,
+        openQrModal,
+      }));
+      boundRealModules.tools = hasTools;
+    }
 
-  const {
-    openCompareWithRelease,
-    renderWizard,
-    initWizard,
-    populateCompareSelectors,
-    renderCompare,
-    initCompare,
-  } = createWizardCompareController({
-    getReleases: () => allReleases,
-    getReleasesLoaded: () => releasesLoaded,
-    getReleasesError: () => releasesError,
-    getCompareTagA: () => compareTagA,
-    setCompareTagA: (v) => { compareTagA = v; },
-    getCompareTagB: () => compareTagB,
-    setCompareTagB: (v) => { compareTagB = v; },
-    getFallbackDevices: () => FALLBACK_DEVICES,
-    createLink,
-    createButton,
-    openQrModal,
-    copyText,
-    showToast,
-    switchTab: (tab, updateUrl) => switchTab(tab, updateUrl),
-    syncUrlState,
-  });
+    const hasMetrics = typeof metricsMod.createStatsController === "function";
+    if (!isRebind || (!boundRealModules.metrics && hasMetrics)) {
+      ({ renderBuildStats } = createStatsController({
+        getReleases: () => allReleases,
+        getReleasesLoaded: () => releasesLoaded,
+        getReleasesError: () => releasesError,
+        getSources: () => SOURCES,
+        buildPills,
+      }));
+      boundRealModules.metrics = hasMetrics;
+    }
 
-  const { initComposer, loadCatalog } = createComposerCatalogController({
-    getRepo: () => repo,
-    getRepoUrl: () => repoUrl,
-    getConfigBaseUrl,
-    getFallbackDevices: () => FALLBACK_DEVICES,
-    getFallbackSources: () => FALLBACK_SOURCES,
-    getFallbackPresets: () => FALLBACK_PRESETS,
-    buildGhWorkflowCommand,
-    createButton,
-    copyText,
-    showToast,
-  });
+    const hasWizard = typeof wizardMod.createWizardCompareController === "function";
+    const newlyBoundWizard = isRebind && !boundRealModules.wizard && hasWizard;
+    if (!isRebind || newlyBoundWizard) {
+      ({
+        openCompareWithRelease,
+        renderWizard,
+        initWizard,
+        populateCompareSelectors,
+        renderCompare,
+        initCompare,
+      } = createWizardCompareController({
+        getReleases: () => allReleases,
+        getReleasesLoaded: () => releasesLoaded,
+        getReleasesError: () => releasesError,
+        getCompareTagA: () => compareTagA,
+        setCompareTagA: (v) => { compareTagA = v; },
+        getCompareTagB: () => compareTagB,
+        setCompareTagB: (v) => { compareTagB = v; },
+        getFallbackDevices: () => FALLBACK_DEVICES,
+        createLink,
+        createButton,
+        openQrModal,
+        copyText,
+        showToast,
+        switchTab: (tab, updateUrl) => switchTab(tab, updateUrl),
+        syncUrlState,
+      }));
+      boundRealModules.wizard = hasWizard;
+      if (newlyBoundWizard) {
+        initWizard();
+        initCompare();
+      }
+    }
+
+    const hasComposer = typeof composerMod.createComposerCatalogController === "function";
+    const newlyBoundComposer = isRebind && !boundRealModules.composer && hasComposer;
+    if (!isRebind || newlyBoundComposer) {
+      ({ initComposer, loadCatalog } = createComposerCatalogController({
+        getRepo: () => repo,
+        getRepoUrl: () => repoUrl,
+        getConfigBaseUrl,
+        getFallbackDevices: () => FALLBACK_DEVICES,
+        getFallbackSources: () => FALLBACK_SOURCES,
+        getFallbackPresets: () => FALLBACK_PRESETS,
+        buildGhWorkflowCommand,
+        createButton,
+        copyText,
+        showToast,
+      }));
+      boundRealModules.composer = hasComposer;
+      if (newlyBoundComposer) {
+        initComposer();
+      }
+    }
+  }
+
+  function resolveModuleUrl(relPath) {
+    const versioned = `${relPath}?v=${HUB_ASSET_VERSION}`;
+    try {
+      const base = currentScriptSrc || (typeof location !== "undefined" && location.href ? String(location.href) : "");
+      if (base && typeof URL === "function") {
+        return new URL(versioned, base).href;
+      }
+    } catch {
+      // Fallback to relative path.
+    }
+    return versioned;
+  }
+
+  function autoloadMissingModules() {
+    if (typeof document === "undefined" || !document.head || typeof document.head.appendChild !== "function") {
+      return;
+    }
+    const kbMods = root.KBHubModules || {};
+    const missing = HUB_MODULE_FILES.filter(([key]) => !kbMods[key]);
+    if (!missing.length) return;
+
+    hubModulesLoading = true;
+    let remaining = missing.length;
+    const onDone = () => {
+      remaining -= 1;
+      if (remaining > 0) return;
+      hubModulesLoading = false;
+      syncHubModules();
+      bindHubControllers(true);
+      if (releasesLoaded) {
+        renderLatestStrip();
+        renderReleases();
+      }
+      renderBuildStats();
+      populateCompareSelectors();
+      renderWizard();
+      renderCompare();
+      if (activeTab === "composer" || activeTab === "catalog") {
+        loadCatalog();
+      } else if (activeTab === "tools") {
+        loadToolsDirectory();
+      }
+    };
+
+    for (const [key, relPath] of missing) {
+      const script = document.createElement("script");
+      script.src = resolveModuleUrl(relPath);
+      script.async = false;
+      script.setAttribute("data-kb-autoload", key);
+      script.onload = onDone;
+      script.onerror = onDone;
+      document.head.appendChild(script);
+    }
+  }
+
+  bindHubControllers(false);
 
   function renderLatestStrip() {
     const sec = document.getElementById("latest-section");
@@ -1011,6 +1163,7 @@
     renderReleases();
   });
 
+  autoloadMissingModules();
   initFromUrlParams();
   initComposer();
   initWizard();

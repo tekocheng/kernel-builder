@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -431,6 +432,136 @@ class TestHubWizardCompare(unittest.TestCase):
         d_out = json.loads(degraded_probe.stdout)
         self.assertEqual(d_out["repoPill"], "example/kernel-builder")
         self.assertTrue(any("/repos/example/kernel-builder/releases" in u for u in d_out["fetchUrls"]))
+
+    def test_app_js_self_heals_missing_modules_on_stale_cached_html(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        probe = subprocess.run(
+            [
+                node,
+                "-e",
+                r"""
+                const fs = require('fs');
+                const path = require('path');
+                const vm = require('vm');
+                const html = fs.readFileSync('docs/index.html', 'utf8');
+                const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
+                const elements = new Map();
+                function makeEl(id = '') {
+                  const classes = new Set();
+                  const children = [];
+                  const attrs = {};
+                  return {
+                    id,
+                    value: '',
+                    textContent: '',
+                    innerHTML: '',
+                    href: '',
+                    title: '',
+                    src: '',
+                    checked: false,
+                    disabled: false,
+                    className: '',
+                    dataset: {},
+                    style: {},
+                    children,
+                    classList: {
+                      add(...c) { c.forEach(x => classes.add(x)); },
+                      remove(...c) { c.forEach(x => classes.delete(x)); },
+                      toggle(x, force) {
+                        if (force === undefined) { classes.has(x) ? classes.delete(x) : classes.add(x); }
+                        else if (force) classes.add(x);
+                        else classes.delete(x);
+                      },
+                      contains(x) { return classes.has(x); },
+                    },
+                    setAttribute(k, v) { attrs[k] = String(v); },
+                    getAttribute(k) { return attrs[k] ?? null; },
+                    appendChild(c) { children.push(c); return c; },
+                    replaceChildren(...c) { children.length = 0; children.push(...c); },
+                    addEventListener() {},
+                    querySelector() { return null; },
+                    querySelectorAll() { return []; },
+                    focus() {},
+                  };
+                }
+                for (const id of ids) elements.set(id, makeEl(id));
+                const loadedScripts = [];
+                const sandbox = {
+                  globalThis: null,
+                  URL,
+                  URLSearchParams,
+                  console,
+                  setTimeout,
+                  clearTimeout,
+                  matchMedia: () => ({ matches: false }),
+                  fetch: async () => ({ ok: true, status: 200, json: async () => [], text: async () => '[]' }),
+                  navigator: { clipboard: { writeText: async () => {} } },
+                  history: { replaceState() {}, pushState() {} },
+                  localStorage: { getItem: () => null, setItem() {} },
+                  location: {
+                    search: '?tab=wizard',
+                    hostname: 'example.github.io',
+                    pathname: '/kernel-builder/',
+                    href: 'https://example.github.io/kernel-builder/?tab=wizard',
+                  },
+                };
+                sandbox.document = {
+                  currentScript: { src: 'https://example.github.io/kernel-builder/app.js' },
+                  documentElement: makeEl('html'),
+                  head: {
+                    appendChild(scriptEl) {
+                      const src = String(scriptEl.src || '');
+                      loadedScripts.push(src);
+                      const clean = src.replace(/^https?:\/\/[^/]+\/kernel-builder\//, '').split('?')[0];
+                      const diskPath = path.join('docs', clean);
+                      setTimeout(() => {
+                        try {
+                          vm.runInContext(fs.readFileSync(diskPath, 'utf8'), sandbox, { filename: diskPath });
+                          if (typeof scriptEl.onload === 'function') scriptEl.onload();
+                        } catch (err) {
+                          if (typeof scriptEl.onerror === 'function') scriptEl.onerror(err);
+                        }
+                      }, 5);
+                      return scriptEl;
+                    },
+                  },
+                  getElementById: (id) => elements.get(id) || null,
+                  createElement: (tag) => makeEl(`el:${tag}`),
+                  createTextNode: (t) => ({ textContent: String(t) }),
+                  querySelector: () => null,
+                  querySelectorAll: () => [],
+                  addEventListener() {},
+                };
+                sandbox.globalThis = sandbox;
+                sandbox.window = sandbox;
+                vm.createContext(sandbox);
+                // Simulate stale cached index.html: ONLY app.js is loaded, no docs/js/*.js preloaded
+                vm.runInContext(fs.readFileSync('docs/app.js', 'utf8'), sandbox, { filename: 'docs/app.js' });
+                setTimeout(() => {
+                  const wizEl = elements.get('wiz-result');
+                  const collectText = (n) => {
+                    if (!n) return '';
+                    return [n.textContent || '', ...(n.children || []).map(collectText)].join(' ');
+                  };
+                  console.log(JSON.stringify({
+                    loadedScripts,
+                    kbKeys: Object.keys(sandbox.KBHubModules || {}).sort(),
+                    wizText: collectText(wizEl).trim(),
+                  }));
+                }, 80);
+                """,
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        out = json.loads(probe.stdout)
+        self.assertEqual(out["kbKeys"], ["composer", "metrics", "tools", "wizard"])
+        self.assertEqual(len(out["loadedScripts"]), 4)
+        self.assertNotIn("This section could not load", out["wizText"])
 
 
 if __name__ == "__main__":
