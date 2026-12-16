@@ -6,3 +6,6 @@ preview_urls = false
 
 [observability]
 enabled = true
+
+[triggers]
+crons = ["17 */2 * * *"]

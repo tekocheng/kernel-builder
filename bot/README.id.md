@@ -91,7 +91,7 @@ Buka chat dengan bot kamu di Telegram, lalu ketik:
 - `/matrix [both|latest|stable]` → jalankan `compat-matrix.yml` matriks kompatibilitas ROM x Manager x SUSFS (~2 menit).
 - `/compat <uname>` → cocokkan output `uname -r` dari HP dengan release kernel & AOSPA LKM yang kompatibel, plus tombol 1-tap build AOSPA LKM jika vermagic belum tersedia.
 - `/promote <tag> [dry] [nopublic] [force]` → jalankan `promote-release.yml` untuk mempromosikan release draft/beta yang sudah dites menjadi stable dan upload ZIP terverifikasi ke channel publik tanpa rebuild (otomatis melewati release yang sudah stable kecuali diberi `force`). Saat `draft_release=true` (atau Repo Variable opsional `TELEGRAM_PROMOTE_ONLY=true`), ZIP awal dikirim khusus ke DM Admin lengkap dengan tombol otomatis **Promote to Public** (konfirmasi 1-tap).
-- `/news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]` → cek status feed berita terkurasi (`config/news-feeds.json`, state `telegram-news-state`), mute/unmute feed, perbarui/pin ulang **Latest APK & Tools Directory**, dan jalankan `news-feed.yml`.
+- `/news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]` → cek status feed berita terkurasi (`config/news-feeds.json`, state `telegram-news-state`), mute/unmute feed, perbarui/pin ulang **Latest APK & Tools Directory**, dan jalankan `news-feed.yml` (lihat [`docs/news-feed/README.id.md`](../docs/news-feed/README.id.md)).
 - `/announce <channel|news> [--silent] <message>` → preview dan konfirmasi 2 langkah untuk kirim pengumuman rapi tanpa emoji ke channel build (`TELEGRAM_CHAT_ID`) atau channel berita (`TELEGRAM_NEWS_CHAT_ID`, fallback ke `TELEGRAM_CHAT_ID`).
 - `/id` → tampilkan Telegram User ID kamu (tinggal tempel ke `TELEGRAM_ADMIN_CHAT_ID` agar dapat DM pribadi saat build selesai/gagal).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` → langsung jalan tanpa menu.
@@ -114,6 +114,7 @@ Daripada edit `worker.js` manual di Chrome HP, workflow `.github/workflows/deplo
    - `CLOUDFLARE_ACCOUNT_ID` = Account ID 32 karakter dari langkah 2 *(boleh juga disimpan sebagai Variable)*.
    - *(Opsional Variable)* `CLOUDFLARE_WORKER_NAME` = nama Worker di Cloudflare jika berbeda dari `name` di `bot/wrangler.toml`.
 4. **Jalankan sekali** lewat **Actions → Deploy Telegram Bot → Run workflow** (atau saat `bot/worker.js` di-push).
+5. **Cron Otomatis News Feed**: Saat deploy memakai `wrangler`, Cron Trigger Cloudflare `17 */2 * * *` di `bot/wrangler.toml` (`[triggers]`) ikut aktif otomatis agar `news-feed.yml` jalan rutin tiap 2 jam tanpa macet antrean menit `:00` GitHub. Pasang `NEWS_CRON_ENABLED=false` di Cloudflare Worker Variables untuk menjeda cron Worker saja, atau `NEWS_FEED_ENABLED=false` di GitHub Repository Variables untuk menjeda jadwal Cloudflare dan GitHub sekaligus (lihat [`docs/news-feed/README.id.md`](../docs/news-feed/README.id.md)).
 
 ---
 

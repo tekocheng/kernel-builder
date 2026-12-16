@@ -1,14 +1,14 @@
 name: Telegram News Feed
 
-# Polls curated upstream GitHub Releases, SUSFS GitLab commits, Linux/Kernel RSS,
-# Android Security Bulletins, and upstream CI runs every 2 hours. Supports a live
-# pinned APK & Tools Directory, quiet hours for RSS/CI alerts, per-feed mute,
-# per-feed forum topics, and 2-step admin /announce broadcasts.
-# Set Repository Variable NEWS_FEED_ENABLED=false to pause scheduled runs.
+# Polls curated upstream GitHub Releases, SUSFS GitLab commits, AOSPA GitHub commits,
+# Linux/Kernel RSS, Android Security Bulletins, and upstream CI runs.
+# Primary trigger: Cloudflare Worker Cron (`bot/wrangler.toml`, `17 */2 * * *`).
+# Off-peak backup trigger: native GitHub Actions cron (`47 */4 * * *`).
+# Set Repository Variable NEWS_FEED_ENABLED=false to pause both scheduled triggers.
 
 on:
   schedule:
-    - cron: "0 */2 * * *"
+    - cron: "47 */4 * * *"
   workflow_dispatch:
     inputs:
       action:
@@ -61,6 +61,11 @@ on:
         type: boolean
         required: false
         default: false
+      scheduled_trigger:
+        description: "Internal flag set by Cloudflare Worker Cron so NEWS_FEED_ENABLED=false pauses it"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -72,7 +77,7 @@ concurrency:
 jobs:
   publish:
     name: Publish Telegram news feed
-    if: ${{ github.event_name != 'schedule' || vars.NEWS_FEED_ENABLED != 'false' }}
+    if: ${{ (github.event_name != 'schedule' && inputs.scheduled_trigger != true) || vars.NEWS_FEED_ENABLED != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

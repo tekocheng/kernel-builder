@@ -1272,6 +1272,111 @@ class TestNewsFeedBotWorker(unittest.TestCase):
         self.assertIn("Announcement dispatched", edits[1]["body"]["text"])
         self.assertIn("Announcement cancelled", edits[2]["body"]["text"])
 
+    def test_worker_scheduled_cron_dispatch_dedup_and_pause(self) -> None:
+        self.assertTrue((ROOT / "docs" / "news-feed" / "README.md").is_file())
+        self.assertTrue((ROOT / "docs" / "news-feed" / "README.id.md").is_file())
+        wf_text = (ROOT / ".github" / "workflows" / "news-feed.yml").read_text(encoding="utf-8")
+        self.assertIn('cron: "47 */4 * * *"', wf_text)
+        self.assertIn("scheduled_trigger:", wf_text)
+        self.assertIn("inputs.scheduled_trigger != true", wf_text)
+
+        worker_url = (ROOT / "bot" / "worker.js").as_uri()
+        js = f"""
+        import worker, {{ handleScheduledCron }} from {json.dumps(worker_url)};
+
+        let runsMode = 'idle';
+        const calls = [];
+        globalThis.fetch = async (url, init) => {{
+          const u = String(url);
+          const method = (init && init.method) || 'GET';
+          const body = init && init.body ? JSON.parse(init.body) : null;
+          calls.push({{ u, method, body }});
+          if (u.includes('/workflows/news-feed.yml/runs')) {{
+            if (runsMode === 'error') return new Response('err', {{ status: 500 }});
+            if (runsMode === 'active') return new Response(JSON.stringify({{ workflow_runs: [{{ id: 1, status: 'in_progress' }}] }}), {{ status: 200 }});
+            if (runsMode === 'recent') return new Response(JSON.stringify({{ workflow_runs: [{{ id: 2, status: 'completed', conclusion: 'success', created_at: '2026-12-16T02:10:00Z' }}] }}), {{ status: 200 }});
+            return new Response(JSON.stringify({{ workflow_runs: [{{ id: 3, status: 'completed', conclusion: 'success', created_at: '2026-12-16T00:17:00Z' }}] }}), {{ status: 200 }});
+          }}
+          if (u.includes('/workflows/news-feed.yml/dispatches')) {{
+            return new Response(null, {{ status: 204 }});
+          }}
+          throw new Error('Unexpected fetch ' + u);
+        }};
+
+        const nowMs = Date.parse('2026-12-16T02:17:00Z');
+        const env = {{ GH_TOKEN: 'ghp_cron', GH_REPO: 'tekocheng/kernel-builder' }};
+
+        const noToken = await handleScheduledCron({{ cron: '17 */2 * * *' }}, {{}}, nowMs);
+        const paused = await handleScheduledCron({{ cron: '17 */2 * * *' }}, {{ ...env, NEWS_CRON_ENABLED: 'false' }}, nowMs);
+
+        runsMode = 'active';
+        const activeSkip = await handleScheduledCron({{ cron: '17 */2 * * *' }}, env, nowMs);
+
+        runsMode = 'recent';
+        const recentSkip = await handleScheduledCron({{ cron: '17 */2 * * *' }}, env, nowMs);
+
+        runsMode = 'idle';
+        const normalRun = await handleScheduledCron({{ cron: '17 */2 * * *' }}, env, nowMs);
+
+        runsMode = 'error';
+        const failOpen = await handleScheduledCron({{ cron: '17 */2 * * *' }}, env, nowMs);
+
+        runsMode = 'idle';
+        const waited = [];
+        await worker.scheduled({{ cron: '17 */2 * * *' }}, env, {{ waitUntil(p) {{ waited.push(p); }} }});
+        await Promise.all(waited);
+
+        const dispatches = calls.filter((c) => c.u.includes('/dispatches'));
+        console.log(JSON.stringify({{
+          noToken,
+          paused,
+          activeSkip,
+          recentSkip,
+          normalRun,
+          failOpen,
+          waitedCount: waited.length,
+          dispatches,
+        }}));
+        """
+        proc = subprocess.run([NODE, "--input-type=module", "-e", js], capture_output=True, text=True, check=True)
+        out = json.loads(proc.stdout)
+
+        self.assertFalse(out["noToken"]["ok"])
+        self.assertTrue(out["noToken"]["skipped"])
+        self.assertEqual(out["noToken"]["reason"], "missing GH_TOKEN")
+
+        self.assertTrue(out["paused"]["ok"])
+        self.assertTrue(out["paused"]["skipped"])
+        self.assertEqual(out["paused"]["reason"], "NEWS_CRON_ENABLED=false")
+
+        self.assertTrue(out["activeSkip"]["skipped"])
+        self.assertEqual(out["activeSkip"]["reason"], "run already active")
+
+        self.assertTrue(out["recentSkip"]["skipped"])
+        self.assertEqual(out["recentSkip"]["reason"], "recent run within 15m")
+
+        self.assertTrue(out["normalRun"]["ok"])
+        self.assertFalse(out["normalRun"]["skipped"])
+        self.assertTrue(out["failOpen"]["ok"])
+        self.assertFalse(out["failOpen"]["skipped"])
+        self.assertEqual(out["waitedCount"], 1)
+
+        # normalRun + failOpen + worker.scheduled => 3 dispatches total
+        self.assertEqual(len(out["dispatches"]), 3)
+        for d in out["dispatches"]:
+            self.assertEqual(d["method"], "POST")
+            self.assertEqual(
+                d["body"]["inputs"],
+                {
+                    "action": "poll",
+                    "feed_id": "",
+                    "dry_run": "false",
+                    "force_post": "false",
+                    "seed_only": "false",
+                    "scheduled_trigger": "true",
+                },
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

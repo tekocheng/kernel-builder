@@ -69,7 +69,7 @@ Automated GitHub Actions kernel builder, verifier, and OTA release system for **
 | Guard / Preflight | **Test SUSFS Sandbox** | `test-susfs.yml` | Validates SUSFS + manager patch combinations on demand. |
 | Monitoring | **Check SUSFS Stable Updates** | `check-updates.yml` | Daily SUSFS/NoMount Auto-PRs, upstream risk monitor, manager health & AOSPA LKM triple tracker. |
 | Monitoring | **Weekly Upstream Digest** | `weekly-digest.yml` | Opt-in Sunday channel summary of releases & upstream activity. |
-| Telegram / News | **Telegram News Feed** | `news-feed.yml` | Automated 2-hourly upstream releases, SUSFS GitLab, AOSPA kernel commits, kernel/ASB RSS, pinned Tools Directory, quiet hours & `/announce` (`config/news-feeds.json`). |
+| Telegram / News | **Telegram News Feed** | `news-feed.yml` | Automated 2-hourly Cloudflare Worker Cron (`17 */2 * * *`) + GitHub Actions backup (`47 */4 * * *`) for upstream releases, SUSFS GitLab, AOSPA kernel commits, kernel/ASB RSS, pinned Tools Directory, quiet hours & `/announce` ([Guide](docs/news-feed/README.md), `config/news-feeds.json`). |
 | Telegram / Ops | **Promote Release** | `promote-release.yml` | Promotes tested draft/beta release to stable & uploads verified ZIP publicly. |
 | Telegram / Ops | **Telegram Channel Manager** | `channel-manager.yml` | Manages live pinned release index message, slot removal & in-place caption edits. |
 | Telegram / Ops | **Reproduce Build** | `reproduce.yml` | Re-runs exact historical build (`reproduce.json` or `plan.env` recovery) with optional overrides. |

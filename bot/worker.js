@@ -12,6 +12,7 @@
  * Optional Variables:
  *   GH_REPO                 - "owner/repo" (default: "tekocheng/kernel-builder")
  *   GH_REF                  - Branch to dispatch on (default: "main")
+ *   NEWS_CRON_ENABLED       - Set to "false" to pause Worker Cron dispatch of news-feed.yml
  */
 
 const DEFAULT_REPO = "tekocheng/kernel-builder";
@@ -7073,6 +7074,66 @@ async function handleCallback(cb, env) {
   }
 }
 
+export async function handleScheduledCron(event, env, nowMs = Date.now()) {
+  if (!env || !String(env.GH_TOKEN || "").trim()) {
+    return { ok: false, skipped: true, reason: "missing GH_TOKEN" };
+  }
+  if (String(env.NEWS_CRON_ENABLED || "").trim().toLowerCase() === "false") {
+    return { ok: true, skipped: true, reason: "NEWS_CRON_ENABLED=false" };
+  }
+
+  const repo = repoFromEnv(env);
+  try {
+    const runsRes = await ghFetch(
+      env,
+      `/repos/${repo}/actions/workflows/news-feed.yml/runs?per_page=3`
+    );
+    if (runsRes.ok) {
+      const data = await runsRes.json();
+      const runs = Array.isArray(data && data.workflow_runs) ? data.workflow_runs : [];
+      const activeStates = new Set(["queued", "in_progress", "waiting", "pending", "requested"]);
+      if (runs.some((r) => r && activeStates.has(String(r.status || "").toLowerCase()))) {
+        return { ok: true, skipped: true, reason: "run already active" };
+      }
+      const latestSuccess = runs.find(
+        (r) =>
+          r &&
+          String(r.status || "").toLowerCase() === "completed" &&
+          String(r.conclusion || "").toLowerCase() === "success"
+      );
+      if (latestSuccess) {
+        const ts = Date.parse(String(latestSuccess.created_at || latestSuccess.updated_at || ""));
+        if (Number.isFinite(ts) && nowMs >= ts && nowMs - ts < 15 * 60 * 1000) {
+          return { ok: true, skipped: true, reason: "recent run within 15m" };
+        }
+      }
+    }
+  } catch {
+    // Fail open if run-history pre-check fails transiently.
+  }
+
+  const dispatched = await dispatchWorkflow(env, {
+    workflow: "news-feed.yml",
+    inputs: {
+      action: "poll",
+      feed_id: "",
+      dry_run: "false",
+      force_post: "false",
+      seed_only: "false",
+      scheduled_trigger: "true",
+    },
+  });
+  if (!dispatched.ok) {
+    console.error("Scheduled cron dispatch failed:", dispatched.error || "unknown error");
+  }
+  return {
+    ok: dispatched.ok,
+    skipped: false,
+    cron: String((event && event.cron) || ""),
+    ...(dispatched.ok ? { actionsUrl: dispatched.actionsUrl } : { error: dispatched.error }),
+  };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "GET") {
@@ -7103,5 +7164,16 @@ export default {
     }
 
     return new Response("ok", { status: 200 });
+  },
+
+  async scheduled(event, env, ctx) {
+    const task = handleScheduledCron(event, env).catch((err) => {
+      console.error("Scheduled cron error:", err && err.message ? err.message : String(err));
+    });
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(task);
+    } else {
+      await task;
+    }
   },
 };

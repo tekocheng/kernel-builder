@@ -69,6 +69,7 @@ Sistem build kernel, verifikasi otomatis, dan distribusi OTA via GitHub Actions 
 | Guard / Preflight | **Test SUSFS Sandbox** | `test-susfs.yml` | Uji kombinasi patch SUSFS + manager tanpa build penuh. |
 | Pemantauan | **Check SUSFS Stable Updates** | `check-updates.yml` | Auto-PR pin SUSFS/NoMount, deteksi risiko upstream, cek kesehatan manager & pelacak triple AOSPA LKM. |
 | Pemantauan | **Weekly Upstream Digest** | `weekly-digest.yml` | Rekap mingguan rilis & commit upstream di Telegram tiap hari Minggu (opt-in). |
+| Telegram / News | **Telegram News Feed** | `news-feed.yml` | Otomatisasi 2 jam via Cloudflare Worker Cron (`17 */2 * * *`) + cadangan GitHub Actions (`47 */4 * * *`) untuk rilis upstream, commit SUSFS GitLab, commit kernel AOSPA, RSS kernel/ASB, Direktori Tool ter-pin, quiet hours & `/announce` ([Panduan](docs/news-feed/README.id.md), `config/news-feeds.json`). |
 | Telegram / Ops | **Promote Release** | `promote-release.yml` | Promosi rilis draft/beta yang sudah lolos tes ke channel publik tanpa rebuild. |
 | Telegram / Ops | **Telegram Channel Manager** | `channel-manager.yml` | Pengelola pesan indeks rilis ter-pin, hapus slot & edit caption in-place. |
 | Telegram / Ops | **Reproduce Build** | `reproduce.yml` | Build ulang konfigurasi historis dari Release tag / Run ID (dengan override opsional). |
@@ -95,7 +96,7 @@ Seluruh skrip otomasi dan logika build inti disimpan di repositori privat **`tek
 ### Repository Variables Opsional
 - **Core / Identitas**: `CORE_REPO`, `CORE_REF`, `KBUILD_BUILD_USER`, `KBUILD_BUILD_HOST`, `KERNEL_HUB_URL`.
 - **Smart Auto-Build & LKM**: `AUTOBUILD_ENABLED`, `AUTOBUILD_SOURCES`, `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`, `AUTOBUILD_PREFLIGHT_GUARD`, `AUTOBUILD_LKM_ENABLED` (`true` otomatis memicu draft `build-aospa-lkm.yml` saat `check-updates.yml` mendeteksi triple AOSPA baru).
-- **Telegram & Channel Manager**: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE` (`index`/`latest`/`off`), `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS`, `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`.
+- **Telegram & Channel Manager**: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE` (`index`/`latest`/`off`), `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS`, `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`, `NEWS_FEED_ENABLED` (`false` menjeda cron Cloudflare & GitHub untuk `news-feed.yml`), `TELEGRAM_NEWS_CHAT_ID` *(Secret atau Variable; channel berita terpisah, fallback ke `TELEGRAM_CHAT_ID`)*, `TELEGRAM_NEWS_TOPIC_ID` *(Secret atau Variable; topic ID khusus jika `TELEGRAM_NEWS_CHAT_ID` diisi)*.
 - **Auto-Retry & Bot**: `AUTO_RETRY_ENABLED`, `AUTO_RETRY_FALLBACK_THIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKER_NAME`.
 
 </details>

@@ -90,7 +90,7 @@ Open a chat with your bot and try:
 - `/matrix [both|latest|stable]` — dispatches `compat-matrix.yml` fast (~2 min) ROM x Manager x SUSFS compatibility matrix.
 - `/compat <uname>` — matches a pasted `uname -r` against compatible full kernel and AOSPA LKM releases, with a 1-tap button to build matching AOSPA LKM modules.
 - `/promote <tag> [dry] [nopublic] [force]` — dispatches `promote-release.yml` to promote a tested draft/beta release to stable and publish its verified ZIP(s) to the public channel without rebuilding (skips already-published releases unless `force` is passed). When `draft_release=true` (or optional Repo Variable `TELEGRAM_PROMOTE_ONLY=true`), the initial ZIP is sent to Admin DM only with an automatic **Promote to Public** button (1-tap confirmation).
-- `/news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]` — inspects curated news feeds (`config/news-feeds.json`, state in `telegram-news-state`), mutes/unmutes individual feeds, refreshes/re-pins the **Latest APK & Tools Directory**, and triggers `news-feed.yml`.
+- `/news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]` — inspects curated news feeds (`config/news-feeds.json`, state in `telegram-news-state`), mutes/unmutes individual feeds, refreshes/re-pins the **Latest APK & Tools Directory**, and triggers `news-feed.yml` (see [`docs/news-feed/README.md`](../docs/news-feed/README.md)).
 - `/announce <channel|news> [--silent] <message>` — previews and confirms a clean zero-emoji broadcast announcement to either the main build channel (`TELEGRAM_CHAT_ID`) or the news channel (`TELEGRAM_NEWS_CHAT_ID`, falling back to `TELEGRAM_CHAT_ID`).
 - `/id` — prints your numeric Telegram User ID (ready to paste into `TELEGRAM_ADMIN_CHAT_ID` for personal completion/failure DMs).
 - `/aospa ksu susfs=stable nomount=stable droidspaces lto=full kconfig=ntsync,mglru [tweaks]` — instant AOSPA dispatch.
@@ -113,6 +113,7 @@ Instead of editing `worker.js` manually in a mobile browser, `.github/workflows/
    - `CLOUDFLARE_ACCOUNT_ID` = the 32-character Account ID from step 2 *(can also be stored as a Variable)*.
    - *(Optional Variable)* `CLOUDFLARE_WORKER_NAME` = your Cloudflare Worker name if different from `name` in `bot/wrangler.toml`.
 4. **Run once** via **Actions → Deploy Telegram Bot → Run workflow** (or push a change to `bot/worker.js`).
+5. **Automatic News Cron Trigger**: Deploying with `wrangler` also registers Cloudflare Cron Trigger `17 */2 * * *` from `bot/wrangler.toml` (`[triggers]`) so `news-feed.yml` runs reliably every 2 hours even when GitHub's native scheduler queues at `:00`. Set `NEWS_CRON_ENABLED=false` in Cloudflare Worker Variables to pause the Worker cron alone, or `NEWS_FEED_ENABLED=false` in GitHub Repository Variables to pause both Cloudflare and GitHub schedules (see [`docs/news-feed/README.md`](../docs/news-feed/README.md)).
 
 ---
 
