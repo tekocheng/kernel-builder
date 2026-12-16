@@ -5,12 +5,10 @@
 import {
   CHANNEL_STATE_TAG,
   NEWS_STATE_TAG,
-  PUBLIC_GITHUB_URL_RE,
   decodeBase64Utf8,
   escapeHtml,
   fetchGitHubPublicFallback,
   ghFetch,
-  hasSelfRepoUrl,
   isProtectedInternalTag,
   repoFromEnv,
   stripNewsEmojis,
@@ -323,7 +321,7 @@ export function parseNewsCommand(rest) {
   return { error: "Format: /news [check | dry [feed] | seed [feed] | force <feed> | mute <feed> | unmute <feed> | directory | repin | <feed>]" };
 }
 
-export function parseAnnounceCommand(rest, selfRepo = "tekocheng/kernel-builder") {
+export function parseAnnounceCommand(rest, _selfRepo = "tekocheng/kernel-builder") {
   const raw = String(rest || "").trim();
   if (!raw) {
     return { error: "Format: /announce <channel|news> [--silent] <message>" };
@@ -346,12 +344,6 @@ export function parseAnnounceCommand(rest, selfRepo = "tekocheng/kernel-builder"
   }
   if (cleanText.length > 3500) {
     return { error: "Announcement message is too long (max 3500 characters)." };
-  }
-  if (hasSelfRepoUrl(cleanText, selfRepo)) {
-    return { error: "Announcements cannot contain links to your own GitHub repository or Hub." };
-  }
-  if (target === "channel" && PUBLIC_GITHUB_URL_RE.test(cleanText)) {
-    return { error: "Public channel announcements cannot contain GitHub links." };
   }
   return { target, silent, text: cleanText };
 }
@@ -695,10 +687,7 @@ export function parseEditCaptionCommand(rest) {
       noteParts.push(tok);
     }
   }
-  const note = noteParts.join(" ").trim();
-  if (note && PUBLIC_GITHUB_URL_RE.test(note)) {
-    return { error: "Public channel notes cannot contain GitHub links." };
-  }
+  const note = stripNewsEmojis(noteParts.join(" ")).replace(/\s+/g, " ").trim();
   const action = (syncMode || (!note && clear_note !== "true")) && !note && clear_note !== "true"
     ? "sync-caption"
     : "edit-caption";

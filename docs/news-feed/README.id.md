@@ -8,7 +8,7 @@
 
 ## Arsitektur Inti & Aturan Keamanan
 
-- **Tanpa emoji & tanpa link repo sendiri**: Semua pesan publik otomatis menghapus emoji serta link yang mengarah ke `tekocheng/kernel-builder` (atau Web Kernel Hub), sambil tetap menjaga link rilis, commit, dan download resmi dari upstream.
+- **Tanpa emoji & link publik diizinkan**: Semua pesan publik otomatis menghapus emoji sambil tetap menjaga link rilis/commit/download upstream serta tombol link `Releases`, `OTA`, dan `Hub` (`Run Logs` dan alert ops CI tetap privat khusus `TELEGRAM_ADMIN_CHAT_ID`).
 - **Anti-backfill & seed awal otomatis (`telegram-news-state`)**: Status item yang sudah dilihat disimpan pada draft GitHub Release tersembunyi bertag `telegram-news-state`. Feed baru otomatis di-seed diam-diam pada poll pertama agar rilis/commit lama tidak membanjiri channel, dan batas scan berhenti begitu menyentuh ID yang sudah tercatat.
 - **Pengelompokan commit burst (`group_commits: true`)**: Saat banyak commit upstream masuk sekaligus dalam satu jendela poll (misalnya rebase atau push multi-patch), tipe `github_commits` otomatis menggabungkannya menjadi 1 pesan ringkas (maksimal `max_commits_per_post`, default `8`) lengkap dengan link `/compare/...` GitHub agar channel tidak penuh spam.
 - **Aman saat kirim Telegram gagal**: Jika pengiriman ke Telegram gagal, `seen_ids` tidak dimajukan sehingga item atau grup commit yang gagal terkirim otomatis dicoba ulang pada poll berikutnya.
@@ -54,7 +54,7 @@ Worker Cron memakai `GH_TOKEN` (`Actions: Read and write`), `GH_REPO` (default `
 
 ---
 
-## Daftar 18 Feed Aktif (`config/news-feeds.json`)
+## Daftar 28 Feed Aktif (`config/news-feeds.json`)
 
 | ID | Tipe | Source / Branch | Directory | Quiet Hours | Keterangan |
 | --- | --- | --- | --- | --- | --- |
@@ -79,6 +79,13 @@ Worker Cron memakai `GH_TOKEN` (`Actions: Read and write`), `GH_REPO` (default `
 | `phoronix-linux` | `rss` | `https://www.phoronix.com/rss.php` | Tidak | Ya | Berita Linux/kernel tersaring kata kunci beserta preview aman. |
 | `kernel-org` | `rss` | `https://www.kernel.org/feeds/kdist.xml` | Tidak | Ya | Rilis kernel mainline/stable/5.10/6.6/6.12 per cabang. |
 | `android-security` | `asb` | `https://source.android.com/docs/security/bulletin/asb-overview` | Tidak | Ya | Pelacak buletin keamanan bulanan Android (ASB). |
+| `zygisk-next` | `github_release` | `Dr-TSNG/ZygiskNext` | Ya | Tidak | Pelacak rilis Zygisk Next beserta aset modulnya. |
+| `brene` | `github_release` | `rrr333nnn333/BRENE` | Ya | Tidak | Pelacak rilis modul/helper BRENE. |
+| `morphe-manager` | `github_release` | `morpheapp/morphe-manager` | Ya | Tidak | Hanya rilis stable (`include_prerelease: false`); sorot file `.apk`. |
+| `morphe-patches` | `github_release` | `morpheapp/morphe-patches` | Ya | Tidak | Hanya rilis patch stable (`include_prerelease: false`). |
+| `microg-re` | `github_release` | `morpheapp/MicroG-RE` | Ya | Tidak | Hanya rilis stable (`include_prerelease: false`); sorot `icon-arm64-v8a.apk`. |
+| `awesome-android-root` | `github_release` | `awesome-android-root/awesome-android-root` | Tidak | Tidak | Mengekstrak highlight rilis (`include_highlights: true`) dan tautan `awesome-android-root.xyz`. |
+| `fc-barcelona` | `rss` | `https://feeds.bbci.co.uk/sport/football/teams/barcelona/rss.xml` | Tidak | Ya | Berita bola OOT FC Barcelona dari BBC Sport (`#FCBarcelona #OOT`). |
 
 ---
 
@@ -104,7 +111,7 @@ Field wajib tiap item `feeds`:
 Field opsional umum: `hashtags`, `directory` *(khusus release)*, `respect_quiet_hours`, `topic_id`, `max_posts_per_run`, `admin_build_actions` (daftar tombol 1-tap DM Admin: `build-aospa`, `build-aospa-lkm`, `build-evox`, `preflight-aospa`, `preflight-evox`, `preflight-pixelos`, `check-updates`).
 
 Field khusus adapter:
-- **`github_release`**: `repo` (`owner/repo`), `include_prerelease`, `highlight_apk`, `apk_regex`, `assets_inline_max`, `tag_include_regex`, `tag_exclude_regex`, `tag_display_strip_prefix`, `tag_display_prefix`, `extra_links` (`[{label, text, url}]`).
+- **`github_release`**: `repo` (`owner/repo`), `include_prerelease`, `highlight_apk`, `apk_regex`, `assets_inline_max`, `include_highlights` (`bool`), `highlights_max_lines` (`int > 0`), `tag_include_regex`, `tag_exclude_regex`, `tag_display_strip_prefix`, `tag_display_prefix`, `extra_links` (`[{label, text, url}]`).
 - **`github_commits`**: `repo` (`owner/repo`), `branch` *(string wajib)*, `group_commits` (`bool`, default `true`), `max_commits_per_post` (`1..15`, default `8`).
 - **`gitlab_commits`**: `repo` (path GitLab, mis. `simonpunk/susfs4ksu`), `branch`.
 - **`github_actions`**: `repo` (`owner/repo`), `conclusions`, `workflows`, `branches`, `branch_hashtags`.
@@ -136,7 +143,7 @@ Feed baru otomatis melakukan seed pada poll pertamanya tanpa membanjiri channel 
 ## Kontrol via Bot Telegram & GitHub CLI
 
 ### Perintah Bot Telegram (khusus Admin `ALLOWED_USER_IDS`)
-- `/news` — ringkasan status 21 feed, feed yang di-mute, status pin Tools Directory, deteksi izin draft, beserta tombol inline.
+- `/news` — ringkasan status 28 feed, feed yang di-mute, status pin Tools Directory, deteksi izin draft, beserta tombol inline.
 - `/news <feed>` — detail 1 feed lengkap dengan tombol **Check Feed**, **Dry Run**, **Force Post Latest**, **Mute/Unmute**, dan **Seed Feed**.
 - `/news check [feed]` — jalankan poll langsung untuk semua feed aktif (atau 1 feed).
 - `/news dry [feed]` — mode preview di GitHub Actions Step Summary tanpa kirim pesan Telegram dan tanpa mengubah state.

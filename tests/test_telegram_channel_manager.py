@@ -119,7 +119,7 @@ class TelegramChannelManagerTests(unittest.TestCase):
         self.assertEqual(tcm.build_message_link("invalid", 42), "")
 
         sanitized = tcm.sanitize_public_text("Hotfix 🚀 see https://github.com/tekocheng/kernel-builder/releases/1 ok")
-        self.assertNotIn("github.com", sanitized)
+        self.assertIn("https://github.com/tekocheng/kernel-builder/releases/1", sanitized)
         self.assertIsNone(EMOJI_RE.search(sanitized))
         self.assertIn("Hotfix", sanitized)
 
@@ -319,8 +319,7 @@ class TelegramChannelManagerTests(unittest.TestCase):
                 self.assertEqual(mock_tg.calls[0]["method"], "editMessageCaption")
                 edited_cap = mock_tg.calls[0]["payload"]["caption"]
                 self.assertIn("KernelSU-Next app: https://t.me/ksunext/1", edited_cap)
-                self.assertIn("Note: Tested on AOSPA Calcite", edited_cap)
-                self.assertNotIn("github.com", edited_cap)
+                self.assertIn("Note: Tested on AOSPA Calcite https://github.com/leak/url", edited_cap)
                 self.assertIsNone(EMOJI_RE.search(edited_cap))
 
                 # 4. Idempotent "message is not modified" does not error
@@ -545,7 +544,7 @@ class TelegramChannelManagerTests(unittest.TestCase):
           editSyncBareDry: w.parseEditCaptionCommand('marble-aospa-r40 --sync dry'),
           editBareDryOnly: w.parseEditCaptionCommand('marble-aospa-r40 dry'),
           editClear: w.parseEditCaptionCommand('marble-aospa-r40 --clear --dry'),
-          editGithubBlocked: w.parseEditCaptionCommand('marble-aospa-r40 see https://github.com/a/b'),
+          editGithubAllowed: w.parseEditCaptionCommand('marble-aospa-r40 see https://github.com/a/b'),
           editProtected: w.parseEditCaptionCommand('telegram-channel-state hello'),
           pinRefresh: w.parsePinIndexCommand(''),
           pinRepin: w.parsePinIndexCommand('repin dry'),
@@ -660,7 +659,8 @@ class TelegramChannelManagerTests(unittest.TestCase):
         self.assertEqual(out["parsed"]["editBareDryOnly"]["inputs"]["dry_run"], "true")
         self.assertEqual(out["parsed"]["editClear"]["inputs"]["clear_note"], "true")
         self.assertEqual(out["parsed"]["editClear"]["inputs"]["dry_run"], "true")
-        self.assertIn("error", out["parsed"]["editGithubBlocked"])
+        self.assertNotIn("error", out["parsed"]["editGithubAllowed"])
+        self.assertEqual(out["parsed"]["editGithubAllowed"]["inputs"]["note"], "see https://github.com/a/b")
         self.assertIn("error", out["parsed"]["editProtected"])
         self.assertEqual(out["parsed"]["pinRepin"]["inputs"]["action"], "repin-index")
 
@@ -1031,7 +1031,7 @@ class TelegramChannelManagerTests(unittest.TestCase):
                 advisories = [c["payload"]["text"] for c in mock_tg.calls if c["method"] == "sendMessage"]
                 self.assertEqual(len(advisories), 1)
                 self.assertIsNone(EMOJI_RE.search(advisories[0]))
-                self.assertNotIn("github.com", advisories[0])
+                self.assertIn("https://github.com/leak/url", advisories[0])
                 self.assertIn("marble-aospa-multi-r41", advisories[0])
         finally:
             mock_tg.close()

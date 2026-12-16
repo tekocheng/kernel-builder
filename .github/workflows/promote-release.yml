@@ -65,4 +65,7 @@ jobs:
           TELEGRAM_INDEX_TITLE: ${{ vars.TELEGRAM_INDEX_TITLE || 'Latest Releases Index' }}
           TELEGRAM_UNPIN_PREVIOUS: ${{ vars.TELEGRAM_UNPIN_PREVIOUS }}
           TELEGRAM_HASHTAGS: ${{ vars.TELEGRAM_HASHTAGS }}
+          TELEGRAM_INLINE_BUTTONS: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          KERNEL_HUB_URL: ${{ vars.KERNEL_HUB_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
         run: bash scripts/promote_release.sh "${PROMOTE_TAG}"

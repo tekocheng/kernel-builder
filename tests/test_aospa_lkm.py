@@ -277,11 +277,33 @@ class AospaLkmTests(unittest.TestCase):
         self.assertEqual(len(pub_calls), 2)
         self.assertEqual(len(adm_calls), 1)
         for pc in pub_calls:
-            self.assertNotIn("github.com", pc, "Public channel caption must not include GitHub links")
+            self.assertNotIn("actions/runs/", pc, "Public channel caption must not include Run Logs URLs")
             self.assertIsNone(emoji_re.search(pc))
         self.assertIn("32400", pub_calls[0])
         self.assertIn("Manager APK: https://t.me/KernelSU_group/3234", pub_calls[0])
         self.assertIn("github.com/tekocheng/kernel-builder/actions/runs/999", adm_calls[0])
+
+        # Public LKM channel attaches [Releases, Hub] buttons on final item when REPO_URL/KERNEL_HUB_URL set
+        curl_log.write_text("", encoding="utf-8")
+        btn_env = dict(env)
+        btn_env["RELEASE_TAG"] = "lkm-calcite-r7"
+        btn_env["REPO_URL"] = "https://github.com/tekocheng/kernel-builder"
+        btn_env["KERNEL_HUB_URL"] = "https://tekocheng.github.io/kernel-builder/"
+        res_btn = subprocess.run(["bash", str(NOTIFY_LKM_SH)], capture_output=True, text=True, env=btn_env)
+        self.assertEqual(res_btn.returncode, 0, res_btn.stderr)
+        btn_pub = [c for c in curl_log.read_text(encoding="utf-8").split("---\n") if "chat_id=-100999" in c]
+        self.assertEqual(len(btn_pub), 2)
+        self.assertNotIn("reply_markup=", btn_pub[0])
+        self.assertIn("reply_markup=", btn_pub[1])
+        self.assertIn("https://github.com/tekocheng/kernel-builder/releases/tag/lkm-calcite-r7", btn_pub[1])
+        self.assertIn("https://tekocheng.github.io/kernel-builder/", btn_pub[1])
+        self.assertNotIn("Run Logs", btn_pub[1])
+
+        curl_log.write_text("", encoding="utf-8")
+        btn_env["TELEGRAM_INLINE_BUTTONS"] = "false"
+        res_nobtn = subprocess.run(["bash", str(NOTIFY_LKM_SH)], capture_output=True, text=True, env=btn_env)
+        self.assertEqual(res_nobtn.returncode, 0, res_nobtn.stderr)
+        self.assertNotIn("reply_markup=", curl_log.read_text(encoding="utf-8"))
 
         # Failure goes strictly to admin chat, never public channel
         curl_log.write_text("", encoding="utf-8")

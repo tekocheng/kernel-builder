@@ -693,8 +693,7 @@ class DraftsChangelogVerifyTests(unittest.TestCase):
         self.assertIn("KSU=y SUSFS=y NOMOUNT=n NTSYNC=OK MGLRU=y | SELinux Enforcing | dmesg_kmi=ERROR", out["parsedBrief"]["note"])
         self.assertTrue(out["parsedBrief"]["kmiError"])
 
-        self.assertEqual(out["parsedPlain"]["note"], "boots clean ->")
-        self.assertNotIn("github.com", out["parsedPlain"]["note"])
+        self.assertEqual(out["parsedPlain"]["note"], "boots clean https://github.com/foo/bar ->")
         self.assertTrue(out["parsedClear"]["clear"])
         self.assertIn("Refusing", out["parsedProtected"]["error"])
 

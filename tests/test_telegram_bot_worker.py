@@ -1848,6 +1848,135 @@ class TelegramBotWorkerTests(unittest.TestCase):
         cancelled_edits = [c for c in out["calls"] if "/editMessageText" in c["url"] and "cancel" in str(c["body"].get("text", "")).lower()]
         self.assertGreaterEqual(len(cancelled_edits), 1)
 
+    def test_modular_handlers_pure_factories_and_github_links_allowed(self) -> None:
+        src_dir = ROOT / "bot" / "src"
+        split_files = [
+            src_dir / "handlers.js",
+            src_dir / "handlers_commands.js",
+            src_dir / "handlers_callbacks_ops.js",
+            src_dir / "handlers_callbacks_build.js",
+        ]
+        for path in split_files:
+            self.assertTrue(path.is_file(), f"Missing modular handler file: {path}")
+            line_count = len(path.read_text(encoding="utf-8").splitlines())
+            self.assertLess(line_count, 800, f"{path.name} exceeded 800 lines ({line_count})")
+
+        for js_path in [WORKER, *sorted(src_dir.glob("*.js"))]:
+            txt = js_path.read_text(encoding="utf-8")
+            for forbidden in ("registerWorkflowRegistries", "registerSourceKeyToRom", "registerChangelogCatalog"):
+                self.assertNotIn(forbidden, txt, f"Found stale mutable singleton {forbidden} in {js_path.name}")
+
+        out = self.run_node(
+            """
+            import fs from 'node:fs';
+            import path from 'node:path';
+            import { createReleasesDiff } from './bot/src/releases_diff.js';
+            import { createOpsHealth } from './bot/src/ops_health.js';
+            import { createChangelog } from './bot/src/changelog.js';
+            import { createCron } from './bot/src/cron.js';
+            import { parseAnnounceCommand, parseEditCaptionCommand } from './bot/src/channel_news.js';
+
+            const allFiles = [
+              'bot/worker.js',
+              ...fs.readdirSync('bot/src').filter((n) => n.endsWith('.js')).sort().map((n) => `bot/src/${n}`),
+            ];
+            const graph = new Map();
+            for (const f of allFiles) {
+              const src = fs.readFileSync(f, 'utf8');
+              const deps = [];
+              for (const m of src.matchAll(/import\\s+[^;]+?from\\s+['"]([^'"]+)['"]/g)) {
+                if (m[1].startsWith('.')) {
+                  deps.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1])));
+                }
+              }
+              graph.set(f, deps);
+            }
+            const visiting = new Set();
+            const visited = new Set();
+            const cycles = [];
+            function dfs(node, stack) {
+              if (visiting.has(node)) {
+                cycles.push([...stack.slice(stack.indexOf(node)), node]);
+                return;
+              }
+              if (visited.has(node)) return;
+              visiting.add(node);
+              for (const nxt of graph.get(node) || []) dfs(nxt, [...stack, node]);
+              visiting.delete(node);
+              visited.add(node);
+            }
+            for (const f of allFiles) dfs(f, []);
+
+            // Pure factory isolation tests
+            const customRd = createReleasesDiff({ sourceKeyToRom: { mycustom: 'CustomROM' } });
+            const defaultRd = createReleasesDiff();
+            const customRom = customRd.classifyReleaseRom({ body: '<!-- release-audit: {"source":"mycustom"} -->' });
+            const defaultRom = defaultRd.classifyReleaseRom({ body: '<!-- release-audit: {"source":"mycustom"} -->' });
+
+            const customOh = createOpsHealth({ healthWorkflowNames: ['OnlyThisWF'] });
+            const defaultOh = createOpsHealth();
+            const customHealth = customOh.summarizeHealth(
+              [{ name: 'OnlyThisWF', status: 'completed', conclusion: 'success' }],
+              { resources: { core: { remaining: 5000, limit: 5000, reset: 1797400000 } } },
+              'o/r',
+            ).text;
+            const defaultHealth = defaultOh.summarizeHealth(
+              [{ name: 'OnlyThisWF', status: 'completed', conclusion: 'success' }],
+              { resources: { core: { remaining: 5000, limit: 5000, reset: 1797400000 } } },
+              'o/r',
+            ).text;
+
+            const customCl = createChangelog({ lkmBranches: ['obsidian'] });
+            const defaultCl = createChangelog();
+            const customTarget = customCl.parseChangelogTarget('lkm obsidian');
+            const defaultTarget = defaultCl.parseChangelogTarget('lkm obsidian');
+
+            const cron = createCron();
+            const cronSkip = await cron.handleScheduledCron({}, { GH_TOKEN: '', GH_REPO: 'o/r' });
+
+            const annGh = parseAnnounceCommand('channel https://github.com/tekocheng/kernel-builder https://tekocheng.github.io/kernel-builder/ \\u{1F680}');
+            const annEmojiOnly = parseAnnounceCommand('channel \\u{1F680}');
+            const editGh = parseEditCaptionCommand('marble-aospa-r40 Checked https://github.com/tekocheng/kernel-builder/releases/tag/r40 \\u{1F525}');
+
+            console.log(JSON.stringify({
+              cycles,
+              customRom,
+              defaultRom,
+              customHealth,
+              defaultHealth,
+              customTarget,
+              defaultTarget,
+              cronSkip,
+              annGh,
+              annEmojiOnly,
+              editGh,
+            }));
+            """
+        )
+
+        self.assertEqual(out["cycles"], [])
+        self.assertEqual(out["customRom"], "CustomROM")
+        self.assertEqual(out["defaultRom"], "Other")
+        self.assertIn("OnlyThisWF", out["customHealth"])
+        self.assertNotIn("Smart Auto-Build", out["customHealth"])
+        self.assertIn("Smart Auto-Build", out["defaultHealth"])
+        self.assertEqual(out["customTarget"]["lkmBranch"], "obsidian")
+        self.assertIn("error", out["defaultTarget"])
+        self.assertEqual(out["cronSkip"]["reason"], "missing GH_TOKEN")
+        self.assertEqual(
+            out["annGh"],
+            {
+                "target": "channel",
+                "silent": False,
+                "text": "https://github.com/tekocheng/kernel-builder https://tekocheng.github.io/kernel-builder/",
+            },
+        )
+        self.assertIn("error", out["annEmojiOnly"])
+        self.assertEqual(
+            out["editGh"]["inputs"]["note"],
+            "Checked https://github.com/tekocheng/kernel-builder/releases/tag/r40",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

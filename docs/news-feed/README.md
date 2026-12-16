@@ -8,7 +8,7 @@ The **Telegram News Feed** (`.github/workflows/news-feed.yml`, powered by `scrip
 
 ## Core Design & Safety Rules
 
-- **Zero emojis & zero self-repo links**: All outbound channel messages strip emojis and strip any URL pointing back to `tekocheng/kernel-builder` (or its GitHub Pages Hub), while preserving genuine upstream release/commit/download links.
+- **Zero emojis & permitted public links**: All outbound channel messages strip emojis cleanly while preserving upstream release/commit/download links as well as repository `Releases` and `Hub` links (`Run Logs` and CI ops alerts remain strictly private to `TELEGRAM_ADMIN_CHAT_ID`).
 - **Anti-backfill & cold-start protection (`telegram-news-state`)**: Deduplication state is stored in a hidden draft GitHub Release tagged `telegram-news-state`. First-time feeds are seeded quietly without flooding historical releases or commits, and `per_page` expansions never backfill older items behind already-seen items.
 - **Burst commit grouping (`group_commits: true`)**: When multiple GitHub commits land in a single poll window (such as upstream rebases or multi-patch pushes), `github_commits` bundles them into a single concise digest (up to `max_commits_per_post`, default `8`) with a GitHub `/compare/...` link instead of spamming one message per commit.
 - **Delivery failure safety**: If Telegram delivery fails, `seen_ids` is left unchanged so missed posts or grouped commits are retried cleanly on the next run.
@@ -79,6 +79,13 @@ The Worker Cron uses the same `GH_TOKEN` (`Actions: Read and write`), `GH_REPO` 
 | `phoronix-linux` | `rss` | `https://www.phoronix.com/rss.php` | No | Yes | Keyword-filtered Linux/kernel news with caption-safe image preview. |
 | `kernel-org` | `rss` | `https://www.kernel.org/feeds/kdist.xml` | No | Yes | Branch-aware mainline/stable/5.10/6.6/6.12 kernel releases. |
 | `android-security` | `asb` | `https://source.android.com/docs/security/bulletin/asb-overview` | No | Yes | Monthly Android Security Bulletin tracker. |
+| `zygisk-next` | `github_release` | `Dr-TSNG/ZygiskNext` | Yes | No | Tracks Zygisk Next releases and module assets. |
+| `brene` | `github_release` | `rrr333nnn333/BRENE` | Yes | No | Tracks BRENE root/SUSFS helper releases. |
+| `morphe-manager` | `github_release` | `morpheapp/morphe-manager` | Yes | No | Stable releases only (`include_prerelease: false`); highlights `.apk`. |
+| `morphe-patches` | `github_release` | `morpheapp/morphe-patches` | Yes | No | Stable patches releases (`include_prerelease: false`). |
+| `microg-re` | `github_release` | `morpheapp/MicroG-RE` | Yes | No | Stable releases only (`include_prerelease: false`); highlights `icon-arm64-v8a.apk`. |
+| `awesome-android-root` | `github_release` | `awesome-android-root/awesome-android-root` | No | No | Extracts release highlights (`include_highlights: true`) and links `awesome-android-root.xyz`. |
+| `fc-barcelona` | `rss` | `https://feeds.bbci.co.uk/sport/football/teams/barcelona/rss.xml` | No | Yes | BBC Sport FC Barcelona off-topic football updates (`#FCBarcelona #OOT`). |
 
 ---
 
@@ -104,7 +111,7 @@ Every feed requires:
 Optional common fields: `hashtags` (`["#Tag"]`), `directory` (`bool`, releases only), `respect_quiet_hours` (`bool`), `topic_id` (`""` or numeric string), `max_posts_per_run` (`int > 0`), `admin_build_actions` (array of 1-tap Admin DM actions: `build-aospa`, `build-aospa-lkm`, `build-evox`, `preflight-aospa`, `preflight-evox`, `preflight-pixelos`, `check-updates`).
 
 Adapter-specific options:
-- **`github_release`**: `repo` (`owner/repo`), `include_prerelease`, `highlight_apk`, `apk_regex`, `assets_inline_max`, `tag_include_regex`, `tag_exclude_regex`, `tag_display_strip_prefix`, `tag_display_prefix`, `extra_links` (`[{label, text, url}]`).
+- **`github_release`**: `repo` (`owner/repo`), `include_prerelease`, `highlight_apk`, `apk_regex`, `assets_inline_max`, `include_highlights` (`bool`), `highlights_max_lines` (`int > 0`), `tag_include_regex`, `tag_exclude_regex`, `tag_display_strip_prefix`, `tag_display_prefix`, `extra_links` (`[{label, text, url}]`).
 - **`github_commits`**: `repo` (`owner/repo`), `branch` (non-empty string), `group_commits` (`bool`, default `true`), `max_commits_per_post` (`int > 0`, capped at `15`, default `8`).
 - **`gitlab_commits`**: `repo` (GitLab path like `simonpunk/susfs4ksu`), `branch` (non-empty string).
 - **`github_actions`**: `repo` (`owner/repo`), `conclusions` (`["success"]`), `workflows`, `branches`, `branch_hashtags` (`{branch: ["#Tag"]}`).
@@ -136,7 +143,7 @@ Wait until you commit/push or run `/news seed aospa-modules` (otherwise cold-sta
 ## Managing via Telegram Bot & GitHub CLI
 
 ### Bot Slash Commands (`ALLOWED_USER_IDS` admins only)
-- `/news` — inspect overview of all 21 feeds, mute status, Tools Directory pin status, draft-permission diagnostics, and tap-through inline controls.
+- `/news` — inspect overview of all 28 feeds, mute status, Tools Directory pin status, draft-permission diagnostics, and tap-through inline controls.
 - `/news <feed>` — open feed detail card (**Check Feed**, **Dry Run**, **Force Post Latest**, **Mute/Unmute**, **Seed Feed**).
 - `/news check [feed]` — live poll now across all active feeds (or one feed).
 - `/news dry [feed]` — safe preview in Actions Step Summary without posting or editing `telegram-news-state`.

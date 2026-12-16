@@ -50,7 +50,7 @@ class TestTgReleaseFormat(unittest.TestCase):
         self.assertEqual(out.count("<pre>"), out.count("</pre>"))
         self.assertTrue(out.endswith(footer))
 
-    def test_render_promote_caption_strips_emojis_github_urls_and_handles_multi_zip(self) -> None:
+    def test_render_promote_caption_strips_emojis_keeps_github_urls_and_handles_multi_zip(self) -> None:
         cap = trf.render_promote_caption(
             rel_name="marble-AOSPA-multi",
             uname_val="5.10.276-calcite",
@@ -63,8 +63,7 @@ class TestTgReleaseFormat(unittest.TestCase):
         )
         self.assertIn("<b>marble-AOSPA-multi</b>", cap)
         self.assertIn("File: <code>marble-aospa-multi.zip</code>", cap)
-        self.assertIn("Note: Daily build ready &amp; tested", cap)
-        self.assertNotIn("github.com", cap)
+        self.assertIn("Note: Daily build https://github.com/tekocheng/kernel-builder/releases/1 ready &amp; tested", cap)
         self.assertIsNone(trf.EMOJI_RE.search(cap))
         self.assertLessEqual(trf.utf16_len(cap), 1020)
 
@@ -181,7 +180,7 @@ class TestTgReleaseFormat(unittest.TestCase):
 
         sample = "Hello \U0001F680\uFE0E\uFE0F world https://github.com/tekocheng/kernel-builder/releases/tag/v1 done"
         cleaned = tcm.sanitize_public_text(sample)
-        self.assertEqual(cleaned, "Hello world done")
+        self.assertEqual(cleaned, "Hello world https://github.com/tekocheng/kernel-builder/releases/tag/v1 done")
         self.assertEqual(nf.strip_emojis("Icon\u2600\uFE0E\uFE0F test"), "Icon test")
 
 

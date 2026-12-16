@@ -336,10 +336,10 @@ class PromoteReleaseTests(unittest.TestCase):
             self.assertNotIn("kernelsu-next=", curl_log)
             self.assertNotIn("github.com", curl_log)
 
-        # 4. GitHub APK fallback links are strictly stripped from public captions
+        # 4. GitHub APK fallback links are preserved in public captions
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04gh-strip")
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04gh-allow")
             rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
             rel["body"] = (
                 "| **Root Manager** | CustomSU (`v1.0.0` · `deadbeef1234`) · APK: [CustomSU](https://github.com/owner/custom/releases) |\n"
@@ -350,9 +350,9 @@ class PromoteReleaseTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
             self.assertIn("Manager: CustomSU (v1.0.0 · deadbeef1234)", curl_log)
-            self.assertNotIn("github.com", curl_log)
+            self.assertIn("Manager APK: https://github.com/owner/custom/releases", curl_log)
 
-        # 5. LKM release gets Manager APK link from config/managers.json without leaking github.com
+        # 5. LKM release gets Manager APK link from config/managers.json
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04lkm-apk")
@@ -368,7 +368,41 @@ class PromoteReleaseTests(unittest.TestCase):
             curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
             self.assertIn("KernelSU: KernelSU-Official v3.3.2 (32767)", curl_log)
             self.assertIn("Manager APK: https://t.me/KernelSU_group/3234", curl_log)
-            self.assertNotIn("github.com", curl_log)
+
+        # 6. Public channel receives [Releases, OTA, Hub] inline buttons without Run Logs, and honors TELEGRAM_INLINE_BUTTONS=false
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._setup_stubs(tmp, zip_bytes=b"PK\x03\x04pub-buttons")
+            rel = json.loads((tmp / "rel.json").read_text(encoding="utf-8"))
+            rel["assets"].append({"name": "ota.json"})
+            (tmp / "rel.json").write_text(json.dumps(rel), encoding="utf-8")
+            env.update(
+                {
+                    "TELEGRAM_BOT_TOKEN": "123:TOK",
+                    "TELEGRAM_CHAT_ID": "@publicchannel",
+                    "SEND_PUBLIC": "true",
+                    "REPO_URL": "https://github.com/tekocheng/kernel-builder",
+                    "KERNEL_HUB_URL": "https://tekocheng.github.io/kernel-builder/",
+                }
+            )
+            proc = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            curl_log = (tmp / "curl.log").read_text(encoding="utf-8")
+            self.assertIn("reply_markup=", curl_log)
+            self.assertIn('"text":"Releases"', curl_log)
+            self.assertIn("https://github.com/tekocheng/kernel-builder/releases/tag/marble-aospa-r40", curl_log)
+            self.assertIn('"text":"OTA"', curl_log)
+            self.assertIn("https://github.com/tekocheng/kernel-builder/releases/download/marble-aospa-r40/ota.json", curl_log)
+            self.assertIn('"text":"Hub"', curl_log)
+            self.assertIn("https://tekocheng.github.io/kernel-builder/", curl_log)
+            self.assertNotIn("Run Logs", curl_log)
+            self.assertNotIn("actions/runs/", curl_log)
+
+            (tmp / "curl.log").unlink()
+            env["TELEGRAM_INLINE_BUTTONS"] = "false"
+            proc_no_btn = subprocess.run(["bash", str(PROMOTE_SCRIPT), "marble-aospa-r40"], capture_output=True, text=True, env=env)
+            self.assertEqual(proc_no_btn.returncode, 0, proc_no_btn.stderr)
+            self.assertNotIn("reply_markup=", (tmp / "curl.log").read_text(encoding="utf-8"))
 
     def test_promotes_verified_stamp_in_public_caption_and_strips_urls_and_emojis(self) -> None:
         # 1. Single-manager with hostile emoji + GitHub URL in verified note -> stripped cleanly

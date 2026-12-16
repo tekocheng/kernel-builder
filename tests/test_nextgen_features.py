@@ -394,12 +394,16 @@ class TestTelegramTopicMapAndButtons(unittest.TestCase):
             return log_file.read_text(encoding="utf-8") if log_file.is_file() else ""
 
     def test_topic_map_and_inline_buttons(self) -> None:
-        # Public channel success post stays free of GitHub/Hub URL buttons.
+        # Public channel success post includes Releases and Hub buttons, while keeping Run Logs/Promote admin-only.
         logged = self._run_notify({"TELEGRAM_TOPIC_MAP": "aospa-shadedark=11,evolutionx=77\r,melt=99"})
         self.assertIn("message_thread_id=77", logged)
-        self.assertNotIn("reply_markup=", logged)
-        self.assertNotIn("github.com", logged)
-        self.assertNotIn("github.io", logged)
+        self.assertIn("reply_markup=", logged)
+        self.assertIn("Releases", logged)
+        self.assertIn("https://github.com/tekocheng/kernel-builder/releases", logged)
+        self.assertIn("Hub", logged)
+        self.assertIn("https://tekocheng.github.io/kernel-builder/", logged)
+        self.assertNotIn("Run Logs", logged)
+        self.assertNotIn("Promote to Public", logged)
         # Minimalist caption guarantee: no Audit: or Changes: lines added.
         self.assertNotIn("Audit:", logged)
         self.assertNotIn("Changes:", logged)
@@ -412,6 +416,8 @@ class TestTelegramTopicMapAndButtons(unittest.TestCase):
         self.assertIn("Hub", dm_logged)
 
     def test_inline_buttons_can_be_disabled(self) -> None:
+        pub_logged = self._run_notify({"TELEGRAM_INLINE_BUTTONS": "false"})
+        self.assertNotIn("reply_markup=", pub_logged)
         logged = self._run_notify({"NOTIFY_ADMIN_DM": "1", "NOTIFY_ONE_CHAT": "1", "TELEGRAM_INLINE_BUTTONS": "false"})
         self.assertNotIn("reply_markup=", logged)
 

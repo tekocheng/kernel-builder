@@ -119,11 +119,11 @@ class TestNewsFeedHelpers(unittest.TestCase):
             [("-100111", "42")],
         )
 
-    def test_sanitize_public_text_strips_emojis_and_self_repo_urls(self) -> None:
+    def test_sanitize_public_text_strips_emojis_and_preserves_github_urls(self) -> None:
         raw = "Hot \U0001f525 update see https://github.com/tekocheng/kernel-builder/releases/tag/r1 and https://github.com/tiann/KernelSU/releases/tag/v3.3.2"
         cleaned = nf.sanitize_public_text(raw, self_repo="tekocheng/kernel-builder")
         self.assertNotRegex(cleaned, EMOJI_RE)
-        self.assertNotIn("tekocheng/kernel-builder", cleaned)
+        self.assertIn("https://github.com/tekocheng/kernel-builder/releases/tag/r1", cleaned)
         self.assertIn("https://github.com/tiann/KernelSU/releases/tag/v3.3.2", cleaned)
 
     def test_state_marker_roundtrip_and_comment_dash_escaping(self) -> None:
@@ -330,6 +330,84 @@ class TestNewsFeedFetchAndFormat(unittest.TestCase):
         atom_posts = nf.fetch_rss_posts(atom_feed, raw_getter=lambda u, headers=None: SAMPLE_ATOM_XML)
         self.assertEqual(len(atom_posts), 1)
         self.assertIn("ARM64", atom_posts[0].text)
+
+    def test_awesome_android_root_highlights_and_fc_barcelona_bbc_rss(self) -> None:
+        aar_feed = {
+            "id": "awesome-android-root",
+            "type": "github_release",
+            "repo": "awesome-android-root/awesome-android-root",
+            "title": "Awesome Android Root Update",
+            "enabled": True,
+            "directory": False,
+            "hashtags": ["#AndroidRoot", "#AwesomeRoot"],
+            "tag_display_prefix": "Awesome Android Root ",
+            "include_highlights": True,
+            "highlights_max_lines": 3,
+            "extra_links": [
+                {"label": "Browse full list", "text": "Here", "url": "https://awesome-android-root.xyz"},
+            ],
+        }
+        rel = {
+            "tag_name": "v2026.12.16",
+            "name": "v2026.12.16",
+            "draft": False,
+            "prerelease": False,
+            "published_at": "2026-12-16T08:00:00Z",
+            "html_url": "https://github.com/awesome-android-root/awesome-android-root/releases/tag/v2026.12.16",
+            "body": "\n".join([
+                "## What's Changed",
+                "- Added **ZygiskNext** [docs](https://example.org/zn) \U0001f525",
+                "- Added **zygisknext** `docs`",
+                "* Updated [PlayIntegrityFork](https://example.org/pif) notes",
+                "- Fixed `SUSFS` section",
+                "- Fourth bullet skipped due to limit",
+                "- Full Changelog: https://github.com/awesome-android-root/awesome-android-root/compare/a...b",
+            ]),
+            "assets": [],
+        }
+        post = nf.format_github_release_post(aar_feed, rel)
+        self.assertIsNotNone(post)
+        assert post is not None
+        self.assertNotRegex(post.text, EMOJI_RE)
+        self.assertIn("Highlights:", post.text)
+        self.assertIn("- Added ZygiskNext docs", post.text)
+        self.assertIn("- Updated PlayIntegrityFork notes", post.text)
+        self.assertIn("- Fixed SUSFS section", post.text)
+        self.assertNotIn("Fourth bullet", post.text)
+        self.assertNotIn("Full Changelog", post.text)
+        self.assertIn('<a href="https://awesome-android-root.xyz">Here</a>', post.text)
+
+        barca_rss = b"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>BBC Sport - Barcelona</title>
+  <item>
+    <title>Barcelona win El Clasico 3-1 \xe2\x9a\xbd</title>
+    <link>https://www.bbc.com/sport/football/articles/c123456</link>
+    <guid>https://www.bbc.com/sport/football/articles/c123456</guid>
+    <description>Hansi Flick praised his squad after the victory.</description>
+    <pubDate>Tue, 16 Dec 2026 07:00:00 GMT</pubDate>
+  </item>
+</channel></rss>"""
+        barca_feed = {
+            "id": "fc-barcelona",
+            "type": "rss",
+            "url": "https://feeds.bbci.co.uk/sport/football/teams/barcelona/rss.xml",
+            "title": "FC Barcelona",
+            "subtitle": "BBC Sport",
+            "enabled": True,
+            "respect_quiet_hours": True,
+            "hashtags": ["#FCBarcelona", "#OOT"],
+            "max_posts_per_run": 1,
+        }
+        barca_posts = nf.fetch_rss_posts(barca_feed, raw_getter=lambda u, headers=None: barca_rss)
+        self.assertEqual(len(barca_posts), 1)
+        self.assertNotRegex(barca_posts[0].text, EMOJI_RE)
+        self.assertIn(
+            '<b><a href="https://www.bbc.com/sport/football/articles/c123456">Barcelona win El Clasico 3-1</a></b>',
+            barca_posts[0].text,
+        )
+        self.assertIn("16 December 2026 - <i>BBC Sport</i>", barca_posts[0].text)
+        self.assertIn("Hansi Flick praised his squad after the victory.", barca_posts[0].text)
+        self.assertIn("#FCBarcelona #OOT", barca_posts[0].text)
 
     def test_github_actions_pzqqt_ci_and_lazy_artifacts(self) -> None:
         ci_feed = {
@@ -600,6 +678,40 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
             with self.assertRaisesRegex(validate_mod.ValidationError, "admin_build_actions"):
                 validate_mod.validate_news_feeds(bad)
 
+            cfg_bad_hl_bool = copy.deepcopy(cfg)
+            cfg_bad_hl_bool["feeds"][0]["include_highlights"] = "yes"
+            bad.write_text(json.dumps(cfg_bad_hl_bool), encoding="utf-8")
+            with self.assertRaisesRegex(validate_mod.ValidationError, "include_highlights"):
+                validate_mod.validate_news_feeds(bad)
+
+            for bad_hl_max in (0, -2, True):
+                cfg_bad_hl_max = copy.deepcopy(cfg)
+                cfg_bad_hl_max["feeds"][0]["highlights_max_lines"] = bad_hl_max
+                bad.write_text(json.dumps(cfg_bad_hl_max), encoding="utf-8")
+                with self.assertRaisesRegex(validate_mod.ValidationError, "highlights_max_lines"):
+                    validate_mod.validate_news_feeds(bad)
+
+        by_id = {f["id"]: f for f in cfg["feeds"]}
+        self.assertEqual(len(cfg["feeds"]), 28)
+        for new_id in (
+            "zygisk-next",
+            "brene",
+            "morphe-manager",
+            "morphe-patches",
+            "microg-re",
+            "awesome-android-root",
+            "fc-barcelona",
+        ):
+            self.assertIn(new_id, by_id)
+            self.assertTrue(by_id[new_id]["enabled"])
+        for morph_id in ("morphe-manager", "morphe-patches", "microg-re"):
+            self.assertFalse(by_id[morph_id]["include_prerelease"])
+        self.assertTrue(by_id["awesome-android-root"]["include_highlights"])
+        self.assertEqual(by_id["awesome-android-root"]["highlights_max_lines"], 6)
+        self.assertFalse(by_id["awesome-android-root"]["directory"])
+        self.assertTrue(by_id["fc-barcelona"]["respect_quiet_hours"])
+        self.assertEqual(by_id["fc-barcelona"]["hashtags"], ["#FCBarcelona", "#OOT"])
+
         # Protect telegram-news-state everywhere.
         self.assertIn("telegram-news-state", pr.DEFAULT_PROTECTED_TAGS)
         self.assertIn("telegram-news-state", tcm.PROTECTED_INTERNAL_TAGS)
@@ -715,7 +827,7 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
         self.assertEqual(len(posts), 2)
         self.assertEqual(posts[0].item_id, "gh:calcite:0000000001")
         self.assertNotRegex(posts[0].text, EMOJI_RE)
-        self.assertNotIn("tekocheng/kernel-builder", posts[0].text)
+        self.assertIn("https://github.com/tekocheng/kernel-builder/issues/1", posts[0].text)
         self.assertIn("<b>AOSPA Kernel Update</b>", posts[0].text)
         self.assertIn("Branch: <code>calcite</code>", posts[0].text)
         self.assertIn("Goodbye in-tree KernelSU", posts[0].text)
@@ -1002,7 +1114,7 @@ class TestNewsFeedOrchestrationAndSafety(unittest.TestCase):
             )
             self.assertEqual(ann["posted"], 1)
             self.assertNotRegex(posted[0]["text"], EMOJI_RE)
-            self.assertNotIn("tekocheng/kernel-builder", posted[0]["text"])
+            self.assertIn("https://github.com/tekocheng/kernel-builder/releases/tag/r1", posted[0]["text"])
             self.assertTrue(posted[0]["disable_notification"])
             self.assertEqual(posted[0]["message_thread_id"], 42)
             with self.assertRaisesRegex(ValueError, "empty"):
@@ -1130,7 +1242,7 @@ class TestNewsFeedBotWorker(unittest.TestCase):
           forceMissing: parseNewsCommand('force'),
           bad: parseNewsCommand('oops --bad!'),
           annOk: parseAnnounceCommand('channel --silent Kernel v2 ready \\u{{1F525}}'),
-          annSelfBlocked: parseAnnounceCommand('news Check https://github.com/tekocheng/kernel-builder/releases'),
+          annSelfAllowed: parseAnnounceCommand('news Check https://github.com/tekocheng/kernel-builder/releases'),
           annEmpty: parseAnnounceCommand('news \\u{{1F525}}'),
         }};
         const annConfirm = renderAnnounceConfirm(parsed.annOk);
@@ -1254,7 +1366,10 @@ class TestNewsFeedBotWorker(unittest.TestCase):
         self.assertIn("error", out["parsed"]["forceMissing"])
         self.assertIn("error", out["parsed"]["bad"])
         self.assertEqual(out["parsed"]["annOk"], {"target": "channel", "silent": True, "text": "Kernel v2 ready"})
-        self.assertIn("error", out["parsed"]["annSelfBlocked"])
+        self.assertEqual(
+            out["parsed"]["annSelfAllowed"],
+            {"target": "news", "silent": False, "text": "Check https://github.com/tekocheng/kernel-builder/releases"},
+        )
         self.assertIn("error", out["parsed"]["annEmpty"])
         self.assertEqual(out["extractedAnn"], "Kernel v2 ready")
 

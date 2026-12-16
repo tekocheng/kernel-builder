@@ -306,6 +306,99 @@
       "respect_quiet_hours": true,
       "hashtags": ["#AndroidSecurity", "#ASB"],
       "max_posts_per_run": 1
+    },
+    {
+      "id": "zygisk-next",
+      "type": "github_release",
+      "repo": "Dr-TSNG/ZygiskNext",
+      "title": "Zygisk Next Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#ZygiskNext", "#Root"],
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "brene",
+      "type": "github_release",
+      "repo": "rrr333nnn333/BRENE",
+      "title": "BRENE Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#BRENE", "#SUSFS", "#Root"],
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "morphe-manager",
+      "type": "github_release",
+      "repo": "morpheapp/morphe-manager",
+      "title": "Morphe Manager Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#Morphe", "#Android"],
+      "include_prerelease": false,
+      "highlight_apk": true,
+      "apk_regex": "(?i)\\.apk$",
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "morphe-patches",
+      "type": "github_release",
+      "repo": "morpheapp/morphe-patches",
+      "title": "Morphe Patches Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#Morphe", "#Patches"],
+      "include_prerelease": false,
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "microg-re",
+      "type": "github_release",
+      "repo": "morpheapp/MicroG-RE",
+      "title": "MicroG-RE Update",
+      "enabled": true,
+      "directory": true,
+      "hashtags": ["#MicroG", "#Morphe"],
+      "include_prerelease": false,
+      "highlight_apk": true,
+      "apk_regex": "(?i)icon-arm64-v8a\\.apk$",
+      "assets_inline_max": 5,
+      "max_posts_per_run": 2
+    },
+    {
+      "id": "awesome-android-root",
+      "type": "github_release",
+      "repo": "awesome-android-root/awesome-android-root",
+      "title": "Awesome Android Root Update",
+      "enabled": true,
+      "directory": false,
+      "hashtags": ["#AndroidRoot", "#AwesomeRoot"],
+      "tag_display_prefix": "Awesome Android Root ",
+      "include_highlights": true,
+      "highlights_max_lines": 6,
+      "extra_links": [
+        {
+          "label": "Browse full list",
+          "text": "Here",
+          "url": "https://awesome-android-root.xyz"
+        }
+      ],
+      "max_posts_per_run": 1
+    },
+    {
+      "id": "fc-barcelona",
+      "type": "rss",
+      "url": "https://feeds.bbci.co.uk/sport/football/teams/barcelona/rss.xml",
+      "title": "FC Barcelona",
+      "subtitle": "BBC Sport",
+      "enabled": true,
+      "respect_quiet_hours": true,
+      "hashtags": ["#FCBarcelona", "#OOT"],
+      "max_posts_per_run": 1
     }
   ]
 }

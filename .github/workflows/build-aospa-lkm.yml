@@ -491,6 +491,9 @@ jobs:
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
           TELEGRAM_ADMIN_NOTIFY_SUCCESS: ${{ vars.TELEGRAM_ADMIN_NOTIFY_SUCCESS }}
           TELEGRAM_AUTO_PIN: ${{ vars.TELEGRAM_AUTO_PIN }}
+          TELEGRAM_INLINE_BUTTONS: ${{ vars.TELEGRAM_INLINE_BUTTONS || 'true' }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          KERNEL_HUB_URL: ${{ vars.KERNEL_HUB_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
           TELEGRAM_TOPIC_ID: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
           TELEGRAM_TOPIC_MAP: ${{ vars.TELEGRAM_TOPIC_MAP }}
           DRAFT_RELEASE: ${{ inputs.draft_release }}

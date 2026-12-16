@@ -138,8 +138,8 @@ class NotifyTelegramTests(unittest.TestCase):
             self.assertNotIn("artifact:", args)
             self.assertNotIn("example.invalid/run/1", args)
             self.assertIn("KernelSU app: https://example.invalid/ksu", args)
-            # Public success captions must never leak a GitHub Releases URL fallback.
-            self.assertNotIn("https://github.com/owner/nova/releases", args)
+            # Public success captions now allow GitHub Releases fallback links (repo is protected by private core).
+            self.assertIn("SukiSU Nova app: https://github.com/owner/nova/releases", args)
 
             # Admin DM may include the GitHub Releases fallback when no apk URL is configured.
             adm = tmp / "admin"
