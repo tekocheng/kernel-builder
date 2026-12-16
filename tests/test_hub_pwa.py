@@ -20,7 +20,7 @@ class TestHubPwa(unittest.TestCase):
         self.assertTrue(manifest_path.is_file())
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(data["short_name"], "KerneLab")
-        self.assertEqual(data["theme_color"], "#090c10")
+        self.assertEqual(data["theme_color"], "#151313")
         self.assertEqual(data["display"], "standalone")
         self.assertEqual(data["start_url"], "./")
         self.assertEqual(data["scope"], "./")
