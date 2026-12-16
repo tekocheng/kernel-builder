@@ -45,7 +45,7 @@ on:
           - android-r510928
           - android-r596125
           - android-r614150
-          - llvm-23.1.7
+          - llvm-23.1.8
       ksu_repo:
         description: "KernelSU repository (owner/repo)"
         type: string

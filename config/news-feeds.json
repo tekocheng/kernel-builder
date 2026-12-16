@@ -27,7 +27,7 @@
         {
           "label": "Slim LLVM toolchains",
           "text": "Here",
-          "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/"
+          "url": "https://cdn.kernel.org/pub/tools/llvm/files/"
         }
       ],
       "max_posts_per_run": 2

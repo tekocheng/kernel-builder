@@ -109,7 +109,7 @@ export const TOOLCHAINS_PZQQT = [
   "android-r510928",
   "android-r596125",
   "android-r614150",
-  "llvm-23.1.7",
+  "llvm-23.1.8",
 ];
 
 export const TOOLCHAINS_STANDARD = ["auto", ...TOOLCHAINS_PZQQT];

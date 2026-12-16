@@ -24,7 +24,7 @@
   }
 
   const FALLBACK_DIRECTORY_TOOLS = [
-    { id: "llvm", title: "LLVM Update", repo: "llvm/llvm-project", directory: true, extra_links: [{ label: "Slim LLVM toolchains", url: "https://mirrors.edge.kernel.org/pub/tools/llvm/files/" }] },
+    { id: "llvm", title: "LLVM Update", repo: "llvm/llvm-project", directory: true, extra_links: [{ label: "Slim LLVM toolchains", url: "https://cdn.kernel.org/pub/tools/llvm/files/" }] },
     { id: "kernelsu", title: "KernelSU Update", repo: "tiann/KernelSU", directory: true, highlight_apk: true },
     { id: "kernelsu-next", title: "KernelSU-Next Update", repo: "KernelSU-Next/KernelSU-Next", directory: true, highlight_apk: true },
     { id: "sukisu-nova", title: "SukiSU Nova Update", repo: "SukiSU-Nova/SukiSU-Nova", directory: true, highlight_apk: true, apk_regex: "(?i)(arm64-v8a|universal).*\\.apk$" },

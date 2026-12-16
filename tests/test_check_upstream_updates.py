@@ -33,6 +33,9 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
             "llvm-slim-23.1.7": {
                 "url": "https://mirrors.edge.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz",
             },
+            "llvm-slim-cdn-23.1.7": {
+                "url": "https://cdn.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz",
+            },
             "custom-llvm-23": {
                 "url": "https://github.com/example/custom-llvm/releases/download/lto-20261105/Custom-LLVM-23-20261105.tar.xz",
             },
@@ -63,6 +66,8 @@ class CheckUpstreamUpdatesTests(unittest.TestCase):
         self.assertEqual(rows["llvm-23.1.7"]["latest"], "llvmorg-23.1.8")
         self.assertTrue(rows["llvm-slim-23.1.7"]["has_update"])
         self.assertEqual(rows["llvm-slim-23.1.7"]["latest"], "llvm-23.1.8")
+        self.assertTrue(rows["llvm-slim-cdn-23.1.7"]["has_update"])
+        self.assertEqual(rows["llvm-slim-cdn-23.1.7"]["latest"], "llvm-23.1.8")
         self.assertFalse(rows["custom-llvm-23"]["has_update"])
 
     def test_checks_sources_pzqqt_and_renders_markdown_and_telegram(self) -> None:
