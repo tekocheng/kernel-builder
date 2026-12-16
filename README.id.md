@@ -85,6 +85,8 @@ Sistem build kernel, verifikasi otomatis, dan distribusi OTA via GitHub Actions 
 ### Arsitektur Private Core (`tekocheng/kernel-builder-core`)
 Seluruh skrip otomasi dan logika build inti disimpan di repositori privat **`tekocheng/kernel-builder-core`** (`/scripts/` diabaikan oleh `.gitignore` di repo publik ini). Setiap job workflow memanggil `.github/actions/fetch-core` untuk memvalidasi repo pemilik (`tekocheng/kernel-builder`) dan mengunduh `./scripts/` memakai `secrets.CORE_REPO_TOKEN`. Fork eksternal atau PR tak tepercaya otomatis diblokir sebelum menjalankan skrip apa pun.
 
+Di repositori publik ini, komponen UI dan bot juga tersusun modular: Bot Telegram ([`bot/worker.js`](bot/worker.js) facade + `bot/src/*.js`) serta Web Kernel Hub ([`docs/app.js`](docs/app.js) + `docs/js/*.js`).
+
 ### Secrets (Wajib & Opsional)
 - `CORE_REPO_TOKEN` *(Wajib)* — Fine-grained PAT dengan izin `Contents: Read-only` khusus ke `tekocheng/kernel-builder-core`.
 - `TELEGRAM_BOT_TOKEN` — Token Bot Telegram untuk notifikasi CI dan Cloudflare Bot.

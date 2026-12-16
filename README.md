@@ -85,6 +85,8 @@ Automated GitHub Actions kernel builder, verifier, and OTA release system for **
 ### Private Core Architecture (`tekocheng/kernel-builder-core`)
 Build orchestration scripts and automation logic live in the private repository **`tekocheng/kernel-builder-core`** (`/scripts/` is `.gitignore`d in this public repository). Every workflow job invokes `.github/actions/fetch-core` to enforce upstream repository identity (`tekocheng/kernel-builder`) and hydrate `./scripts/` using `secrets.CORE_REPO_TOKEN`. External forks or untrusted PRs are blocked before running any core script. Verified toolchain archives and `HDiffPatch v4.12.2` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`) are SHA-256 checked per `config/runner.json`.
 
+In this public repository, client-side components use modular layouts as well: the Telegram Control Bot ([`bot/worker.js`](bot/worker.js) facade + `bot/src/*.js`) and the Web Kernel Hub ([`docs/app.js`](docs/app.js) + `docs/js/*.js`).
+
 ### Required & Optional Secrets
 - `CORE_REPO_TOKEN` *(Required)* — Fine-grained PAT (`Contents: Read-only` on `tekocheng/kernel-builder-core`).
 - `TELEGRAM_BOT_TOKEN` — Telegram Bot API token for build/ops notifications & Cloudflare Bot replies.
