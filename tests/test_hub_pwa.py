@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Unit tests for Kernel Hub PWA manifest, icons, service worker, and HTML hooks."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import struct
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
+
+
+class TestHubPwa(unittest.TestCase):
+    def test_manifest_and_png_icons_are_valid(self) -> None:
+        manifest_path = DOCS / "manifest.webmanifest"
+        self.assertTrue(manifest_path.is_file())
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["display"], "standalone")
+        self.assertEqual(data["start_url"], "./")
+        self.assertEqual(data["scope"], "./")
+        icons = data.get("icons") or []
+        self.assertGreaterEqual(len(icons), 3)
+        for icon in icons:
+            p = DOCS / icon["src"]
+            self.assertTrue(p.is_file(), f"Missing icon referenced in manifest: {icon['src']}")
+            if p.suffix == ".png":
+                raw = p.read_bytes()
+                self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+                w, h = struct.unpack(">II", raw[16:24])
+                expected = int(icon["sizes"].split("x")[0])
+                self.assertEqual((w, h), (expected, expected))
+
+    def test_service_worker_syntax_and_network_first_policy(self) -> None:
+        sw_path = DOCS / "sw.js"
+        self.assertTrue(sw_path.is_file())
+        sw = sw_path.read_text(encoding="utf-8")
+        self.assertIn("url.origin !== self.location.origin", sw)
+        self.assertIn("fetch(req)", sw)
+        self.assertIn("caches.delete", sw)
+        self.assertIn("skipWaiting", sw)
+        node = shutil.which("node")
+        if node:
+            proc = subprocess.run([node, "--check", str(sw_path)], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_index_html_and_app_js_wire_pwa_and_android_app_link(self) -> None:
+        html = (DOCS / "index.html").read_text(encoding="utf-8")
+        app = (DOCS / "app.js").read_text(encoding="utf-8")
+        self.assertIn('rel="manifest" href="manifest.webmanifest"', html)
+        self.assertIn('id="pwa-install-btn"', html)
+        self.assertIn("https://github.com/tekocheng/kernel-hub-app/releases/latest", html)
+        self.assertIn('navigator.serviceWorker.register("sw.js"', app)
+        self.assertIn("beforeinstallprompt", app)
+
+
+if __name__ == "__main__":
+    unittest.main()

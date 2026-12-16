@@ -41,7 +41,7 @@
 
 
   const isNodeEnv = typeof require === "function" && typeof module !== "undefined" && !!module.exports;
-  const HUB_ASSET_VERSION = "20261216c";
+  const HUB_ASSET_VERSION = "20261216d";
   const HUB_MODULE_FILES = [
     ["tools", "js/tools_directory.js"],
     ["metrics", "js/metrics.js"],
@@ -1162,7 +1162,44 @@
     renderReleases();
   });
 
+  function initPwaSupport() {
+    if (typeof navigator !== "undefined" && navigator.serviceWorker && typeof navigator.serviceWorker.register === "function") {
+      try {
+        navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+      } catch {
+        // Ignore in sandboxed or file:// contexts.
+      }
+    }
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    let deferredPrompt = null;
+    const installBtn = document.getElementById("pwa-install-btn");
+    window.addEventListener("beforeinstallprompt", (ev) => {
+      ev.preventDefault();
+      deferredPrompt = ev;
+      if (installBtn) installBtn.classList.remove("hidden");
+    });
+    window.addEventListener("appinstalled", () => {
+      deferredPrompt = null;
+      if (installBtn) installBtn.classList.add("hidden");
+      showToast("Kernel Hub PWA installed");
+    });
+    if (installBtn) {
+      installBtn.addEventListener("click", async () => {
+        if (!deferredPrompt) return;
+        try {
+          deferredPrompt.prompt();
+          await deferredPrompt.userChoice;
+        } catch {
+          // Ignore prompt dismissal errors.
+        }
+        deferredPrompt = null;
+        installBtn.classList.add("hidden");
+      });
+    }
+  }
+
   autoloadMissingModules();
+  initPwaSupport();
   initFromUrlParams();
   initComposer();
   initWizard();
