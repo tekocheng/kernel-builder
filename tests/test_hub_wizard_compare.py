@@ -25,13 +25,21 @@ def run_node_json(expr: str):
 
 class TestHubWizardCompare(unittest.TestCase):
     def test_app_js_syntax_valid(self):
-        proc = subprocess.run(
-            ["node", "--check", str(ROOT / "docs" / "app.js")],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        files = [ROOT / "docs" / "app.js", *sorted((ROOT / "docs" / "js").glob("*.js"))]
+        for path in files:
+            proc = subprocess.run(
+                ["node", "--check", str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"{path.name}: {proc.stderr}")
+
+        html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+        app_pos = html.index('src="app.js"')
+        for mod_rel in ("js/tools_directory.js", "js/metrics.js", "js/wizard_compare.js", "js/composer_catalog.js"):
+            self.assertIn(f'src="{mod_rel}"', html)
+            self.assertLess(html.index(f'src="{mod_rel}"'), app_pos)
 
     def test_html_and_css_expose_wizard_and_compare_hooks(self):
         html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
@@ -296,6 +304,48 @@ class TestHubWizardCompare(unittest.TestCase):
         self.assertEqual(out["apkCard"]["downloadUrl"], "https://example.org/ksu.apk")
         self.assertEqual(out["extraPick"]["url"], "https://mirrors.edge.kernel.org/pub/tools/llvm/files/")
         self.assertEqual(out["offlineCard"]["version"], "Latest releases")
+
+        # Also verify UMD browser-mode loading into globalThis.KBHubModules without require()
+        browser_probe = subprocess.run(
+            [
+                node,
+                "-e",
+                """
+                const fs = require('fs');
+                const vm = require('vm');
+                const sandbox = {
+                  globalThis: null,
+                  URLSearchParams,
+                  console,
+                };
+                sandbox.globalThis = sandbox;
+                sandbox.window = sandbox;
+                vm.createContext(sandbox);
+                for (const rel of [
+                  'docs/js/tools_directory.js',
+                  'docs/js/metrics.js',
+                  'docs/js/wizard_compare.js',
+                  'docs/js/composer_catalog.js',
+                ]) {
+                  vm.runInContext(fs.readFileSync(rel, 'utf8'), sandbox, { filename: rel });
+                }
+                const km = sandbox.KBHubModules;
+                if (!km || !km.tools || !km.metrics || !km.wizard || !km.composer) {
+                  throw new Error('Missing KBHubModules namespaces: ' + JSON.stringify(Object.keys(km || {})));
+                }
+                km.tools.initToolsCore({ fmtMiB: (b) => `${(b / 1048576).toFixed(1)} MiB` });
+                const card = km.tools.formatToolDirectoryCardData({ id: 'kernelsu', repo: 'tiann/KernelSU', title: 'KernelSU Update' }, null);
+                console.log(JSON.stringify({ ns: Object.keys(km).sort(), version: card.version }));
+                """,
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        b_out = json.loads(browser_probe.stdout)
+        self.assertEqual(b_out["ns"], ["composer", "metrics", "tools", "wizard"])
+        self.assertEqual(b_out["version"], "Latest releases")
 
 
 if __name__ == "__main__":
