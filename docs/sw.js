@@ -1,5 +1,5 @@
 // KerneLab PWA Service Worker (Network-First shell caching; never serves stale JS/HTML when online).
-const CACHE_NAME = "kb-hub-pwa-v20261216e";
+const CACHE_NAME = "kb-hub-pwa-v20261216f";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

@@ -1,19 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#090C10"/>
-  <polygon
-    points="256,73 411,163 411,349 256,439 101,349 101,163"
-    fill="none"
-    stroke="#E2E8F0"
-    stroke-width="21"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M189 165 L189 347 M323 165 L223 256 M253 265 L326 347"
-    fill="none"
-    stroke="#F8FAFC"
-    stroke-width="32"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
-  <circle cx="341" cy="210" r="17" fill="#22C55E"/>
+  <rect width="512" height="512" rx="112" fill="#151313"/>
+  <path d="M108 352 V156 C108 129.5 129.5 108 156 108 H352 Z" fill="#EFE4DE"/>
+  <path d="M404 160 V356 C404 382.5 382.5 404 356 404 H160 Z" fill="#A6968E"/>
 </svg>
