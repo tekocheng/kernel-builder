@@ -24,7 +24,17 @@
     if (core && typeof core === "object") _core = { ..._core, ...core };
   }
 
+  const KERNELAB_COMPANION_TOOL = {
+    id: "kernelab",
+    title: "KerneLab Android App",
+    repo: "tekocheng/kernelab",
+    directory: true,
+    highlight_apk: true,
+    apk_regex: "(?i)^KerneLab-v.*\\.apk$",
+  };
+
   const FALLBACK_DIRECTORY_TOOLS = [
+    KERNELAB_COMPANION_TOOL,
     { id: "llvm", title: "LLVM Update", repo: "llvm/llvm-project", directory: true, extra_links: [{ label: "Slim LLVM toolchains", url: "https://cdn.kernel.org/pub/tools/llvm/files/" }] },
     { id: "kernelsu", title: "KernelSU Update", repo: "tiann/KernelSU", directory: true, highlight_apk: true },
     { id: "kernelsu-next", title: "KernelSU-Next Update", repo: "KernelSU-Next/KernelSU-Next", directory: true, highlight_apk: true },
@@ -41,7 +51,9 @@
   function selectDirectoryFeeds(newsConfig) {
     const rawFeeds = newsConfig && Array.isArray(newsConfig.feeds) ? newsConfig.feeds : [];
     const selected = rawFeeds.filter((f) => f && f.enabled !== false && Boolean(f.directory) && f.type === "github_release" && f.repo);
-    return selected.length > 0 ? selected : FALLBACK_DIRECTORY_TOOLS;
+    if (selected.length === 0) return FALLBACK_DIRECTORY_TOOLS;
+    const hasKerneLab = selected.some((f) => String(f.id || "").toLowerCase() === "kernelab" || String(f.repo || "").toLowerCase() === "tekocheng/kernelab");
+    return hasKerneLab ? selected : [KERNELAB_COMPANION_TOOL, ...selected];
   }
 
   function _stripInlineRegexFlags(pattern) {
