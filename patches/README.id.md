@@ -1,6 +1,6 @@
 # Patch Kernel Kustom (`patches/`)
 
-> 🌐 **Bahasa:** [English](README.md) | **Bahasa Indonesia**
+> **Bahasa:** [English](README.md) | **Bahasa Indonesia**
 
 Letakkan file unified diff (`*.patch`) opsional di sini saat sebuah kernel tree upstream membutuhkan perbaikan sementara sebelum dikompilasi:
 

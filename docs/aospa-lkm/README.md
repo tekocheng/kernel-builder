@@ -120,7 +120,7 @@ Successful runs publish a GitHub Release tagged `lkm-<branch>-r<run_number>` (al
 
 ## How Vermagic & Safety Verification Works
 
-Every run performs automated checks via [`scripts/aospa_lkm.sh`](../../scripts/aospa_lkm.sh) and [`scripts/lkm_repack_nomount.py`](../../scripts/lkm_repack_nomount.py):
+Every run performs automated checks via `scripts/aospa_lkm.sh` and `scripts/lkm_repack_nomount.py` (in `kernel-builder-core`):
 
 1. **Revision triple checkout**: if `kernel_ref` contains `<kernel>-m<modules>-d<dt>` (standard AOSPA `uname -r`), all three repositories (`sm8450`, `sm8450-modules`, `sm8450-devicetrees`) are pinned to those exact commits.
 2. **ELF & Kconfig verification**: confirms `CONFIG_KSU=m` / `CONFIG_NOMOUNT=m` in `out/.config` and validates the `\x7fELF` magic header on each `.ko`.

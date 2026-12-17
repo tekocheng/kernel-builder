@@ -19,7 +19,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS).catch(() => {}))
+      .then((cache) => cache.addAll(SHELL_ASSETS))
       .then(() => self.skipWaiting())
   );
 });
@@ -61,6 +61,18 @@ self.addEventListener("fetch", (event) => {
         }
         return resp;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match("./index.html")))
+      .catch(() =>
+        caches.match(req).then((cached) => {
+          if (cached) return cached;
+          if (req.mode === "navigate") {
+            return caches.match("./index.html").then(
+              (fallback) => fallback || new Response("Offline", { status: 503, statusText: "Service Unavailable" })
+            );
+          }
+          return typeof Response.error === "function"
+            ? Response.error()
+            : new Response("", { status: 503, statusText: "Service Unavailable" });
+        })
+      )
   );
 });

@@ -46,6 +46,11 @@
     { id: "playintegrityfork", title: "PlayIntegrityFork Update", repo: "osm0sis/PlayIntegrityFork", directory: true },
     { id: "magisk", title: "Magisk Update", repo: "topjohnwu/Magisk", directory: true, highlight_apk: true, apk_regex: "(?i)^Magisk-v.*\\.apk$" },
     { id: "apatch", title: "APatch Update", repo: "bmax121/APatch", directory: true, highlight_apk: true, apk_regex: "(?i)release.*\\.apk$" },
+    { id: "zygisk-next", title: "Zygisk Next Update", repo: "Dr-TSNG/ZygiskNext", directory: true },
+    { id: "brene", title: "BRENE Update", repo: "rrr333nnn333/BRENE", directory: true },
+    { id: "morphe-manager", title: "Morphe Manager Update", repo: "morpheapp/morphe-manager", directory: true, highlight_apk: true, apk_regex: "(?i)\\.apk$" },
+    { id: "morphe-patches", title: "Morphe Patches Update", repo: "morpheapp/morphe-patches", directory: true },
+    { id: "microg-re", title: "MicroG-RE Update", repo: "morpheapp/MicroG-RE", directory: true, highlight_apk: true, apk_regex: "(?i)icon-arm64-v8a\\.apk$" },
   ];
 
   function selectDirectoryFeeds(newsConfig) {
@@ -203,16 +208,37 @@
         // keep fallback directory list
       }
 
-      const items = [];
+      const items = new Array(feeds.length);
       let resolvedCount = 0;
-      for (const feed of feeds) {
+      let rateLimited = false;
+      const CONCURRENCY = 5;
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      let nextIdx = 0;
+
+      const fetchOne = async (idx) => {
+        const feed = feeds[idx];
+        if (rateLimited) {
+          items[idx] = formatToolDirectoryCardData(feed, null);
+          return;
+        }
         let rel = null;
         try {
           const ep = feed.include_prerelease
             ? `https://api.github.com/repos/${feed.repo}/releases?per_page=4`
             : `https://api.github.com/repos/${feed.repo}/releases/latest`;
-          const rResp = await fetch(ep, { headers: { Accept: "application/vnd.github+json" } });
-          if (rResp.ok) {
+          const fetchOpts = { headers: { Accept: "application/vnd.github+json" } };
+          if (controller) fetchOpts.signal = controller.signal;
+          const rResp = await fetch(ep, fetchOpts);
+          if (rResp.status === 403) {
+            const rem =
+              rResp.headers && typeof rResp.headers.get === "function"
+                ? rResp.headers.get("X-RateLimit-Remaining")
+                : null;
+            if (rem === "0") {
+              rateLimited = true;
+              if (controller) controller.abort();
+            }
+          } else if (rResp.ok) {
             const payload = await rResp.json();
             if (Array.isArray(payload)) {
               rel = payload.find((r) => r && !r.draft) || null;
@@ -224,17 +250,45 @@
           rel = null;
         }
         if (rel) resolvedCount += 1;
-        items.push(formatToolDirectoryCardData(feed, rel));
+        items[idx] = formatToolDirectoryCardData(feed, rel);
+      };
+
+      const workerCount = Math.min(CONCURRENCY, feeds.length);
+      const workers = [];
+      for (let w = 0; w < workerCount; w += 1) {
+        workers.push(
+          (async () => {
+            while (nextIdx < feeds.length) {
+              const i = nextIdx;
+              nextIdx += 1;
+              if (rateLimited) {
+                items[i] = formatToolDirectoryCardData(feeds[i], null);
+                continue;
+              }
+              await fetchOne(i);
+            }
+          })()
+        );
       }
+      await Promise.all(workers);
 
       const nowIso = new Date().toISOString();
       renderToolsDirectoryCards(items, nowIso);
-      if (resolvedCount > 0) {
+      if (resolvedCount > 0 && !rateLimited) {
         toolsLoaded = true;
         try {
           window.localStorage.setItem(TOOLS_CACHE_KEY, JSON.stringify({ repo: ctx.getRepo(), ts: Date.now(), updatedIso: nowIso, items }));
         } catch {
           // ignore quota errors
+        }
+      } else if (rateLimited) {
+        toolsLoaded = false;
+        const st = document.getElementById("tools-status");
+        if (st) {
+          st.textContent =
+            resolvedCount > 0
+              ? `GitHub API rate limit reached after ${resolvedCount}/${items.length} tools — click Refresh Tools later to retry.`
+              : "GitHub API rate limit reached — click Refresh Tools later to retry.";
         }
       } else {
         toolsLoaded = false;

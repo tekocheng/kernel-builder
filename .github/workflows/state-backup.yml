@@ -2,6 +2,7 @@ name: State Backup & Restore
 
 # Weekly off-peak backup (and 1-click disaster recovery) for internal hidden
 # draft release state (telegram-channel-state) and curated configs.
+# Note: telegram-news-state lives in tekocheng/telegram-artifact and is managed there.
 
 on:
   schedule:
@@ -22,13 +23,11 @@ on:
         required: false
         default: ""
       scope:
-        description: "Which state tag(s) to restore"
+        description: "State tag to restore (channel = telegram-channel-state only; telegram-news-state lives in tekocheng/telegram-artifact)"
         type: choice
         required: false
-        default: all
+        default: channel
         options:
-          - all
-          - news
           - channel
       dry_run:
         description: "Validate and preview restore without modifying GitHub draft releases"
@@ -41,7 +40,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: state-backup-restore
+  group: telegram-channel-manager
   cancel-in-progress: false
 
 jobs:
@@ -89,7 +88,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.backup_run_id }}
-          SCOPE: ${{ inputs.scope || 'all' }}
+          SCOPE: ${{ inputs.scope || 'channel' }}
           DRY_RUN: ${{ inputs.dry_run || false }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}

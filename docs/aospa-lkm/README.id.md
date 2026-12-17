@@ -120,7 +120,7 @@ Build yang sukses akan menerbitkan GitHub Release bertag `lkm-<branch>-r<run_num
 
 ## Verifikasi Vermagic & Keamanan Otomatis
 
-Setiap run menjalankan pemeriksaan otomatis melalui [`scripts/aospa_lkm.sh`](../../scripts/aospa_lkm.sh) dan [`scripts/lkm_repack_nomount.py`](../../scripts/lkm_repack_nomount.py):
+Setiap run menjalankan pemeriksaan otomatis melalui `scripts/aospa_lkm.sh` dan `scripts/lkm_repack_nomount.py` (di `kernel-builder-core`):
 
 1. **Checkout triple revisi otomatis**: jika `kernel_ref` berisi pola `<kernel>-m<modules>-d<dt>` (format standar `uname -r` AOSPA), ketiga repo (`sm8450`, `sm8450-modules`, `sm8450-devicetrees`) otomatis di-pin ke commit tersebut.
 2. **Validasi ELF & Kconfig**: memastikan `CONFIG_KSU=m` / `CONFIG_NOMOUNT=m` aktif di `out/.config` dan header `\x7fELF` valid di setiap file `.ko`.

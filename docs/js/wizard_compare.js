@@ -12,10 +12,22 @@
 })(typeof globalThis !== "undefined" ? globalThis : window, function () {
   "use strict";
 
-  let _core = {};
+  function _fallbackShQuote(val) {
+    const s = String(val);
+    if (/^[A-Za-z0-9._/@:+-]+$/.test(s)) return s;
+    return `'${s.replace(/'/g, "'\\''")}'`;
+  }
+
+  let _core = {
+    shQuote: _fallbackShQuote,
+  };
 
   function initWizardCore(core) {
     if (core && typeof core === "object") _core = { ..._core, ...core };
+  }
+
+  function _shQuote(val) {
+    return typeof _core.shQuote === "function" ? _core.shQuote(val) : _fallbackShQuote(val);
   }
 
   function parseWizardUname(raw) {
@@ -50,13 +62,19 @@
   function pickPrimaryAsset(rel, preferredManager) {
     const assets = Array.isArray(rel && rel.assets) ? rel.assets : [];
     const isRestore = (name) => /^restore-boot-/i.test(String(name || ""));
+    const isNoMount = (name) => /^NoMount-/i.test(String(name || ""));
+    const isKsuLkm = (name) => /^kernelsu-lkm-/i.test(String(name || ""));
     const zips = assets.filter((a) => a && /\.zip$/i.test(String(a.name || "")) && !isRestore(a.name));
     const imgs = assets.filter((a) => a && /\.img$/i.test(String(a.name || "")));
+    const hasKsuLkm = zips.some((a) => isKsuLkm(a.name));
+    const orderedZips = hasKsuLkm
+      ? [...zips.filter((a) => !isNoMount(a.name)), ...zips.filter((a) => isNoMount(a.name))]
+      : zips;
     if (preferredManager && preferredManager !== "Any" && preferredManager !== "All") {
-      const mgrZip = zips.find((a) => _core.matchManager(String(a.name || "").toLowerCase(), preferredManager));
+      const mgrZip = orderedZips.find((a) => _core.matchManager(String(a.name || "").toLowerCase(), preferredManager));
       if (mgrZip) return mgrZip;
     }
-    return zips[0] || assets.find((a) => a && /\.zip$/i.test(String(a.name || ""))) || imgs[0] || null;
+    return orderedZips[0] || assets.find((a) => a && /\.zip$/i.test(String(a.name || ""))) || imgs[0] || null;
   }
 
   function detectInstallMethod(rel, primaryAsset) {
@@ -72,13 +90,14 @@
         title: "AOSPA Stock Kernel LKM Module",
         backupChecklist: [
           "Verify your running AOSPA kernel commit with `uname -r` — LKM modules require an exact vermagic/SHA match.",
-          "Back up your current `boot.img` or `init_boot.img` before loading kernel modules.",
-          "Keep a copy of your stock AOSPA ROM ZIP or recovery boot image handy for quick rollback.",
+          "Back up your stock `init_boot.img` (and `boot.img`) matching your current AOSPA build before patching.",
+          "Note that `kernelsu-lkm-*.zip` is a module bundle, not a recovery-flashable AnyKernel3 ZIP.",
         ],
         steps: [
-          "Download the matched LKM ZIP and verify its SHA-256 checksum before flashing.",
-          "Flash the LKM ZIP in custom recovery (TWRP / OrangeFox) or install the extracted `.ko` module via KernelSU Manager.",
-          "Reboot to system and confirm root/module status in KernelSU Manager (no full kernel replacement required).",
+          "Download the matched `kernelsu-lkm-*.zip`, verify its SHA-256 checksum, and extract `kernelsu.ko`.",
+          "Patch your stock `init_boot.img` via KernelSU Manager (select custom LKM / `kernelsu.ko`) or run `ksud boot-patch -b init_boot.img -m kernelsu.ko`.",
+          "Flash the patched image in Fastboot mode (`fastboot flash init_boot patched_init_boot.img`) and run `fastboot reboot`.",
+          "If using NoMount, install `NoMount-marble-*.zip` via KernelSU Manager -> Modules -> Install and reboot.",
         ],
       };
     }
@@ -94,7 +113,7 @@
         steps: [
           "Verify the `.img` SHA-256 checksum on your computer or Termux host.",
           "Reboot device to Fastboot mode (`adb reboot bootloader`).",
-          `Run \`fastboot flash boot ${primaryAsset ? primaryAsset.name : "boot.img"}\` followed by \`fastboot reboot\`.`,
+          `Run \`fastboot flash boot ${_shQuote(primaryAsset ? primaryAsset.name : "boot.img")}\` followed by \`fastboot reboot\`.`,
         ],
       };
     }
@@ -235,9 +254,9 @@
       const sha256 = primaryAsset && shaMap[primaryAsset.name] ? shaMap[primaryAsset.name] : "";
       const shaCommand =
         primaryAsset && sha256
-          ? `echo "${sha256}  ${primaryAsset.name}" | sha256sum -c -`
+          ? `printf '%s  %s\\n' ${_shQuote(sha256)} ${_shQuote(primaryAsset.name)} | sha256sum -c -`
           : primaryAsset
-            ? `sha256sum "${primaryAsset.name}"`
+            ? `sha256sum ${_shQuote(primaryAsset.name)}`
             : "";
 
       scored.push({

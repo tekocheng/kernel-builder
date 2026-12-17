@@ -147,6 +147,9 @@ runs:
       shell: bash
       env:
         DISK_BEFORE_GIB: ${{ steps.disk-space.outputs.available_gib }}
+        DISK_THRESHOLD_GIB: ${{ steps.config.outputs.disk_threshold_gib }}
+        EFFECTIVE_SWAP_GB: ${{ steps.config.outputs.effective_swap_gb }}
+        SWAPPINESS: ${{ steps.config.outputs.swappiness }}
       run: |
         available_after_gib="$(df --output=avail -BG / | tail -n1 | tr -dc '0-9')"
         freed_gib=$(( available_after_gib - DISK_BEFORE_GIB ))
@@ -155,9 +158,9 @@ runs:
           echo "Disk available before cleanup: ${DISK_BEFORE_GIB} GiB · after cleanup: ${available_after_gib} GiB (delta: ${freed_gib} GiB)"
           echo '---'
           echo '### Configured resource profile'
-          echo "Disk cleanup threshold: ${{ steps.config.outputs.disk_threshold_gib }} GiB"
-          echo "Swap configured: ${{ steps.config.outputs.effective_swap_gb }} GiB"
-          echo "Swappiness: ${{ steps.config.outputs.swappiness }}"
+          echo "Disk cleanup threshold: ${DISK_THRESHOLD_GIB} GiB"
+          echo "Swap configured: ${EFFECTIVE_SWAP_GB} GiB"
+          echo "Swappiness: ${SWAPPINESS}"
           echo '---'
           echo '### Actual runner resources'
           echo '```'

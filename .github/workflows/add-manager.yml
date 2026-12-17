@@ -2,7 +2,8 @@ name: Add Root Manager (Auto-PR)
 
 # One-click workflow to probe, wire, validate, and open a Pull Request adding or
 # updating a root manager across config/managers.json, workflows, menu actions,
-# Web Hub, and Telegram Bot.
+# and Web Hub.
+# Note: Telegram Bot lives in tekocheng/telegram-artifact (bot/worker.js) and is NOT auto-synced here.
 
 on:
   workflow_dispatch:
@@ -112,6 +113,18 @@ jobs:
             args+=(--include-lkm)
           fi
           python3 scripts/manage_root_manager.py "${args[@]}"
+          if [[ ! -f bot/worker.js ]]; then
+            echo "::warning::Telegram Bot lives in tekocheng/telegram-artifact/bot/worker.js and is NOT auto-synced by this workflow. Open a companion PR there to add manager '${IN_KEY}'."
+            {
+              printf '\n### Manual Follow-Up Required: Telegram Bot (`tekocheng/telegram-artifact`)\n\n'
+              printf '> **Warning:** The Telegram Bot worker lives in the separate `tekocheng/telegram-artifact` repository (`bot/worker.js`) and is **not** automatically synchronized by this workflow.\n\n'
+              printf -- '- [ ] Open a companion PR in `tekocheng/telegram-artifact` updating `MANAGERS` in `bot/worker.js` to include `%s` (`%s`).\n' "${IN_KEY}" "${IN_DISPLAY}"
+              if [[ "${IN_INCLUDE_LKM}" == "true" ]]; then
+                printf -- '- [ ] Also update AOSPA LKM manager options in `tekocheng/telegram-artifact/bot/worker.js` if `%s` should be dispatchable via `/lkm`.\n' "${IN_DISPLAY}"
+              fi
+              printf -- '- [ ] Run `tekocheng/telegram-artifact` bot tests and redeploy the Cloudflare Worker after merging.\n'
+            } >> pr-body.md
+          fi
           cat pr-body.md >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Validate updated repository & run full test suite

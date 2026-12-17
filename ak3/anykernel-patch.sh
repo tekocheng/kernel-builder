@@ -37,7 +37,16 @@ KEYCODE_UP=42;
 KEYCODE_DOWN=41;
 KEY_TIMEOUT=20;
 
-sha1() { "$BIN/magiskboot" sha1 "$1"; }
+sha1() {
+  local sum="";
+  [ -x "$BIN/magiskboot" ] || return 1;
+  sum="$("$BIN/magiskboot" sha1 "$1" 2>/dev/null | tr -d '\r\n')";
+  case "$sum" in
+    *[!0-9a-fA-F]*|"") return 1 ;;
+  esac;
+  [ "${#sum}" -eq 40 ] || return 1;
+  printf '%s\n' "$sum";
+}
 
 # ask_yes_no "<line>" ["<line>" ...]
 # Vol+ returns 0 (yes). Vol- returns 1 (no). No key within KEY_TIMEOUT seconds
@@ -81,14 +90,16 @@ ask_yes_no() {
 
 # apply_patch <image> <from sha1> <to sha1> <patch>
 apply_patch() {
-  local img="$1" from="$2" to="$3" patch="$4" now;
+  local img="$1" from="$2" to="$3" patch="$4" now patched;
 
   now="$(sha1 "$img")";
+  [ -n "$from" ] && [ -n "$to" ] && [ -n "$now" ] || abort "! Invalid SHA-1 checksum parameters for $(basename "$img").";
   [ "$now" = "$to" ] && return 0;
   [ "$now" = "$from" ] || abort "! $(basename "$img") does not match the expected stock image.";
   "$BIN/hpatchz" -f "$img" "$patch" "$img.new" >/dev/null 2>&1 || abort "! hpatchz failed on $(basename "$patch").";
-  mv -f "$img.new" "$img";
-  [ "$(sha1 "$img")" = "$to" ] || abort "! Patched image checksum mismatch.";
+  mv -f "$img.new" "$img" || abort "! Failed to replace $(basename "$img").";
+  patched="$(sha1 "$img")";
+  [ -n "$patched" ] && [ "$patched" = "$to" ] || abort "! Patched image checksum mismatch.";
 }
 
 # pick_manager: ask about each manager in bs_patches/managers.txt, in order.
@@ -140,6 +151,7 @@ pick_manager() {
 # @include common.sh
 
 [ -s "$AKHOME/Image" ] || abort "! Missing Image.";
+[ -n "${SHA1_STOCK:-}" ] || abort "! Missing SHA1_STOCK in bs_patches/sha1.env.";
 [ "$(sha1 "$AKHOME/Image")" = "$SHA1_STOCK" ] || abort "! Kernel image is corrupted!";
 
 show_flash_info;

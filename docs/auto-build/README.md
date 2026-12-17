@@ -2,7 +2,7 @@
 
 > **English** · [Bahasa Indonesia](README.id.md)
 
-**Smart Auto-Build** ([`.github/workflows/auto-build.yml`](../../.github/workflows/auto-build.yml)) checks upstream kernel, root manager, SUSFS, and NoMount commits daily using lightweight zero-clone `git ls-remote` lookups via [`scripts/check_autobuild.py`](../../scripts/check_autobuild.py).
+**Smart Auto-Build** ([`.github/workflows/auto-build.yml`](../../.github/workflows/auto-build.yml)) checks upstream kernel, root manager, SUSFS, and NoMount commits daily using lightweight zero-clone `git ls-remote` lookups via `scripts/check_autobuild.py` (in `kernel-builder-core`).
 
 - **Nothing changed?** Finishes in **~15 seconds** and uses virtually zero GitHub Actions minutes.
 - **Upstream updated (or your config changed)?** Automatically builds only the changed source(s), packages AnyKernel3 ZIPs (+ optional GKI v4 `boot.img`), generates `ota.json` and SLSA provenance, creates a GitHub Release (draft or public), and sends the release to Telegram.

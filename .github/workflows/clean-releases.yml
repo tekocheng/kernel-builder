@@ -89,8 +89,11 @@ jobs:
           if [[ -n "${IN_EXTRA_PROTECT}" ]]; then
             IFS=',' read -ra extra_tags <<< "${IN_EXTRA_PROTECT}"
             for raw_tag in "${extra_tags[@]}"; do
-              clean_tag="$(printf '%s' "${raw_tag}" | xargs)"
-              [[ -n "${clean_tag}" ]] && args+=(--protect-tag "${clean_tag}")
+              clean_tag="${raw_tag#"${raw_tag%%[![:space:]]*}"}"
+              clean_tag="${clean_tag%"${clean_tag##*[![:space:]]}"}"
+              if [[ -n "${clean_tag}" ]]; then
+                args+=(--protect-tag "${clean_tag}")
+              fi
             done
           fi
           python3 scripts/prune_releases.py "${args[@]}"

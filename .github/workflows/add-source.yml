@@ -2,7 +2,8 @@ name: Add Kernel Source (Auto-PR)
 
 # One-click workflow to probe an upstream kernel repo (detecting 5.10 vs 6.6,
 # defconfig mode, SUSFS branch, toolchain, and companion modules/devicetrees repos),
-# wire config/sources.json + workflows + Bot, run full validation & tests, and open a PR.
+# wire config/sources.json + workflows, run full validation & tests, and open a PR.
+# Note: Telegram Bot lives in tekocheng/telegram-artifact (bot/worker.js) and is NOT auto-synced here.
 
 on:
   workflow_dispatch:
@@ -114,6 +115,15 @@ jobs:
             --pr-body-out pr-body.md \
             --files-out touched-files.txt \
             --run-url "${RUN_URL}"
+          if [[ ! -f bot/worker.js ]]; then
+            echo "::warning::Telegram Bot lives in tekocheng/telegram-artifact/bot/worker.js and is NOT auto-synced by this workflow. Open a companion PR there to add kernel source '${IN_KEY}'."
+            {
+              printf '\n### Manual Follow-Up Required: Telegram Bot (`tekocheng/telegram-artifact`)\n\n'
+              printf '> **Warning:** The Telegram Bot worker lives in the separate `tekocheng/telegram-artifact` repository (`bot/worker.js`) and is **not** automatically synchronized by this workflow.\n\n'
+              printf -- '- [ ] Open a companion PR in `tekocheng/telegram-artifact` updating `AOSP_SOURCES` in `bot/worker.js` to include `%s` (`%s`).\n' "${IN_KEY}" "${IN_DISPLAY}"
+              printf -- '- [ ] Run `tekocheng/telegram-artifact` bot tests and redeploy the Cloudflare Worker after merging.\n'
+            } >> pr-body.md
+          fi
           cat pr-body.md >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Validate updated repository & run full test suite

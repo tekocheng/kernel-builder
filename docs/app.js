@@ -41,7 +41,7 @@
 
 
   const isNodeEnv = typeof require === "function" && typeof module !== "undefined" && !!module.exports;
-  const HUB_ASSET_VERSION = "20261216e";
+  const HUB_ASSET_VERSION = "20261217a";
   const HUB_MODULE_FILES = [
     ["tools", "js/tools_directory.js"],
     ["metrics", "js/metrics.js"],
@@ -52,6 +52,19 @@
     !isNodeEnv && typeof document !== "undefined" && document.currentScript && document.currentScript.src
       ? String(document.currentScript.src)
       : "";
+  const resolvedAssetVersion = (() => {
+    if (currentScriptSrc && typeof URL === "function") {
+      try {
+        const base = typeof location !== "undefined" && location.href ? String(location.href) : undefined;
+        const parsed = base ? new URL(currentScriptSrc, base) : new URL(currentScriptSrc);
+        const v = (parsed.searchParams.get("v") || "").trim();
+        if (v) return v;
+      } catch {
+        // Fallback to HUB_ASSET_VERSION.
+      }
+    }
+    return HUB_ASSET_VERSION;
+  })();
   let hubModulesLoading = false;
   let toolsMod = {};
   let metricsMod = {};
@@ -171,10 +184,14 @@
 
   function matchManager(haystack, mgr) {
     if (mgr === "All") return true;
-    if (mgr === "KernelSU-Next") return haystack.includes("kernelsu-next") || haystack.includes("ksunext");
-    if (mgr === "KernelSU") return /\bkernelsu\b(?!-next)/.test(haystack);
-    if (mgr === "SukiSU") return haystack.includes("sukisu");
-    if (mgr === "BakaSU") return haystack.includes("bakasu");
+    const h = String(haystack || "").toLowerCase();
+    if (mgr === "KernelSU-Next") return h.includes("kernelsu-next") || h.includes("ksunext");
+    if (mgr === "KernelSU") {
+      const cleaned = h.replace(/\bkernelsu-lkm-/g, "lkm-").replace(/\bkernelsu\.ko\b/g, "lkm.ko");
+      return /\bkernelsu\b(?!-next)/.test(cleaned);
+    }
+    if (mgr === "SukiSU") return h.includes("sukisu");
+    if (mgr === "BakaSU") return h.includes("bakasu");
     if (mgr === "Menu") return haystack.includes("menu") || haystack.includes("image-menu");
     return true;
   }
@@ -415,6 +432,7 @@
     if (typeof wizardMod.initWizardCore === "function") {
       wizardMod.initWizardCore({
         fmtMiB,
+        shQuote,
         parseUname,
         parseShaMap,
         classifyText,
@@ -496,7 +514,8 @@
   document.getElementById("repo-link").href = repoUrl;
   document.getElementById("releases-link").href = `${repoUrl}/releases`;
   document.getElementById("repo-pill").textContent = repo;
-  document.getElementById("hub-title").textContent = `${repo.split("/")[1]} Hub`;
+  document.getElementById("hub-title").textContent =
+    repo === "tekocheng/kernel-builder" ? "KerneLab" : `${repo.split("/")[1]} Hub`;
 
   function matchReleaseSource(rel, source) {
     if (source === "All") return true;
@@ -664,7 +683,6 @@
     if (!isRebind || (!boundRealModules.tools && hasTools)) {
       ({ renderToolsDirectoryCards, loadToolsDirectory } = createToolsDirectoryController({
         getRepo: () => repo,
-        getConfigBaseUrl,
         createLink,
         createButton,
         openQrModal,
@@ -741,7 +759,7 @@
   }
 
   function resolveModuleUrl(relPath) {
-    const versioned = `${relPath}?v=${HUB_ASSET_VERSION}`;
+    const versioned = `${relPath}?v=${encodeURIComponent(resolvedAssetVersion)}`;
     try {
       const base = currentScriptSrc || (typeof location !== "undefined" && location.href ? String(location.href) : "");
       if (base && typeof URL === "function") {
@@ -810,9 +828,14 @@
       if (!rel) continue;
       const romDl = romRels.reduce((sum, r) => sum + totalDownloads(r), 0);
       const isRestoreZip = (name) => /^restore-boot-/i.test(name || "");
+      const isNoMountZip = (name) => /^NoMount-/i.test(name || "");
+      const isKsuLkmZip = (name) => /^kernelsu-lkm-/i.test(name || "");
+      const nonRestoreZips = (rel.assets || []).filter((a) => a && a.name && a.name.endsWith(".zip") && !isRestoreZip(a.name));
+      const hasKsuLkm = nonRestoreZips.some((a) => isKsuLkmZip(a.name));
       const zip =
-        (rel.assets || []).find((a) => a.name.endsWith(".zip") && !isRestoreZip(a.name)) ||
-        (rel.assets || []).find((a) => a.name.endsWith(".zip"));
+        (hasKsuLkm ? nonRestoreZips.find((a) => !isNoMountZip(a.name)) : nonRestoreZips[0]) ||
+        nonRestoreZips[0] ||
+        (rel.assets || []).find((a) => a && a.name && a.name.endsWith(".zip"));
       const ota = (rel.assets || []).find((a) => a.name === "ota.json");
       const card = document.createElement("div");
       card.className = "mini-card";

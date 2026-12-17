@@ -37,7 +37,7 @@ jobs:
           for script in scripts/*.sh scripts/lib/*.sh lkm/build.sh; do
             bash -n "$script"
           done
-          for script in ak3/*.sh; do
+          for script in ak3/*.sh ak3/extras/*.sh lkm/setlocalversion; do
             sh -n "$script"
           done
 
@@ -49,7 +49,7 @@ jobs:
 
       - name: Check JavaScript syntax
         run: |
-          for js in docs/app.js docs/js/*.js; do
+          for js in docs/*.js docs/js/*.js; do
             node --check "$js"
           done
 

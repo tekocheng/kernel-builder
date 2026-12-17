@@ -1,8 +1,9 @@
 name: Add Device (Auto-PR)
 
 # One-click workflow to scaffold a new device profile under config/devices/<codename>.env
-# from a curated SoC/GKI template, synchronize all workflow device dropdowns, Telegram bot,
-# and Kernel Hub Build Composer, validate the repository, and optionally open a Pull Request.
+# from a curated SoC/GKI template, synchronize all workflow device dropdowns and Kernel Hub
+# Build Composer, validate the repository, and optionally open a Pull Request.
+# Note: Telegram Bot lives in tekocheng/telegram-artifact (bot/worker.js) and is NOT auto-synced here.
 
 on:
   workflow_dispatch:
@@ -80,7 +81,7 @@ jobs:
           core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
           core_ref: ${{ vars.CORE_REF || 'main' }}
 
-      - name: Generate device profile & synchronize workflows, Bot, and Hub
+      - name: Generate device profile & synchronize workflows and Hub
         env:
           IN_CODENAME: ${{ inputs.codename }}
           IN_DISPLAY: ${{ inputs.display_name }}
@@ -107,6 +108,15 @@ jobs:
             --pr-body-out pr-body.md \
             --files-out touched-files.txt \
             --run-url "${RUN_URL}"
+          if [[ ! -f bot/worker.js ]]; then
+            echo "::warning::Telegram Bot lives in tekocheng/telegram-artifact/bot/worker.js and is NOT auto-synced by this workflow. Open a companion PR there to add device '${IN_CODENAME}'."
+            {
+              printf '\n### Manual Follow-Up Required: Telegram Bot (`tekocheng/telegram-artifact`)\n\n'
+              printf '> **Warning:** The Telegram Bot worker lives in the separate `tekocheng/telegram-artifact` repository (`bot/worker.js`) and is **not** automatically synchronized by this workflow.\n\n'
+              printf -- '- [ ] Open a companion PR in `tekocheng/telegram-artifact` updating `DEVICES` in `bot/worker.js` to include `%s`.\n' "${IN_CODENAME}"
+              printf -- '- [ ] Run `tekocheng/telegram-artifact` bot tests and redeploy the Cloudflare Worker after merging.\n'
+            } >> pr-body.md
+          fi
           cat pr-body.md >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Validate updated repository & run full test suite

@@ -64,10 +64,31 @@ _cfg_val() {
 }
 
 _resolve_backup_dir() {
-  local d=""
+  local d="" _self_dir="" _bf=""
   if [ -n "$KB_BACKUP_DIR" ]; then
     printf '%s' "$KB_BACKUP_DIR"
     return 0
+  fi
+  _self_dir="$(dirname -- "$0" 2>/dev/null || true)"
+  if [ -n "$_self_dir" ] && [ -d "$_self_dir" ]; then
+    if [ -f "${_self_dir}/last-flash.log" ]; then
+      printf '%s' "$_self_dir"
+      return 0
+    fi
+    for _bf in "${_self_dir}/restore-kernel-"*.zip "${_self_dir}/boot-"*.img; do
+      if [ -f "$_bf" ]; then
+        printf '%s' "$_self_dir"
+        return 0
+      fi
+    done
+  fi
+  if [ -n "${_dev:-}" ]; then
+    for d in "/sdcard/${_dev}-kernel-backup" "/data/media/0/${_dev}-kernel-backup" "/storage/emulated/0/${_dev}-kernel-backup"; do
+      if [ -d "$d" ]; then
+        printf '%s' "$d"
+        return 0
+      fi
+    done
   fi
   for d in /sdcard/marble-kernel-backup /data/media/0/marble-kernel-backup /storage/emulated/0/marble-kernel-backup; do
     if [ -d "$d" ]; then

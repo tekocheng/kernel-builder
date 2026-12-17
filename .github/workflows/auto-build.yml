@@ -420,11 +420,13 @@ jobs:
 
       - name: Check if build produced a flashable ZIP
         id: check-zip
+        env:
+          MATRIX_SOURCE: ${{ matrix.source }}
         run: |
           if [[ -d artifacts ]] && find artifacts -type f -name '*.zip' -print -quit | grep -q .; then
             echo "ready=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "::warning::Skipping release for ${{ matrix.source }}: build did not produce a ZIP."
+            echo "::warning::Skipping release for ${MATRIX_SOURCE}: build did not produce a ZIP."
             echo "ready=false" >> "${GITHUB_OUTPUT}"
           fi
 

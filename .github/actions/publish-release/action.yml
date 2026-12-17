@@ -162,28 +162,36 @@ runs:
         if [[ "${RELEASE_PRERELEASE:-false}" == "true" ]]; then
           release_flags+=(--prerelease)
         fi
-        gh_err="$(mktemp "${RUNNER_TEMP:-/tmp}/gh-release-err.XXXXXX")"
-        if ! gh release create "${RELEASE_TAG}" "${files[@]}" \
-          "${release_flags[@]}" \
-          --target "${GITHUB_SHA}" \
-          --title "${effective_title}" \
-          --notes-file release-notes.md 2>"${gh_err}"; then
-          cat "${gh_err}" >&2
-          fallback_target="${GITHUB_REF_NAME:-main}"
-          if [[ "${fallback_target}" != "${GITHUB_SHA}" ]] && grep -qiE 'Resource not accessible by integration|HTTP 403' "${gh_err}"; then
-            echo "::warning::gh release create returned HTTP 403 for --target ${GITHUB_SHA} (often caused by a workflow file commit); retrying with --target ${fallback_target}"
-            rm -f "${gh_err}"
-            gh release create "${RELEASE_TAG}" "${files[@]}" \
-              "${release_flags[@]}" \
-              --target "${fallback_target}" \
-              --title "${effective_title}" \
-              --notes-file release-notes.md
-          else
-            rm -f "${gh_err}"
-            exit 1
+        if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+          echo "::notice::Release ${RELEASE_TAG} already exists; uploading assets with --clobber and updating notes."
+          gh release upload "${RELEASE_TAG}" "${files[@]}" --clobber
+          gh release edit "${RELEASE_TAG}" \
+            --title "${effective_title}" \
+            --notes-file release-notes.md
+        else
+          gh_err="$(mktemp "${RUNNER_TEMP:-/tmp}/gh-release-err.XXXXXX")"
+          if ! gh release create "${RELEASE_TAG}" "${files[@]}" \
+            "${release_flags[@]}" \
+            --target "${GITHUB_SHA}" \
+            --title "${effective_title}" \
+            --notes-file release-notes.md 2>"${gh_err}"; then
+            cat "${gh_err}" >&2
+            fallback_target="${GITHUB_REF_NAME:-main}"
+            if [[ "${fallback_target}" != "${GITHUB_SHA}" ]] && grep -qiE 'Resource not accessible by integration|HTTP 403' "${gh_err}"; then
+              echo "::warning::gh release create returned HTTP 403 for --target ${GITHUB_SHA} (often caused by a workflow file commit); retrying with --target ${fallback_target}"
+              rm -f "${gh_err}"
+              gh release create "${RELEASE_TAG}" "${files[@]}" \
+                "${release_flags[@]}" \
+                --target "${fallback_target}" \
+                --title "${effective_title}" \
+                --notes-file release-notes.md
+            else
+              rm -f "${gh_err}"
+              exit 1
+            fi
           fi
+          rm -f "${gh_err}"
         fi
-        rm -f "${gh_err}"
 
         if [[ "${NOTIFY_PROMOTE_READY}" == "true" && "${RELEASE_DRAFT}" == "true" && "${qgate_failed}" != "1" && -n "${TELEGRAM_BOT_TOKEN}" && -n "${TELEGRAM_ADMIN_CHAT_ID}" ]]; then
           python3 - "${RELEASE_TAG}" "${effective_title}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases" "${RUN_URL}" "${files[@]}" <<'PY' || true

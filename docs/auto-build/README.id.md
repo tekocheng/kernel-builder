@@ -2,7 +2,7 @@
 
 > [English](README.md) · **Bahasa Indonesia**
 
-**Smart Auto-Build** ([`.github/workflows/auto-build.yml`](../../.github/workflows/auto-build.yml)) memeriksa commit terbaru upstream kernel, root manager, SUSFS, dan NoMount setiap hari memakai `git ls-remote` tanpa clone lewat [`scripts/check_autobuild.py`](../../scripts/check_autobuild.py).
+**Smart Auto-Build** ([`.github/workflows/auto-build.yml`](../../.github/workflows/auto-build.yml)) memeriksa commit terbaru upstream kernel, root manager, SUSFS, dan NoMount setiap hari memakai `git ls-remote` tanpa clone lewat `scripts/check_autobuild.py` (di `kernel-builder-core`).
 
 - **Tidak ada perubahan?** Selesai dalam **~15 detik** tanpa membuang menit GitHub Actions.
 - **Ada update upstream (atau konfigurasi kamu berubah)?** Otomatis mem-build hanya source yang berubah, mengemas ZIP AnyKernel3 (+ opsional GKI v4 `boot.img`), membuat `ota.json` & SLSA provenance, menerbitkan GitHub Release (draft atau publik), dan mengirim hasil build ke Telegram.
