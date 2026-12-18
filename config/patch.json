@@ -28,7 +28,7 @@
         "note": "The dev branch."
       },
       "stable": {
-        "ref": "v2.3.1",
+        "ref": "v2.4.0",
         "note": "Put the release tag or commit you trust in ref."
       }
     }
