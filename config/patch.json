@@ -8,14 +8,16 @@
       },
       "stable": {
         "refs": {
-          "gki-android12-5.10": "cfa08c385724de6a7c172a0e024b69ca3cd92953",
-          "gki-android15-6.6": "d7351e7bafb92a4e4ada170c96311ddb7a9b1815"
+          "gki-android12-5.10": "3fae6ad608156a8bd3b354151283026349f7da08",
+          "gki-android15-6.6": "08345608b542614237f86a4fa351c5b29af25071"
         },
         "ksu_refs": {
-          "gki-android12-5.10": "825a389b6880bfdd483ab80e2d5949d0456162e0",
-          "gki-android15-6.6": "825a389b6880bfdd483ab80e2d5949d0456162e0"
+          "gki-android12-5.10": "6f02d30148555d8bed2ac4a2da8e8063013bfa59",
+          "gki-android15-6.6": "6f02d30148555d8bed2ac4a2da8e8063013bfa59"
         },
-        "note": "Pinned SUSFS and synced official KernelSU commits per branch (branches without an explicit entry in refs/ksu_refs use branch tip instead of falling back to a 5.10 commit)."
+        "note": "Pinned SUSFS and synced official KernelSU commits per branch (branches without an explicit entry in refs/ksu_refs use branch tip instead of falling back to a 5.10 commit).",
+        "ref": "3fae6ad608156a8bd3b354151283026349f7da08",
+        "ksu_ref": "6f02d30148555d8bed2ac4a2da8e8063013bfa59"
       }
     }
   },
