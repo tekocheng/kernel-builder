@@ -12,7 +12,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : window, function (root) {
   "use strict";
 
-  const TOOLS_CACHE_KEY = "kb_hub_tools_cache_v1";
+  const TOOLS_CACHE_KEY = "kb_hub_tools_cache_v2";
   const TOOLS_CACHE_TTL_MS = 30 * 60 * 1000;
   const TELEGRAM_ARTIFACT_NEWS_CONFIG_URL = "https://raw.githubusercontent.com/tekocheng/telegram-artifact/main/config/news-feeds.json";
 
@@ -27,7 +27,7 @@
   const KERNELAB_COMPANION_TOOL = {
     id: "kernelab",
     title: "KerneLab Android App",
-    repo: "tekocheng/kernelab",
+    repo: "tekocheng/kernelab-releases",
     directory: true,
     highlight_apk: true,
     apk_regex: "(?i)^KerneLab-v.*\\.apk$",
@@ -55,9 +55,20 @@
 
   function selectDirectoryFeeds(newsConfig) {
     const rawFeeds = newsConfig && Array.isArray(newsConfig.feeds) ? newsConfig.feeds : [];
-    const selected = rawFeeds.filter((f) => f && f.enabled !== false && Boolean(f.directory) && f.type === "github_release" && f.repo);
+    const privateSourceSlug = ["tekocheng", "kernelab"].join("/");
+    const selected = rawFeeds
+      .filter((f) => f && f.enabled !== false && Boolean(f.directory) && f.type === "github_release" && f.repo)
+      .map((f) => {
+        const cleanRepo = String(f.repo || "").trim().replace(/\/+$/, "").replace(/\.git$/i, "");
+        if (cleanRepo.toLowerCase() === privateSourceSlug) {
+          return { ...f, repo: KERNELAB_COMPANION_TOOL.repo };
+        }
+        return f;
+      });
     if (selected.length === 0) return FALLBACK_DIRECTORY_TOOLS;
-    const hasKerneLab = selected.some((f) => String(f.id || "").toLowerCase() === "kernelab" || String(f.repo || "").toLowerCase() === "tekocheng/kernelab");
+    const hasKerneLab = selected.some(
+      (f) => String(f.id || "").toLowerCase() === "kernelab" || String(f.repo || "").toLowerCase() === KERNELAB_COMPANION_TOOL.repo
+    );
     return hasKerneLab ? selected : [KERNELAB_COMPANION_TOOL, ...selected];
   }
 
