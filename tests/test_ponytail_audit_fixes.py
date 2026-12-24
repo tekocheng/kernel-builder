@@ -151,6 +151,52 @@ class PonytailAuditFixesTests(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("Refusing to stage protected", proc.stderr)
 
+    def test_bianca_uname_suffix_matches_stock_order_without_hash(self) -> None:
+        if not (SCRIPTS / "lib" / "patches.sh").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        with tempfile.TemporaryDirectory() as td:
+            kdir = Path(td) / "kernel"
+            out = kdir / "out"
+            (kdir / "scripts").mkdir(parents=True)
+            out.mkdir(parents=True)
+            # Minimal Linux 6.6 setlocalversion (no .scmversion) and scripts/config stub
+            (kdir / "scripts" / "setlocalversion").write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+            cfg_stub = kdir / "scripts" / "config"
+            cfg_stub.write_text(
+                "#!/usr/bin/env bash\n"
+                "file=''\n"
+                "while [[ $# -gt 0 ]]; do\n"
+                "  case \"$1\" in\n"
+                "    --file) file=\"$2\"; shift 2 ;;\n"
+                "    --set-str) sed -i -E \"s|^CONFIG_${2}=.*|CONFIG_${2}=\\\"${3}\\\"|\" \"$file\"; shift 3 ;;\n"
+                "    -d) sed -i -E \"s|^CONFIG_${2}=.*|# CONFIG_${2} is not set|\" \"$file\"; shift 2 ;;\n"
+                "    *) shift ;;\n"
+                "  esac\n"
+                "done\n",
+                encoding="utf-8",
+            )
+            cfg_stub.chmod(0o755)
+            (kdir / "build.config.common").write_text("BRANCH=android15-6.6\nKMI_GENERATION=8\n", encoding="utf-8")
+            (out / ".config").write_text(
+                'CONFIG_LOCALVERSION="-[Re]Shinomiya"\n# CONFIG_LOCALVERSION_AUTO is not set\n',
+                encoding="utf-8",
+            )
+            script = (
+                f'KERNEL_DIR="{kdir}"\n'
+                'UNAME_HASH="true"\n'
+                'UNAME_RUN_ID="auto"\n'
+                'KERNEL_NAME=""\n'
+                'log() { :; }\n'
+                f'source "{SCRIPTS / "lib" / "patches.sh"}"\n'
+                f'configure_uname_suffix "{out}" ""\n'
+                'printf "SUFFIX=%s\\n" "${UNAME_SCM_SUFFIX}"\n'
+                f'grep "^CONFIG_LOCALVERSION=" "{out}/.config"\n'
+            )
+            proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("SUFFIX=-android15-8-[Re]Shinomiya", proc.stdout)
+            self.assertIn('CONFIG_LOCALVERSION=""', proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
