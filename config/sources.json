@@ -192,5 +192,36 @@
       }
     ],
     "notes": "PixelOS Android 17 Linux 6.6 kernel (tgiraud2007, branch seventeen). Uses susfs_branch=gki-android15-6.6 and clang-r510928; upstream ships drivers/kernelsu in-tree which the builder replaces when a root manager is selected and disables for stock builds."
+  },
+  "bianca": {
+    "display": "Bianca Project",
+    "rom": "Bianca Project (AOSPA 6.6)",
+    "fetch": "git",
+    "repo": "nekoshirro/platform_kernel_xiaomi_marble",
+    "ref": "17-6.6",
+    "defconfig_mode": "gki_fragments",
+    "config_fragments": [
+      "vendor/waipio_perf.config",
+      "vendor/extra.config"
+    ],
+    "susfs_branch": "gki-android15-6.6",
+    "toolchain": "android-r510928",
+    "build_user": "kleaf",
+    "build_host": "build-host",
+    "modules_src": "../sm8450-modules/qcom/opensource",
+    "modules_list": "config/techpack-sm8450.txt",
+    "extra": [
+      {
+        "repo": "nekoshirro/platform_kernel_xiaomi_marble-modules",
+        "ref": "17-6.6",
+        "dest": "../sm8450-modules"
+      },
+      {
+        "repo": "nekoshirro/platform_kernel_xiaomi_marble-devicetrees",
+        "ref": "17-6.6",
+        "dest": "../sm8450-devicetrees"
+      }
+    ],
+    "notes": "Bianca Project AOSPA Android 17 Linux 6.6 kernel (nekoshirro, branch 17-6.6). Uses gki_defconfig with vendor/waipio_perf.config and vendor/extra.config, susfs_branch=gki-android15-6.6, and clang-r510928."
   }
 }

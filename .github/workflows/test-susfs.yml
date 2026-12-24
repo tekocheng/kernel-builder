@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       kernel_source:
-        description: "Kernel source key (e.g. aospa-shadedark, lineage, evolutionx, pixelos, bouquet, melt)"
+        description: "Kernel source key (e.g. aospa-shadedark, bianca, lineage, evolutionx, pixelos, bouquet, melt)"
         type: string
         default: "aospa-shadedark"
       manager:

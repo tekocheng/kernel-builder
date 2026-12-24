@@ -31,7 +31,7 @@ Configure any extra build options you want included automatically:
 
 | Variable | Default | Allowed Values / Examples | Description |
 | --- | --- | --- | --- |
-| `AUTOBUILD_SOURCES` | *(unset)* | `aospa-shadedark,evolutionx,crdroid,lineage,infinityx,lunaris,pixelos` | Comma-separated preset list (overrides `AUTOBUILD_SOURCE`). |
+| `AUTOBUILD_SOURCES` | *(unset)* | `aospa-shadedark,bianca,evolutionx,crdroid,lineage,infinityx,lunaris,pixelos` | Comma-separated preset list (overrides `AUTOBUILD_SOURCE`). |
 | `AUTOBUILD_SOURCE` | `evolutionx` | Single preset from `config/sources.json` | Single fallback source used only when `AUTOBUILD_SOURCES` is unset. |
 | `AUTOBUILD_MANAGER` | `kernelsu-next` | `kernelsu`, `kernelsu-next`, `sukisu-nova`, `bakasu` | Root manager to integrate. |
 | `AUTOBUILD_SUSFS` | `stable` | `none`, `latest`, `stable` | SUSFS channel (`stable` recommended for unattended builds; auto-pins official KernelSU). |

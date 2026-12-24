@@ -38,6 +38,7 @@ on:
         default: evolutionx
         options:
           - aospa-shadedark
+          - bianca
           - crdroid
           - evolutionx
           - infinityx

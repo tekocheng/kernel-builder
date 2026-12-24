@@ -31,7 +31,7 @@ Atur fitur tambahan yang ingin otomatis disertakan setiap build:
 
 | Variable | Default | Nilai yang Didukung / Contoh | Keterangan |
 | --- | --- | --- | --- |
-| `AUTOBUILD_SOURCES` | *(kosong)* | `aospa-shadedark,evolutionx,crdroid,lineage,infinityx,lunaris,pixelos` | Daftar preset dipisah koma (menggantikan `AUTOBUILD_SOURCE`). |
+| `AUTOBUILD_SOURCES` | *(kosong)* | `aospa-shadedark,bianca,evolutionx,crdroid,lineage,infinityx,lunaris,pixelos` | Daftar preset dipisah koma (menggantikan `AUTOBUILD_SOURCE`). |
 | `AUTOBUILD_SOURCE` | `evolutionx` | Satu preset dari `config/sources.json` | Fallback 1 source jika `AUTOBUILD_SOURCES` tidak diisi. |
 | `AUTOBUILD_MANAGER` | `kernelsu-next` | `kernelsu`, `kernelsu-next`, `sukisu-nova`, `bakasu` | Root manager yang dipasang. |
 | `AUTOBUILD_SUSFS` | `stable` | `none`, `latest`, `stable` | Channel SUSFS (`stable` paling aman untuk auto-build; otomatis mem-pin KernelSU resmi). |

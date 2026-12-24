@@ -1,6 +1,6 @@
 // KerneLab frontend logic (zero-backend GitHub Pages portal).
 ((root) => {
-  const SOURCES = ["All", "AOSPA", "AOSPA LKM", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Lunaris", "Bouquet", "Melt", "Custom"];
+  const SOURCES = ["All", "AOSPA", "AOSPA LKM", "Bianca Project", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Lunaris", "Bouquet", "Melt", "Custom"];
   const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "Menu"];
   const IGNORED_TAGS = new Set(["melt-seed", "telegram-channel-state", "telegram-news-state"]);
 
@@ -8,6 +8,7 @@
 
   const FALLBACK_SOURCES = [
     "aospa-shadedark",
+    "bianca",
     "crdroid",
     "evolutionx",
     "infinityx",
@@ -163,12 +164,13 @@
       return haystack.includes("aospa-lkm") || haystack.includes("kernelsu.ko") || haystack.includes("nomount.ko") || /\blkm\b/.test(haystack);
     }
     if (source === "AOSPA") {
-      if (haystack.includes("aospa-lkm") || haystack.includes("kernelsu.ko") || haystack.includes("nomount.ko") || /\blkm\b/.test(haystack)) {
+      if (haystack.includes("bianca") || haystack.includes("aospa-lkm") || haystack.includes("kernelsu.ko") || haystack.includes("nomount.ko") || /\blkm\b/.test(haystack)) {
         return false;
       }
       return haystack.includes("aospa") || haystack.includes("calcite");
     }
     const map = {
+      "Bianca Project": ["bianca", "bianca project", "bianca-project"],
       "Evolution X": ["evolutionx", "evolution x", "evox"],
       "PixelOS": ["pixelos", "pixel os"],
       "LineageOS": ["lineage"],

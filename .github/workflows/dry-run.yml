@@ -21,6 +21,7 @@ on:
         options:
           - all
           - aospa-shadedark
+          - bianca
           - crdroid
           - evolutionx
           - infinityx
