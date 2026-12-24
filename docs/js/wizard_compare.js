@@ -80,7 +80,13 @@
   function detectInstallMethod(rel, primaryAsset) {
     const hay = _core.classifySourceText(rel || {});
     const assetName = String((primaryAsset && primaryAsset.name) || "").toLowerCase();
-    const isLkm = _core.matchSource(hay, "AOSPA LKM") || assetName.includes("lkm");
+    const detectedSource = typeof _core.detectReleaseSourceLabel === "function"
+      ? _core.detectReleaseSourceLabel(rel, typeof _core.parseAuditMarker === "function" ? _core.parseAuditMarker(rel && rel.body) : null)
+      : "";
+    const isLkm =
+      detectedSource === "AOSPA LKM" ||
+      assetName.includes("lkm") ||
+      /^lkm-/i.test(String((rel && rel.tag_name) || ""));
     const isMenu = _core.matchManager(assetName || hay, "Menu") || assetName.includes("-menu");
     const isBootImg = /\.img$/i.test(assetName) && !assetName.endsWith(".zip");
 

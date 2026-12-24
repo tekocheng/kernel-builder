@@ -347,3 +347,95 @@ jobs:
               --file patches \
               --force-with-lease
           fi
+
+  refresh-tools-snapshot:
+    name: Refresh PWA Tools & APKs static snapshot
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '23 5 * * *') || (github.event_name != 'schedule' && inputs.check_upstream) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Verify upstream & fetch private core
+        uses: ./.github/actions/fetch-core
+        with:
+          core_token: ${{ secrets.CORE_REPO_TOKEN }}
+          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
+          core_ref: ${{ vars.CORE_REF || 'main' }}
+
+      - name: Generate docs/data/tools-releases.json snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+
+          cfg_url = "https://raw.githubusercontent.com/tekocheng/telegram-artifact/main/config/news-feeds.json"
+          token = os.environ.get("GH_TOKEN", "").strip()
+          gh_headers = {"Accept": "application/vnd.github+json", "User-Agent": "kernel-builder-tools-snapshot"}
+          if token:
+              gh_headers["Authorization"] = f"Bearer {token}"
+
+          def get_json(url, headers=None):
+              req = urllib.request.Request(url, headers=headers or {"User-Agent": "kernel-builder-tools-snapshot"})
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          cfg = get_json(cfg_url)
+          feeds = [
+              f for f in (cfg.get("feeds") or [])
+              if isinstance(f, dict) and f.get("enabled", True) and f.get("type") == "github_release" and f.get("directory") and f.get("repo")
+          ]
+          items = []
+          for feed in feeds:
+              repo = str(feed["repo"]).strip()
+              ep = f"https://api.github.com/repos/{repo}/releases?per_page=4" if feed.get("include_prerelease") else f"https://api.github.com/repos/{repo}/releases/latest"
+              rel = None
+              try:
+                  payload = get_json(ep, gh_headers)
+                  if isinstance(payload, list):
+                      rel = next((r for r in payload if isinstance(r, dict) and not r.get("draft")), None)
+                  elif isinstance(payload, dict) and payload.get("tag_name"):
+                      rel = payload
+              except Exception:
+                  rel = None
+              assets = []
+              if isinstance(rel, dict):
+                  for a in (rel.get("assets") or []):
+                      if not isinstance(a, dict):
+                          continue
+                      name = str(a.get("name") or "")
+                      if name.lower().endswith((".apk", ".zip")):
+                          assets.append({"name": name, "url": str(a.get("browser_download_url") or ""), "size": int(a.get("size") or 0)})
+              items.append({
+                  "id": str(feed.get("id") or repo),
+                  "name": str(feed.get("name") or repo.split("/")[-1]),
+                  "repo": repo,
+                  "category": str(feed.get("directory_category") or feed.get("category") or "Tools"),
+                  "tag": str((rel or {}).get("tag_name") or ""),
+                  "published_at": str((rel or {}).get("published_at") or (rel or {}).get("created_at") or ""),
+                  "html_url": str((rel or {}).get("html_url") or f"https://github.com/{repo}/releases"),
+                  "prerelease": bool((rel or {}).get("prerelease")),
+                  "assets": assets[:4],
+              })
+          out = Path("docs/data/tools-releases.json")
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps({"v": 1, "updated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "items": items}, indent=2) + "\n", encoding="utf-8")
+          print(f"Wrote {len(items)} tool entries to {out}")
+          PY
+
+          if ! git diff --quiet -- docs/data/tools-releases.json 2>/dev/null || [[ -n "$(git status --porcelain -- docs/data/tools-releases.json)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/data/tools-releases.json
+            git commit -m "chore(hub): refresh static tools-releases snapshot"
+            git push
+          fi

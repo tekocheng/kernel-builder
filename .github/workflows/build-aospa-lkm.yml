@@ -454,8 +454,10 @@ jobs:
             [[ -n "${meta_title}" ]] && title="${meta_title}"
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
+            edit_extra=()
+            [[ "$DRAFT_RELEASE" == "true" ]] && edit_extra+=(--draft)
             gh release upload "$tag" "${assets[@]}" --clobber
-            gh release edit "$tag" --title "$title" --notes-file release-notes.md
+            gh release edit "$tag" "${edit_extra[@]}" --title "$title" --notes-file release-notes.md
           else
             extra=()
             [[ "$DRAFT_RELEASE" == "true" ]] && extra+=(--draft)

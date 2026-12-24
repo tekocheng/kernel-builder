@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import auto_retry_run  # noqa: E402
+import dispatch_reproduce  # noqa: E402
 import generate_ota_json  # noqa: E402
 import generate_release_notes  # noqa: E402
 import preflight_check  # noqa: E402
@@ -148,7 +149,7 @@ console.log(JSON.stringify(out));
             self.assertNotIn("restore-boot-marble.zip", notes)
 
     def test_auto_retry_preserves_manager_ref_from_plan_env(self) -> None:
-        item = auto_retry_run._plan_env_to_repro_item(
+        item = dispatch_reproduce.plan_env_to_repro_item(
             {
                 "DEVICE": "marble",
                 "LTO": "full",

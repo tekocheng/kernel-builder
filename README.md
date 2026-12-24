@@ -85,7 +85,7 @@ Automated GitHub Actions kernel builder, verifier, and OTA release system for **
 ### Private Core Architecture (`tekocheng/kernel-builder-core`)
 Build orchestration scripts and automation logic live in the private repository **`tekocheng/kernel-builder-core`** (`/scripts/` is `.gitignore`d in this public repository). Every workflow job invokes `.github/actions/fetch-core` to enforce upstream repository identity (`tekocheng/kernel-builder`) and hydrate `./scripts/` using `secrets.CORE_REPO_TOKEN`. External forks or untrusted PRs are blocked before running any core script. Verified toolchain archives and `HDiffPatch v4.12.2` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`) are SHA-256 checked per `config/runner.json`.
 
-In this public repository, client-side components use modular layouts as well: the Telegram Control Bot ([`bot/worker.js`](bot/worker.js) pure-factory facade + `bot/src/{core,ops_health,releases_diff,channel_news,changelog,cron,handlers,handlers_commands,handlers_callbacks_ops,handlers_callbacks_build}.js`) and the Web Kernel Hub ([`docs/app.js`](docs/app.js) + `docs/js/*.js`).
+In this public repository, the Web Kernel Hub uses a modular layout ([`docs/app.js`](docs/app.js) + `docs/js/*.js`), while the Telegram Control Bot and News Feed live in [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact).
 
 ### Required & Optional Secrets
 - `CORE_REPO_TOKEN` *(Required)* — Fine-grained PAT (`Contents: Read-only` on `tekocheng/kernel-builder-core`).
@@ -94,13 +94,12 @@ In this public repository, client-side components use modular layouts as well: t
 - `TELEGRAM_CHAT_ID` — Public release channel/chat (comma-separated, optional `:<topic_id>`).
 - `TELEGRAM_ADMIN_CHAT_ID` *(Secret or Variable)* — Private admin chat for start/failure/recovery alerts, pre-flight, auto-retry, and draft previews.
 - `TELEGRAM_TOPIC_ID` *(Secret or Variable)* — Default forum `message_thread_id`.
-- `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID` — Required for build notifications, Draft/Promote, and Channel Index (`bot/worker.js` and `news-feed.yml` are hosted in [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact)).
 
 ### Optional Repository Variables
 - **Core / Identity**: `CORE_REPO`, `CORE_REF`, `KBUILD_BUILD_USER`, `KBUILD_BUILD_HOST`, `KERNEL_HUB_URL`.
 - **Smart Auto-Build & LKM**: `AUTOBUILD_ENABLED`, `AUTOBUILD_SOURCES`, `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`, `AUTOBUILD_PREFLIGHT_GUARD`, `AUTOBUILD_LKM_ENABLED` (`true` auto-dispatches `build-aospa-lkm.yml` as draft when `check-updates.yml` detects a new AOSPA triple).
 - **Telegram & Channel Manager**: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE` (`index`/`latest`/`off`), `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS` (public release posts show `Releases`/`OTA`/`Hub` buttons with zero emojis while `Run Logs`, `Promote to Public`, and CI ops alerts stay Admin DM only), `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`. *(News feed variables `NEWS_FEED_ENABLED`, `TELEGRAM_NEWS_CHAT_ID`, `TELEGRAM_NEWS_TOPIC_ID` live in [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact).)*
-- **Auto-Retry & Bot**: `AUTO_RETRY_ENABLED`, `AUTO_RETRY_FALLBACK_THIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKER_NAME`.
+- **Auto-Retry**: `AUTO_RETRY_ENABLED`, `AUTO_RETRY_FALLBACK_THIN`.
 
 </details>
 

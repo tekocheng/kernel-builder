@@ -656,6 +656,27 @@ show_flash_info() {
   return 0
 }
 
+# _ak3_vol_read <keybin> <timeout_s>
+# Returns 0 on Vol+ (42), 1 on Vol- (41), 2 on timeout/error.
+_ak3_vol_read() {
+  local keybin="$1" timeout_s="$2" rc1 rc2;
+  while true; do
+    timeout "$timeout_s" "$keybin" </dev/null; rc1=$?;
+    case $rc1 in
+      42|41) ;;
+      *) return 2 ;;
+    esac;
+    timeout "$timeout_s" "$keybin" </dev/null; rc2=$?;
+    case $rc2 in
+      42|41) ;;
+      *) return 2 ;;
+    esac;
+    [ "$rc1" = "$rc2" ] || continue;
+    [ "$rc2" = "42" ] && return 0;
+    return 1;
+  done;
+}
+
 # confirm_major_change <old major.minor> <new major.minor>
 # Flashing a different kernel series (e.g. 5.10 -> 6.6) on the wrong ROM almost always bootloops, so it needs an
 # explicit Vol+ confirmation. Vol-, no key within MAJOR_KEY_TIMEOUT seconds, or a flasher without key input
@@ -695,31 +716,19 @@ confirm_major_change() {
   ui_print " ";
   ui_print "# Flash kernel $new_mm over $old_mm anyway?";
   ui_print "# Vol+ = Yes, Vol- = No (no key in ${timeout_s}s = No).";
-  while true; do
-    timeout "$timeout_s" "$keybin" </dev/null; rc1=$?;
-    case $rc1 in
-      42|41) ;;
-      *)
-        ui_print "- No key pressed. Aborting.";
-        ui_print "- To force without volume keys: touch $override and flash again.";
-        return 1;;
-    esac;
-    timeout "$timeout_s" "$keybin" </dev/null; rc2=$?;
-    case $rc2 in
-      42|41) ;;
-      *)
-        ui_print "- No key release detected. Aborting.";
-        ui_print "- To force without volume keys: touch $override and flash again.";
-        return 1;;
-    esac;
-    [ "$rc1" = "$rc2" ] || continue;
-    if [ "$rc2" = "42" ]; then
+  _ak3_vol_read "$keybin" "$timeout_s";
+  case $? in
+    0)
       ui_print "- Confirmed. Continuing with $new_mm.";
-      return 0;
-    fi;
-    ui_print "- You chose No.";
-    return 1;
-  done;
+      return 0;;
+    1)
+      ui_print "- You chose No.";
+      return 1;;
+    *)
+      ui_print "- No key pressed. Aborting.";
+      ui_print "- To force without volume keys: touch $override and flash again.";
+      return 1;;
+  esac;
 }
 
 # handle_ntsync_boot_script
@@ -789,31 +798,10 @@ handle_ntsync_boot_script() {
   ui_print "# so Winlator / Wine apps can access /dev/ntsync without root.";
   ui_print "#";
   ui_print "# Vol+ = Yes, Vol- = No (no key in ${timeout_s}s = No).";
-  while true; do
-    timeout "$timeout_s" "$keybin" </dev/null; rc1=$?;
-    case $rc1 in
-      42|41) ;;
-      *)
-        AK3_NTSYNC_STATUS="skipped (timeout)"
-        ui_print "- No key pressed. Skipping NTSYNC boot script.";
-        return 0;;
-    esac;
-    timeout "$timeout_s" "$keybin" </dev/null; rc2=$?;
-    case $rc2 in
-      42|41) ;;
-      *)
-        AK3_NTSYNC_STATUS="skipped (timeout)"
-        ui_print "- No key release detected. Skipping NTSYNC boot script.";
-        return 0;;
-    esac;
-    [ "$rc1" = "$rc2" ] || continue;
-    if [ "$rc2" = "42" ]; then
+  _ak3_vol_read "$keybin" "$timeout_s";
+  case $? in
+    0)
       ui_print "- You chose Yes.";
-      if [ "$service_dir" = "/data/adb/service.d" ] && [ ! -d "/data/adb" ]; then
-        AK3_NTSYNC_STATUS="skipped (no /data/adb)"
-        ui_print "- Warning: /data/adb not found (is /data decrypted and KernelSU/Magisk installed?). Skipping.";
-        return 0;
-      fi;
       if mkdir -p "$service_dir" 2>/dev/null && cp -f "$src" "$target" 2>/dev/null && chmod 0755 "$target" 2>/dev/null; then
         AK3_NTSYNC_STATUS="installed"
         ui_print "- Installed $target";
@@ -824,36 +812,26 @@ handle_ntsync_boot_script() {
         AK3_NTSYNC_STATUS="failed (write error)"
         ui_print "- Warning: could not write $target (is /data decrypted?). Continuing.";
       fi;
-      return 0;
-    fi;
-    AK3_NTSYNC_STATUS="skipped (user chose no)"
-    ui_print "- You chose No. Skipping NTSYNC boot script.";
-    return 0;
-  done;
+      return 0;;
+    1)
+      AK3_NTSYNC_STATUS="skipped (user chose no)"
+      ui_print "- You chose No. Skipping NTSYNC boot script.";
+      return 0;;
+    *)
+      AK3_NTSYNC_STATUS="skipped (timeout)"
+      ui_print "- No key pressed. Skipping NTSYNC boot script.";
+      return 0;;
+  esac;
 }
 
 # _ak3_vol_ask <keybin> <timeout_s> <prompt_line> [note_line]
 # Returns 0 on Vol+ (42), 1 on Vol- (41) or timeout.
 _ak3_vol_ask() {
-  local keybin="$1" timeout_s="$2" prompt="$3" note="${4:-}" rc1 rc2;
+  local keybin="$1" timeout_s="$2" prompt="$3" note="${4:-}";
   ui_print " ";
   ui_print "# $prompt";
   [ -n "$note" ] && ui_print "# $note";
-  while true; do
-    timeout "$timeout_s" "$keybin" </dev/null; rc1=$?;
-    case $rc1 in
-      42|41) ;;
-      *) return 1 ;;
-    esac;
-    timeout "$timeout_s" "$keybin" </dev/null; rc2=$?;
-    case $rc2 in
-      42|41) ;;
-      *) return 1 ;;
-    esac;
-    [ "$rc1" = "$rc2" ] || continue;
-    [ "$rc2" = "42" ] && return 0;
-    return 1;
-  done;
+  _ak3_vol_read "$keybin" "$timeout_s"
 }
 
 # handle_post_boot_tweaks
@@ -1017,12 +995,6 @@ handle_post_boot_tweaks() {
     rm -f "$target" 2>/dev/null || true;
     AK3_TWEAKS_STATUS="skipped (none selected)"
     ui_print "- No post-boot tweaks selected; skipping $target.";
-    return 0;
-  fi;
-
-  if [ "$service_dir" = "/data/adb/service.d" ] && [ ! -d "/data/adb" ]; then
-    AK3_TWEAKS_STATUS="skipped (no /data/adb)"
-    ui_print "- Warning: /data/adb not found (is /data decrypted and KernelSU/Magisk installed?). Skipping.";
     return 0;
   fi;
 

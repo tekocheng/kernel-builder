@@ -85,7 +85,7 @@ Sistem build kernel, verifikasi otomatis, dan distribusi OTA via GitHub Actions 
 ### Arsitektur Private Core (`tekocheng/kernel-builder-core`)
 Seluruh skrip otomasi dan logika build inti disimpan di repositori privat **`tekocheng/kernel-builder-core`** (`/scripts/` diabaikan oleh `.gitignore` di repo publik ini). Setiap job workflow memanggil `.github/actions/fetch-core` untuk memvalidasi repo pemilik (`tekocheng/kernel-builder`) dan mengunduh `./scripts/` memakai `secrets.CORE_REPO_TOKEN`. Fork eksternal atau PR tak tepercaya otomatis diblokir sebelum menjalankan skrip apa pun.
 
-Di repositori publik ini, komponen UI dan bot juga tersusun modular: Bot Telegram ([`bot/worker.js`](bot/worker.js) facade berbasis pure factory + `bot/src/{core,ops_health,releases_diff,channel_news,changelog,cron,handlers,handlers_commands,handlers_callbacks_ops,handlers_callbacks_build}.js`) serta Web Kernel Hub ([`docs/app.js`](docs/app.js) + `docs/js/*.js`).
+Di repositori publik ini, Web Kernel Hub menggunakan struktur modular ([`docs/app.js`](docs/app.js) + `docs/js/*.js`), sedangkan Bot Telegram dan News Feed berada di [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact).
 
 ### Secrets (Wajib & Opsional)
 - `CORE_REPO_TOKEN` *(Wajib)* — Fine-grained PAT dengan izin `Contents: Read-only` khusus ke `tekocheng/kernel-builder-core`.
@@ -94,13 +94,12 @@ Di repositori publik ini, komponen UI dan bot juga tersusun modular: Bot Telegra
 - `TELEGRAM_CHAT_ID` — Channel/grup publik rilis ZIP (dipisah koma, opsional `:<topic_id>`).
 - `TELEGRAM_ADMIN_CHAT_ID` *(Secret atau Variable)* — Chat admin pribadi untuk alert start/fail/tombol pemulihan 1-tap, pre-flight, auto-retry, dan preview draft.
 - `TELEGRAM_TOPIC_ID` *(Secret atau Variable)* — `message_thread_id` forum default.
-- `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID` — Diperlukan untuk notifikasi build, Draft/Promote, dan Channel Index (`bot/worker.js` dan `news-feed.yml` berada di [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact)).
 
 ### Repository Variables Opsional
 - **Core / Identitas**: `CORE_REPO`, `CORE_REF`, `KBUILD_BUILD_USER`, `KBUILD_BUILD_HOST`, `KERNEL_HUB_URL`.
 - **Smart Auto-Build & LKM**: `AUTOBUILD_ENABLED`, `AUTOBUILD_SOURCES`, `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_BOOT_IMG`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`, `AUTOBUILD_PREFLIGHT_GUARD`, `AUTOBUILD_LKM_ENABLED` (`true` otomatis memicu draft `build-aospa-lkm.yml` saat `check-updates.yml` mendeteksi triple AOSPA baru).
 - **Telegram & Channel Manager**: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE` (`index`/`latest`/`off`), `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS` (rilis publik menampilkan tombol `Releases`/`OTA`/`Hub` tanpa emoji sementara `Run Logs`, `Promote to Public`, dan alert ops CI tetap privat khusus DM Admin), `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`. *(Variabel berita `NEWS_FEED_ENABLED`, `TELEGRAM_NEWS_CHAT_ID`, `TELEGRAM_NEWS_TOPIC_ID` berada di [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact).)*
-- **Auto-Retry & Bot**: `AUTO_RETRY_ENABLED`, `AUTO_RETRY_FALLBACK_THIN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKER_NAME`.
+- **Auto-Retry**: `AUTO_RETRY_ENABLED`, `AUTO_RETRY_FALLBACK_THIN`.
 
 </details>
 

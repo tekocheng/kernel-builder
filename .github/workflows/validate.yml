@@ -42,7 +42,9 @@ jobs:
           done
 
       - name: Lint shell scripts with shellcheck
-        run: shellcheck -x -S warning -e SC2154 scripts/*.sh scripts/lib/*.sh lkm/build.sh
+        run: |
+          shellcheck -x -S warning -e SC2154 scripts/*.sh scripts/lib/*.sh lkm/build.sh
+          shellcheck -s sh -S warning -e SC2039,SC3043 ak3/common.sh ak3/extras/kb-check.sh ak3/extras/ntsync.sh ak3/restore-boot.sh lkm/setlocalversion
 
       - name: Check Python syntax
         run: python3 -m compileall -q scripts tests

@@ -191,9 +191,8 @@ jobs:
           kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
 
   build:
-    name: Build AOSPA (${{ matrix.manager }})
+    name: Build AOSPA (${{ matrix.manager }}${{ inputs.build_scope == 'image-menu' && ' menu' || '' }})
     needs: matrix
-    if: ${{ inputs.build_scope != 'image-menu' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -261,12 +260,22 @@ jobs:
             ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ matrix.toolchain }}-
 
       - name: Build AOSPA kernel
+        if: ${{ inputs.build_scope != 'image-menu' }}
         uses: ./.github/actions/build-single-kernel
         with:
           nomount: ${{ inputs.nomount }}
           droidspaces: ${{ inputs.droidspaces }}
           susfs: ${{ inputs.susfs }}
           manager: ${{ matrix.manager }}
+
+      - name: Build AOSPA menu kernel
+        if: ${{ inputs.build_scope == 'image-menu' }}
+        uses: ./.github/actions/build-menu-kernel
+        with:
+          nomount: ${{ inputs.nomount }}
+          droidspaces: ${{ inputs.droidspaces }}
+          susfs: ${{ inputs.susfs }}
+          managers: ${{ matrix.manager }}
 
       - name: Finalize build (diagnostics, artifacts, Telegram)
         if: always()
@@ -295,115 +304,10 @@ jobs:
           telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
           telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
 
-  build_menu:
-    name: Build AOSPA (${{ matrix.manager }} menu)
-    needs: matrix
-    if: ${{ inputs.build_scope == 'image-menu' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
-    env:
-      WORKFLOW_FILE: "build-aospa.yml"
-      DEVICE: ${{ inputs.device }}
-      KERNEL_NAME: ${{ inputs.kernel_name }}
-      KERNEL_SOURCE: aospa-shadedark
-      SOURCE_REF: ${{ inputs.source_ref }}
-      MANAGER: ${{ matrix.manager }}
-      MANAGER_REF: ${{ inputs.manager_ref }}
-      SUSFS_CHOICE: ${{ inputs.susfs }}
-      NOMOUNT_CHOICE: ${{ inputs.nomount }}
-      ENABLE_DROIDSPACES: ${{ inputs.droidspaces }}
-      EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
-      TOOLCHAIN: ${{ inputs.toolchain }}
-      LTO: ${{ inputs.lto }}
-      BUILD_SCOPE: ${{ inputs.build_scope }}
-      USE_CCACHE: ${{ inputs.ccache }}
-      CCACHE_MAXSIZE: "4G"
-      MANIFEST_FETCH_JOBS: "4"
-      USE_UNAME_HASH: ${{ inputs.uname_hash }}
-      USE_UNAME_RUN_ID: "auto"
-      USE_UNAME_STYLE: "aospa"
-      KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
-      KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
-      BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
-      ENABLE_POST_BOOT_TWEAKS: ${{ inputs.post_boot_tweaks }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Verify upstream & fetch private core
-        uses: ./.github/actions/fetch-core
-        with:
-          core_token: ${{ secrets.CORE_REPO_TOKEN }}
-          core_repo: ${{ vars.CORE_REPO || 'tekocheng/kernel-builder-core' }}
-          core_ref: ${{ vars.CORE_REF || 'main' }}
-
-      - name: Configure runner resources
-        uses: ./.github/actions/runner-setup
-        with:
-          lto: ${{ inputs.lto }}
-          build_scope: ${{ inputs.build_scope }}
-          config: config/runner.json
-
-      - name: Restore toolchain
-        uses: actions/cache@v6
-        with:
-          path: toolchains/${{ matrix.toolchain }}
-          key: toolchain-v1-${{ runner.os }}-${{ matrix.toolchain }}-${{ matrix.toolchain_id }}
-
-      - name: Restore ccache
-        if: ${{ inputs.ccache }}
-        uses: actions/cache@v6
-        with:
-          path: |
-            /home/runner/.ccache
-            /home/runner/.cache/thinlto
-          key: ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ matrix.toolchain }}-${{ github.run_id }}-${{ strategy.job-index }}
-          restore-keys: |
-            ccache-v2-${{ runner.os }}-${{ inputs.device }}-aospa-shadedark-${{ matrix.toolchain }}-
-
-      - name: Build AOSPA menu kernel
-        uses: ./.github/actions/build-menu-kernel
-        with:
-          nomount: ${{ inputs.nomount }}
-          droidspaces: ${{ inputs.droidspaces }}
-          susfs: ${{ inputs.susfs }}
-          managers: ${{ matrix.manager }}
-
-      - name: Finalize build (diagnostics, artifacts, Telegram)
-        if: always()
-        uses: ./.github/actions/finalize-build
-        with:
-          job_status: ${{ job.status }}
-          artifact_name: ${{ inputs.device }}-aospa-shadedark-${{ matrix.manager }}-r${{ github.run_number }}
-          device: ${{ inputs.device }}
-          source: aospa-shadedark
-          manager: ${{ matrix.manager }}
-          build_scope: ${{ inputs.build_scope }}
-          diag_title: "Failure diagnostics (aospa-shadedark / ${{ matrix.manager }} menu)"
-          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}
-          telegram_admin_chat_id: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID || vars.TELEGRAM_ADMIN_CHAT_ID }}
-          telegram_admin_notify_success: ${{ vars.TELEGRAM_ADMIN_NOTIFY_SUCCESS }}
-          telegram_topic_id: ${{ secrets.TELEGRAM_TOPIC_ID || vars.TELEGRAM_TOPIC_ID }}
-          telegram_topic_map: ${{ vars.TELEGRAM_TOPIC_MAP }}
-          telegram_inline_buttons: ${{ vars.TELEGRAM_INLINE_BUTTONS }}
-          kernel_hub_url: ${{ vars.KERNEL_HUB_URL }}
-          send_zip: ${{ vars.TELEGRAM_SEND_ZIP }}
-          draft_release: ${{ inputs.draft_release }}
-          promote_only: ${{ vars.TELEGRAM_PROMOTE_ONLY || 'false' }}
-          release_tag: ${{ inputs.device }}-aospa-r${{ github.run_number }}
-          defer_promote_button: "true"
-          telegram_auto_pin: ${{ vars.TELEGRAM_AUTO_PIN }}
-          telegram_hashtags: ${{ vars.TELEGRAM_HASHTAGS }}
-
   release:
     name: Draft release
-    needs: [build, build_menu]
-    if: ${{ (inputs.draft_release || vars.TELEGRAM_PROMOTE_ONLY == 'true') && !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure' || needs.build_menu.result == 'success') }}
+    needs: [build]
+    if: ${{ (inputs.draft_release || vars.TELEGRAM_PROMOTE_ONLY == 'true') && !cancelled() && (needs.build.result == 'success' || needs.build.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

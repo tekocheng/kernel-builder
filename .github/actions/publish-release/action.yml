@@ -163,9 +163,16 @@ runs:
           release_flags+=(--prerelease)
         fi
         if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+          if [[ "${qgate_failed}" == "1" ]]; then
+            echo "::warning::Quality gate failed for existing release ${RELEASE_TAG}; forcing --draft before uploading."
+            gh release edit "${RELEASE_TAG}" --draft
+          fi
           echo "::notice::Release ${RELEASE_TAG} already exists; uploading assets with --clobber and updating notes."
           gh release upload "${RELEASE_TAG}" "${files[@]}" --clobber
+          edit_flags=()
+          [[ "${RELEASE_DRAFT}" == "true" ]] && edit_flags+=(--draft)
           gh release edit "${RELEASE_TAG}" \
+            "${edit_flags[@]}" \
             --title "${effective_title}" \
             --notes-file release-notes.md
         else

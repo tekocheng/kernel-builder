@@ -112,11 +112,13 @@ class AnyKernelTemplateTests(unittest.TestCase):
             text = render_ak3.render_template(tpl_path, RENDER_VALUES)
             ext_m = re.search(r"(?ms)^extract_kernel_ver\(\) \{.*?^\}", text)
             show_m = re.search(r"(?ms)^show_flash_info\(\) \{.*?^\}", text)
+            vol_m = re.search(r"(?ms)^_ak3_vol_read\(\) \{.*?^\}", text)
             conf_m = re.search(r"(?ms)^confirm_major_change\(\) \{.*?^\}", text)
             self.assertIsNotNone(ext_m, f"extract_kernel_ver() missing in {tpl_path.name}")
             self.assertIsNotNone(show_m, f"show_flash_info() missing in {tpl_path.name}")
+            self.assertIsNotNone(vol_m, f"_ak3_vol_read() missing in {tpl_path.name}")
             self.assertIsNotNone(conf_m, f"confirm_major_change() missing in {tpl_path.name}")
-            helpers = ext_m.group(0) + "\n" + show_m.group(0) + "\n" + conf_m.group(0)
+            helpers = ext_m.group(0) + "\n" + show_m.group(0) + "\n" + vol_m.group(0) + "\n" + conf_m.group(0)
 
             with tempfile.TemporaryDirectory() as tmp_str:
                 tmp = Path(tmp_str)

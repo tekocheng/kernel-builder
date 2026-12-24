@@ -62,7 +62,7 @@ class CommunityFeaturesTests(unittest.TestCase):
     def test_runner_disk_maximizer_config(self) -> None:
         cfg = json.loads((ROOT / "config" / "runner.json").read_text(encoding="utf-8"))
         agg = cfg["cleanup"]["aggressive"]
-        self.assertEqual(agg.get("rm_cmd"), "rmz")
+        self.assertEqual(cfg["cleanup"].get("rm_cmd"), "rmz")
         self.assertIn("/opt/hostedtoolcache/CodeQL", agg.get("remove_folders", ""))
         self.assertIn("/usr/local/share/boost", agg.get("remove_folders", ""))
 
@@ -335,7 +335,7 @@ class CommunityFeaturesTests(unittest.TestCase):
         from tests.helpers import read_build_sources
         build_sh = read_build_sources()
         self.assertIn('curl -fsSL --retry 3 --retry-all-errors "${url}" -o "${SRC}/manager-setup.sh"', build_sh)
-        self.assertIn('curl -fsSL --retry 3 --retry-all-errors "${raw}" -o "${SRC}/nomount-setup.sh"', build_sh)
+        self.assertIn('curl -fsSL --retry 3 --retry-all-errors --path-as-is "${raw}" -o "${SRC}/nomount-setup.sh"', build_sh)
         self.assertIn('git -C "${KERNEL_DIR}" clean -ffdq -e out', build_sh)
         self.assertIn("${KERNEL_DIR}/out/common/drivers/kernelsu", build_sh)
 
