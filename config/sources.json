@@ -195,7 +195,7 @@
   },
   "bianca": {
     "display": "Bianca Project",
-    "rom": "Bianca Project (AOSPA 6.6)",
+    "rom": "Bianca Project (AOSP 6.6)",
     "fetch": "git",
     "repo": "nekoshirro/platform_kernel_xiaomi_marble",
     "ref": "17-6.6",
@@ -222,6 +222,6 @@
         "dest": "../sm8450-devicetrees"
       }
     ],
-    "notes": "Bianca Project AOSPA Android 17 Linux 6.6 kernel (nekoshirro, branch 17-6.6). Uses gki_defconfig with vendor/waipio_perf.config and vendor/extra.config, susfs_branch=gki-android15-6.6, and clang-r510928."
+    "notes": "Bianca Project AOSP Android 17 Linux 6.6 kernel (nekoshirro, branch 17-6.6). Uses gki_defconfig with vendor/waipio_perf.config and vendor/extra.config, susfs_branch=gki-android15-6.6, and clang-r510928."
   }
 }

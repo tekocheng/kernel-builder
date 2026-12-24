@@ -11,7 +11,7 @@
 Sistem build kernel, verifikasi otomatis, dan distribusi OTA via GitHub Actions untuk **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475).
 
 ### Fitur Utama
-- **10 Source Kernel ROM + LKM Stock AOSPA**: Paranoid Android (`AOSPA` serta modul LKM `kernelsu.ko` / `nomount.ko` cocok-vermagic dengan auto-deteksi KMI `android12`), Bianca Project (**AOSPA Linux 6.6**), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Lunaris, `Bouquet` (AOSP), dan `Melt` (HyperOS).
+- **10 Source Kernel ROM + LKM Stock AOSPA**: Paranoid Android (`AOSPA` serta modul LKM `kernelsu.ko` / `nomount.ko` cocok-vermagic dengan auto-deteksi KMI `android12`), Bianca Project (**AOSP Linux 6.6**), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Lunaris, `Bouquet` (AOSP), dan `Melt` (HyperOS).
 - **Multi-Manager & Menu HDiffPatch Ringkas**: `KernelSU` (resmi), `KernelSU-Next`, `SukiSU-Nova`, dan `BakaSU` dalam format ZIP tunggal atau satu ZIP menu AnyKernel3 Vol+/Vol- (`KOWX712` juga didukung di AOSPA LKM).
 - **Ekosistem Patch & Kconfig**: **SUSFS** (`stable` dengan auto-pin KernelSU resmi, atau `latest`), **NoMount**, **Droidspaces** (patch container aman-kABI), backport opsional (`ntsync` di `patches/optional/`), serta 28 preset Kconfig termasuk bundle 1-kata (`daily`, `gaming`, `winlator`, `container`, `otg_pro`).
 - **Quality Gate, Auto-Backup & Provenance**: Penjaga rilis otomatis (budget partisi boot, verifikasi `.config`, guard KMI symvers, dan deteksi anomali ukuran/modul historis), backup ZIP restore otomatis saat flash pertama (`/sdcard/<device>-kernel-backup/restore-kernel-*.zip`), konfirmasi ganti versi mayor Linux (`5.10` / `6.6`), atestasi SLSA, dan SHA-256.
@@ -27,7 +27,7 @@ Sistem build kernel, verifikasi otomatis, dan distribusi OTA via GitHub Actions 
 | `aospa-lkm` | LKM AOSPA Stock (`calcite` / `beryl` / `vauxite`) | Kernel Bawaan AOSPA | Sesuai branch (`r596125` / `r510928`) | Kompilasi `kernelsu.ko` (5 varian / `All`) + ZIP metamodule NoMount. Lihat [`docs/aospa-lkm/README.id.md`](docs/aospa-lkm/README.id.md). |
 | `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | Evolution X (Linux 6.6) | `android-r510928` | SUSFS `gki-android15-6.6` + perbaikan otomatis KCFI Full LTO. |
 | `pixelos` | `tgiraud2007/android_kernel_xiaomi_sm8450-6.6` (`seventeen`) | PixelOS (Linux 6.6) | `android-r510928` | SUSFS `gki-android15-6.6` + modul & devicetree 6.6. |
-| `bianca` | `nekoshirro/platform_kernel_xiaomi_marble` (`17-6.6`) | Bianca Project (AOSPA 6.6) | `android-r510928` | SUSFS `gki-android15-6.6` + `vendor/extra.config` + modul & devicetree 6.6. |
+| `bianca` | `nekoshirro/platform_kernel_xiaomi_marble` (`17-6.6`) | Bianca Project (AOSP 6.6) | `android-r510928` | SUSFS `gki-android15-6.6` + `vendor/extra.config` + modul & devicetree 6.6. |
 | `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | Official LineageOS | `android-r596125` | Termasuk modul & devicetree `lineage-24.0`. |
 | `crdroid` | `crdroidandroid/android_kernel_xiaomi_sm8450` (`17.0`) | crDroid AOSP (Linux 5.10) | `android-r596125` | Mendukung `source_ref=16.0-marble` untuk crDroid 12.x. |
 | `infinityx` | `aosp-pablo/android_kernel_xiaomi_sm8450` (`17`) | InfinityX / AOSP | `android-r596125` | Termasuk modul & devicetree branch `17`. |

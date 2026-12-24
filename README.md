@@ -11,7 +11,7 @@
 Automated GitHub Actions kernel builder, verifier, and OTA release system for **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475).
 
 ### Highlights
-- **10 ROM Kernel Trees + Stock AOSPA LKM**: Paranoid Android (`AOSPA` + standalone vermagic-matched `kernelsu.ko` / `nomount.ko` LKM with automatic `android12` KMI detection), Bianca Project (**AOSPA Linux 6.6**), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Lunaris, `Bouquet` (AOSP), and `Melt` (HyperOS).
+- **10 ROM Kernel Trees + Stock AOSPA LKM**: Paranoid Android (`AOSPA` + standalone vermagic-matched `kernelsu.ko` / `nomount.ko` LKM with automatic `android12` KMI detection), Bianca Project (**AOSP Linux 6.6**), Evolution X (**Linux 6.6**), PixelOS (**Linux 6.6**), LineageOS, crDroid, InfinityX, Lunaris, `Bouquet` (AOSP), and `Melt` (HyperOS).
 - **Multi-Manager & Compact HDiffPatch Menu**: Official `KernelSU`, `KernelSU-Next`, `SukiSU-Nova`, and `BakaSU` shipped as single ZIPs or a compact multi-manager AnyKernel3 Vol+/Vol- menu ZIP (`KOWX712` also supported for AOSPA LKM).
 - **Patch & Kconfig Ecosystem**: **SUSFS** (`stable` with auto-pinned official KernelSU, or `latest`), **NoMount**, **Droidspaces** (kABI-safe container patches), optional backports (`ntsync` via `patches/optional/`), and 28 Kconfig presets including 1-word bundles (`daily`, `gaming`, `winlator`, `container`, `otg_pro`).
 - **Safety Gates, Backup & Provenance**: Pre-publish Quality Gate (boot budget, `.config` verification, KMI symvers guard, and historical size/module anomaly check), automatic first-install flashable stock backup (`/sdcard/<device>-kernel-backup/restore-kernel-*.zip`), cross-major-version (`5.10` / `6.6`) confirmation prompt, SLSA Build Provenance attestations, and SHA-256 verification.
@@ -27,7 +27,7 @@ Automated GitHub Actions kernel builder, verifier, and OTA release system for **
 | `aospa-lkm` | Stock AOSPA LKM (`calcite` / `beryl` / `vauxite`) | Stock AOSPA Kernel | Branch-matched (`r596125` / `r510928`) | Builds `kernelsu.ko` (5 variants / `All`) + repacked NoMount metamodule ZIP. See [`docs/aospa-lkm/README.md`](docs/aospa-lkm/README.md). |
 | `evolutionx` | `Evolution-X-Devices/kernel_xiaomi_sm8450` (`cnb-6.6`) | Evolution X (Linux 6.6) | `android-r510928` | `gki-android15-6.6` SUSFS + auto KCFI Full LTO fixup. |
 | `pixelos` | `tgiraud2007/android_kernel_xiaomi_sm8450-6.6` (`seventeen`) | PixelOS (Linux 6.6) | `android-r510928` | `gki-android15-6.6` SUSFS + 6.6 modules & devicetrees. |
-| `bianca` | `nekoshirro/platform_kernel_xiaomi_marble` (`17-6.6`) | Bianca Project (AOSPA 6.6) | `android-r510928` | `gki-android15-6.6` SUSFS + `vendor/extra.config` + 6.6 modules & devicetrees. |
+| `bianca` | `nekoshirro/platform_kernel_xiaomi_marble` (`17-6.6`) | Bianca Project (AOSP 6.6) | `android-r510928` | `gki-android15-6.6` SUSFS + `vendor/extra.config` + 6.6 modules & devicetrees. |
 | `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | Official LineageOS | `android-r596125` | Includes `lineage-24.0` modules & devicetrees. |
 | `crdroid` | `crdroidandroid/android_kernel_xiaomi_sm8450` (`17.0`) | crDroid AOSP (Linux 5.10) | `android-r596125` | Supports `source_ref=16.0-marble` for crDroid 12.x. |
 | `infinityx` | `aosp-pablo/android_kernel_xiaomi_sm8450` (`17`) | InfinityX / AOSP | `android-r596125` | Includes `17` modules & devicetrees. |
