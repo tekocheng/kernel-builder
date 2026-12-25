@@ -677,11 +677,7 @@ _ak3_vol_read() {
   done;
 }
 
-# confirm_major_change <old major.minor> <new major.minor>
-# Flashing a different kernel series (e.g. 5.10 -> 6.6) on the wrong ROM almost always bootloops, so it needs an
-# explicit Vol+ confirmation. Vol-, no key within MAJOR_KEY_TIMEOUT seconds, or a flasher without key input
-# (no tools/keycheck) all return 1 and abort the install. A one-shot override file allows key-less flashers:
-#   touch /sdcard/ak3-allow-major-change   (deleted again after it is used)
+# Require Vol+ confirmation (or one-shot /sdcard/ak3-allow-major-change) before flashing across kernel series.
 confirm_major_change() {
   local old_mm="$1" new_mm="$2" override timeout_s rc1 rc2 keybin cand base_dir="";
   override="${MAJOR_OVERRIDE_FILE:-}";
@@ -731,13 +727,7 @@ confirm_major_change() {
   esac;
 }
 
-# handle_ntsync_boot_script
-# When this ZIP carries extras/ntsync.sh (kernel built with CONFIG_NTSYNC=y):
-# - If /data/adb/service.d/ntsync.sh is already installed, refresh it quietly without prompting.
-# - Otherwise ask via Vol+/Vol- whether to install /data/adb/service.d/ntsync.sh (chmod 0666 /dev/ntsync
-#   on boot for Winlator/Wine).
-# When this ZIP does NOT carry extras/ntsync.sh (kernel built without NTSYNC), silently remove any
-# leftover /data/adb/service.d/ntsync.sh so switching to a non-NTSYNC kernel leaves /data/adb clean.
+# Refresh or offer /data/adb/service.d/ntsync.sh when bundled; remove stale managed copy when absent.
 handle_ntsync_boot_script() {
   local service_dir target src dev_node timeout_s keybin rc1 rc2;
   service_dir="${NTSYNC_SERVICE_DIR:-/data/adb/service.d}";
@@ -834,13 +824,7 @@ _ak3_vol_ask() {
   _ak3_vol_read "$keybin" "$timeout_s"
 }
 
-# handle_post_boot_tweaks
-# Optional, 100% KMI-safe post-boot sysfs/sysctl tweaks installed to /data/adb/service.d/kb-tweaks.sh.
-# Only offers tweaks that the flashing kernel actually compiled in (declared by extras/tweaks.env):
-#   - MGLRU (CONFIG_LRU_GEN=y)
-#   - TCP BBR default (CONFIG_TCP_CONG_BBR=y)
-#   - ZRAM compressor algorithm (zstd / lz4)
-# When this ZIP does NOT carry extras/tweaks.env, silently cleans up any leftover kb-tweaks.sh.
+# Offer KMI-safe sysfs/sysctl tweaks in /data/adb/service.d/kb-tweaks.sh for compiled-in features; clean up when absent.
 handle_post_boot_tweaks() {
   local service_dir target spec timeout_s keybin
   local has_mglru=0 has_bbr=0 has_zstd=0 has_lz4=0 avail=""
@@ -1330,7 +1314,7 @@ check_ksu_lkm_compat() {
       AK3_KSU_LKM_STATUS="kept_compatible"
       ui_print "- KernelSU LKM detected (compatible: ${lkm_match})!"
       if [ "$mode" = "menu" ]; then
-        ui_print "- Skipping built-in KernelSU / SUSFS options to avoid conflict..."
+        ui_print "- Compatible LKM found; choose below to keep LKM or switch to built-in manager."
       else
         ui_print "- Keeping existing compatible KernelSU LKM in ramdisk."
       fi

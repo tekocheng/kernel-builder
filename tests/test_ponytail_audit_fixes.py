@@ -349,8 +349,71 @@ class PonytailAuditFixesTests(unittest.TestCase):
         fin = (ROOT / ".github" / "actions" / "finalize-build" / "action.yml").read_text(encoding="utf-8")
         pub = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
         self.assertIn("inputs.job_status == 'success' && 'false'", fin)
-        self.assertIn("if manifests and not gates:", pub)
+        self.assertIn('not (m.parent / "quality-gate.json").is_file()', pub)
         self.assertIn("is not True", pub)
+
+    def test_autobuild_matrix_lto_auto_resolves_per_source(self) -> None:
+        if not (SCRIPTS / "check_autobuild.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        import check_autobuild
+
+        def fake_state(**kw):
+            return {
+                "device": kw["device_key"],
+                "source": kw["source_key"],
+                "kernel_sha": "a" * 40,
+                "manager": kw["manager_key"],
+                "manager_sha": "b" * 40,
+                "susfs": kw["susfs_choice"],
+                "susfs_sha": "c" * 40,
+                "fingerprint": "deadbeef12345678",
+            }
+
+        matrix, _ = check_autobuild.evaluate_autobuild_matrix(
+            device_key="marble",
+            sources_list=["bianca", "evolutionx"],
+            manager_key="kernelsu-next",
+            susfs_choice="stable",
+            lto="auto",
+            force=True,
+            state_resolver=fake_state,
+            fp_fetcher=lambda _r, _p, _t: ("", ""),
+        )
+        by_src = {m["source"]: m["lto"] for m in matrix}
+        self.assertEqual(by_src["bianca"], "none")
+        self.assertEqual(by_src["evolutionx"], "thin")
+
+    def test_quality_gate_fails_single_variant_zero_symvers(self) -> None:
+        if not (SCRIPTS / "quality_gate.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        import quality_gate
+
+        with tempfile.TemporaryDirectory() as td:
+            rdir = Path(td)
+            (rdir / "marble-bianca-kernelsu-20261226.zip").write_bytes(b"PK" + b"\x00" * (2 * 1024 * 1024))
+            (rdir / "build-manifest.json").write_text(
+                json.dumps({"build": {"scope": "image-only"}, "manager": {"key": "kernelsu"}, "features": {}}),
+                encoding="utf-8",
+            )
+            (rdir / "kernel-audit.json").write_text(
+                json.dumps({
+                    "image_size_bytes": 40 * 1024 * 1024,
+                    "config": {"ksu": "y", "tracked": {"MODVERSIONS": "y"}},
+                    "symvers": {"symbols": 10, "digest": "abc", "modversions_active": False},
+                }),
+                encoding="utf-8",
+            )
+            rep = quality_gate.evaluate_release_dir(rdir)
+            self.assertFalse(rep["passed"])
+            self.assertTrue(any("0x00000000" in f for f in rep["failures"]))
+
+    def test_web_hub_breksu_filter_no_false_positives_and_lto_auto(self) -> None:
+        app_js = (ROOT / "docs" / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn('includes("bre")', app_js)
+        self.assertIn('h.includes("breksu")', app_js)
+        self.assertIn('opts.lto || "auto"', app_js)
+        idx_html = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<option value="auto" selected>', idx_html)
 
     def test_ak3_uninstall_ksu_lkm_removes_ksu_config(self) -> None:
         common = (ROOT / "ak3" / "common.sh").read_text(encoding="utf-8")

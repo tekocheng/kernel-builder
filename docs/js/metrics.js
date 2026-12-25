@@ -376,8 +376,6 @@
     );
     }
 
-    // ---- Interactive Build Composer ----
-
     return { renderBuildStats };
   }
 

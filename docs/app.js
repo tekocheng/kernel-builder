@@ -194,7 +194,7 @@
     }
     if (mgr === "SukiSU") return h.includes("sukisu");
     if (mgr === "BakaSU") return h.includes("bakasu");
-    if (mgr === "BreKSU") return haystack.includes("breksu") || haystack.includes("bre");
+    if (mgr === "BreKSU") return h.includes("breksu");
     if (mgr === "Menu") return haystack.includes("menu") || haystack.includes("image-menu");
     return true;
   }
@@ -294,7 +294,7 @@
       add("nomount", opts.nomount || "none");
       if (opts.droidspaces) add("droidspaces", "true");
       if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
-      add("lto", opts.lto || "thin");
+      add("lto", opts.lto || "auto");
       add("build_scope", opts.buildScope || "image-only");
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
@@ -315,7 +315,7 @@
       add("nomount", opts.nomount || "none");
       if (opts.droidspaces) add("droidspaces", "true");
       if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
-      add("lto", opts.lto || "thin");
+      add("lto", opts.lto || "auto");
       add("build_scope", opts.buildScope || "image-only");
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
@@ -338,7 +338,7 @@
       add("nomount", opts.nomount || "none");
       if (opts.droidspaces) add("droidspaces", "true");
       if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
-      add("lto", opts.lto || "thin");
+      add("lto", opts.lto || "auto");
       if (opts.sendTelegram) add("send_telegram", "true");
     } else if (wf === "preflight.yml") {
       add("device", opts.device || "marble");
@@ -1114,8 +1114,6 @@
       grid.appendChild(card);
     });
   }
-
-  // ---- Pure-SVG Build Stats Dashboard (XSS-safe DOM/SVG nodes only) ----
 
   function switchTab(tab, updateUrl = true) {
     activeTab = tab;

@@ -143,7 +143,7 @@ _run_doctor() {
   printf '\n=== DOCTOR (SAFE AUTO-FIX) ===\n'
   _fixed=0
 
-  # 1. Ensure managed service.d scripts have executable 0755 permissions.
+  # Ensure managed service.d scripts have executable 0755 permissions.
   for _s in ntsync.sh kb-tweaks.sh; do
     _sp="${KB_ADB_DIR}/service.d/${_s}"
     if [ -f "$_sp" ] && [ ! -x "$_sp" ]; then
@@ -156,7 +156,7 @@ _run_doctor() {
     fi
   done
 
-  # 2. Remove orphaned managed ntsync.sh when kernel lacks NTSYNC support.
+  # Remove orphaned managed ntsync.sh when kernel lacks NTSYNC support.
   _nt_script="${KB_ADB_DIR}/service.d/ntsync.sh"
   _nt_cfg="$(_cfg_val NTSYNC)"
   if [ -f "$_nt_script" ] && [ ! -e "$KB_DEV_NTSYNC" ]; then
@@ -170,7 +170,7 @@ _run_doctor() {
     fi
   fi
 
-  # 3. Clean legacy .kb-last-flashed*.sha1 markers left under /data/adb.
+  # Clean legacy .kb-last-flashed*.sha1 markers left under /data/adb.
   for _lm in "${KB_ADB_DIR}/.kb-last-flashed"*.sha1; do
     [ -f "$_lm" ] || continue
     if rm -f "$_lm" 2>/dev/null; then
@@ -179,7 +179,7 @@ _run_doctor() {
     fi
   done
 
-  # 4. Fix restrictive /dev/ntsync permissions (e.g. 0600 -> 0666) when device exists.
+  # Fix restrictive /dev/ntsync permissions (e.g. 0600 -> 0666) when device exists.
   if [ -e "$KB_DEV_NTSYNC" ]; then
     _cur_perm="$(ls -l "$KB_DEV_NTSYNC" 2>/dev/null | awk '{print $1; exit}' || true)"
     case "$_cur_perm" in

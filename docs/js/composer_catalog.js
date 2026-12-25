@@ -193,7 +193,7 @@
       document.getElementById("cmp-manager").value = "kernelsu-next";
       document.getElementById("cmp-susfs").value = "latest";
       document.getElementById("cmp-nomount").value = "none";
-      document.getElementById("cmp-lto").value = "thin";
+      document.getElementById("cmp-lto").value = "auto";
       document.getElementById("cmp-scope").value = "image-only";
       document.getElementById("cmp-kname").value = "";
       document.getElementById("cmp-extra-kconfig").value = "";
