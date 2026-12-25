@@ -197,6 +197,44 @@ class PonytailAuditFixesTests(unittest.TestCase):
             self.assertIn("SUFFIX=-android15-8-[Re]Shinomiya", proc.stdout)
             self.assertIn('CONFIG_LOCALVERSION=""', proc.stdout)
 
+    def test_check_patch_conflicts_exits_nonzero_and_annotates_on_error(self) -> None:
+        if not (SCRIPTS / "check_patch_conflicts.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        import check_patch_conflicts as cpc
+
+        fake_reports = [
+            {
+                "source": "lunaris",
+                "ref": "5.10.276",
+                "head": "clone-error",
+                "results": [{"patch": "*", "status": "error", "detail": "fatal: couldn't find remote ref 5.10.276"}],
+            }
+        ]
+        buf = io.StringIO()
+        with mock.patch.object(cpc, "run_check", return_value=(True, fake_reports)):
+            with redirect_stdout(buf):
+                rc = cpc.main(["--patches-dir", str(ROOT / "patches"), "--sources", str(ROOT / "config" / "sources.json")])
+        self.assertEqual(rc, 1)
+        self.assertIn("::error::lunaris (clone-error): *", buf.getvalue())
+
+        buf_ok = io.StringIO()
+        ok_reports = [
+            {
+                "source": "lunaris",
+                "ref": "16.2",
+                "head": "659697747281",
+                "results": [{"patch": "optional/ntsync.patch", "status": "clean", "detail": "ok"}],
+            }
+        ]
+        with mock.patch.object(cpc, "run_check", return_value=(False, ok_reports)):
+            with redirect_stdout(buf_ok):
+                rc_ok = cpc.main(["--patches-dir", str(ROOT / "patches"), "--sources", str(ROOT / "config" / "sources.json")])
+        self.assertEqual(rc_ok, 0)
+        self.assertNotIn("::error::", buf_ok.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

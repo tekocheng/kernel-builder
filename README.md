@@ -31,7 +31,7 @@ Automated GitHub Actions kernel builder, verifier, and OTA release system for **
 | `lineage` | `LineageOS/android_kernel_xiaomi_sm8450` (`lineage-24.0`) | Official LineageOS | `android-r596125` | Includes `lineage-24.0` modules & devicetrees. |
 | `crdroid` | `crdroidandroid/android_kernel_xiaomi_sm8450` (`17.0`) | crDroid AOSP (Linux 5.10) | `android-r596125` | Supports `source_ref=16.0-marble` for crDroid 12.x. |
 | `infinityx` | `aosp-pablo/android_kernel_xiaomi_sm8450` (`17`) | InfinityX / AOSP | `android-r596125` | Includes `17` modules & devicetrees. |
-| `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`5.10.276`) | Lunaris AOSP | `android-r596125` | Backported 5.10.276 with automatic SUSFS compat adaptation. |
+| `lunaris` | `dhanush281/android_kernel_xiaomi_sm8450` (`16.2`) | Lunaris AOSP | `android-r596125` | Backported 5.10.276 with automatic SUSFS compat adaptation. |
 | `bouquet` | `Pzqqt/android_kernel_xiaomi_marble` (`bouquet_ci`) | AOSP (`Pzqqt/AnyKernel3`) | `llvm-slim-23.1.7` | Stock + KernelSU + SUSFS menu with Droidspaces upstream. |
 | `melt` | `Pzqqt/android_kernel_xiaomi_marble` (`melt-rebase-4LazyGoogle`) | HyperOS (`Pzqqt/AnyKernel3`) | `llvm-slim-23.1.7` | HyperOS-only (`melt-seed` flasher archive). |
 

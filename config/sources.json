@@ -86,7 +86,7 @@
     "rom": "Lunaris AOSP",
     "fetch": "git",
     "repo": "dhanush281/android_kernel_xiaomi_sm8450",
-    "ref": "5.10.276",
+    "ref": "16.2",
     "defconfig_mode": "gki_fragments",
     "toolchain": "android-r596125",
     "modules_src": "../sm8450-modules/qcom/opensource",
@@ -103,7 +103,7 @@
         "dest": "../sm8450-devicetrees"
       }
     ],
-    "notes": "Kernel branch 5.10.276 of dhanush281/android_kernel_xiaomi_sm8450, with the modules and devicetrees from their 16.2 branches."
+    "notes": "Kernel branch 16.2 (Linux 5.10.276) of dhanush281/android_kernel_xiaomi_sm8450, with the modules and devicetrees from their 16.2 branches."
   },
   "evolutionx": {
     "display": "Evolution X",
