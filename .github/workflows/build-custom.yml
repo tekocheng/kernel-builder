@@ -88,10 +88,11 @@ on:
           - llvm-23.1.8
           - llvm-slim-23.1.8
       lto:
-        description: "LTO mode (thin is safest; full needs ~30 GB RAM+swap and takes much longer)"
+        description: "LTO mode (auto = source default; thin is safest; full needs ~30 GB RAM+swap)"
         type: choice
-        default: thin
+        default: auto
         options:
+          - auto
           - thin
           - none
           - full
@@ -167,6 +168,7 @@ jobs:
       - name: Validate builder configuration
         run: |
           python3 scripts/validate.py
+          python3 -m unittest discover -s tests -v
           bash -n scripts/build.sh
 
       - name: Normalize manager selections

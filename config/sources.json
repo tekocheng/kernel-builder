@@ -206,6 +206,7 @@
     ],
     "susfs_branch": "gki-android15-6.6",
     "toolchain": "alchemist-24",
+    "lto": "none",
     "build_user": "kleaf",
     "build_host": "build-host",
     "modules_src": "../sm8450-modules/qcom/opensource",

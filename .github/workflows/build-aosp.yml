@@ -89,10 +89,11 @@ on:
           - llvm-23.1.8
           - llvm-slim-23.1.8
       lto:
-        description: "LTO mode (thin is safest; full needs ~30 GB RAM+swap and takes much longer)"
+        description: "LTO mode (auto = source default; thin is safest; full needs ~30 GB RAM+swap)"
         type: choice
-        default: thin
+        default: auto
         options:
+          - auto
           - thin
           - none
           - full

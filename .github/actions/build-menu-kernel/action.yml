@@ -56,7 +56,6 @@ runs:
       with:
         manager: kernelsu
         susfs: "false"
-        builtin_susfs: "false"
 
     - name: Build KernelSU + SUSFS
       if: ${{ contains(format(',{0},', inputs.managers), ',kernelsu,') && inputs.susfs != 'none' }}
@@ -64,7 +63,6 @@ runs:
       with:
         manager: kernelsu
         susfs: "true"
-        builtin_susfs: "false"
 
     - name: Build KernelSU-Next
       if: ${{ contains(format(',{0},', inputs.managers), ',kernelsu-next,') }}
@@ -72,7 +70,6 @@ runs:
       with:
         manager: kernelsu-next
         susfs: "false"
-        builtin_susfs: "true"
 
     - name: Build KernelSU-Next + SUSFS
       if: ${{ contains(format(',{0},', inputs.managers), ',kernelsu-next,') && inputs.susfs != 'none' }}
@@ -80,7 +77,6 @@ runs:
       with:
         manager: kernelsu-next
         susfs: "true"
-        builtin_susfs: "true"
 
     - name: Build SukiSU Nova
       if: ${{ contains(format(',{0},', inputs.managers), ',sukisu-nova,') }}
@@ -88,7 +84,6 @@ runs:
       with:
         manager: sukisu-nova
         susfs: "false"
-        builtin_susfs: "true"
 
     - name: Build SukiSU Nova + SUSFS
       if: ${{ contains(format(',{0},', inputs.managers), ',sukisu-nova,') && inputs.susfs != 'none' }}
@@ -96,7 +91,6 @@ runs:
       with:
         manager: sukisu-nova
         susfs: "true"
-        builtin_susfs: "true"
 
     - name: Build BakaSU
       if: ${{ contains(format(',{0},', inputs.managers), ',bakasu,') }}
@@ -104,7 +98,6 @@ runs:
       with:
         manager: bakasu
         susfs: "false"
-        builtin_susfs: "true"
 
     - name: Build BakaSU + SUSFS
       if: ${{ contains(format(',{0},', inputs.managers), ',bakasu,') && inputs.susfs != 'none' }}
@@ -112,7 +105,6 @@ runs:
       with:
         manager: bakasu
         susfs: "true"
-        builtin_susfs: "true"
 
     - name: Build BreKSU
       if: ${{ contains(format(',{0},', inputs.managers), ',breksu,') }}
@@ -120,7 +112,6 @@ runs:
       with:
         manager: breksu
         susfs: "false"
-        builtin_susfs: "false"
 
     - name: Build BreKSU + SUSFS
       if: ${{ contains(format(',{0},', inputs.managers), ',breksu,') && inputs.susfs != 'none' }}
@@ -128,7 +119,6 @@ runs:
       with:
         manager: breksu
         susfs: "true"
-        builtin_susfs: "false"
 
     - name: Package Menu ZIP & Metadata
       shell: bash

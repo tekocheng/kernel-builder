@@ -162,6 +162,28 @@ target_sha1=;
 AK3_SELECTED_VARIANT="Stock (no root manager)";
 if [ "${AK3_KSU_LKM_COMPAT:-0}" = "1" ]; then
   AK3_SELECTED_VARIANT="Stock (existing KernelSU LKM)";
+  if [ -x "$BIN/keycheck" ]; then
+    ui_print " ";
+    ui_print "# Existing compatible KernelSU LKM detected.";
+    ui_print "# Vol+ = Keep KernelSU LKM (Stock), Vol- = Uninstall LKM & pick built-in manager.";
+    _ak3_vol_read "$BIN/keycheck" "$KEY_TIMEOUT";
+    if [ $? -eq 1 ]; then
+      ui_print "- Uninstalling existing KernelSU LKM to switch to built-in manager...";
+      _rd="${SPLITIMG:-${AKHOME:-.}/split_img}/ramdisk.cpio";
+      _wc="${AKHOME:-.}/.ak3_ramdisk_work.cpio";
+      _comp="$(_ak3_ramdisk_open "$_rd" "$_wc" "$BIN/magiskboot" 2>/dev/null || true)";
+      if [ -s "$_wc" ] && _ak3_uninstall_ksu_lkm "$BIN/magiskboot" "$_wc" && _ak3_ramdisk_save "$_wc" "$_rd" "$_comp" "$BIN/magiskboot"; then
+        rm -f "$_wc" "${_wc}.in" "${_wc}.out" "${_wc}.init";
+        AK3_KSU_LKM_COMPAT=0;
+        AK3_KSU_LKM_STATUS="uninstalled_user_choice";
+        AK3_SELECTED_VARIANT="Stock (no root manager)";
+        pick_manager || true;
+      else
+        rm -f "$_wc" "${_wc}.in" "${_wc}.out" "${_wc}.init";
+        abort "! Failed to uninstall KernelSU LKM!";
+      fi;
+    fi;
+  fi;
 else
   pick_manager || true;
 fi;

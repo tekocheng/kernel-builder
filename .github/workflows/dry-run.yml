@@ -84,10 +84,11 @@ on:
           - llvm-23.1.8
           - llvm-slim-23.1.8
       lto:
-        description: "LTO mode to verify in final .config"
+        description: "LTO mode to verify in final .config (auto = source default)"
         type: choice
-        default: thin
+        default: auto
         options:
+          - auto
           - thin
           - none
           - full

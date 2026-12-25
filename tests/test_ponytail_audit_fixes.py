@@ -237,15 +237,120 @@ class PonytailAuditFixesTests(unittest.TestCase):
         self.assertEqual(rc_ok, 0)
         self.assertNotIn("::error::", buf_ok.getvalue())
 
-    def test_dwarves_and_btf_kmi_guard_present(self) -> None:
+    def test_dwarves_and_btf_kmi_guard_catches_defconfig_drop(self) -> None:
         common_sh = SCRIPTS / "lib" / "common.sh"
         compile_sh = SCRIPTS / "lib" / "compile.sh"
         if not common_sh.is_file() or not compile_sh.is_file():
             self.skipTest("Private scripts/ not hydrated")
         self.assertIn("dwarves", common_sh.read_text(encoding="utf-8"))
-        ctext = compile_sh.read_text(encoding="utf-8")
-        self.assertIn('want_btf="true"', ctext)
-        self.assertIn("CONFIG_DEBUG_INFO_BTF_MODULES=y", ctext)
+
+        # Behavioral test: stub `make` drops CONFIG_DEBUG_INFO_BTF during gki_defconfig
+        # (simulating missing/old pahole). make_kernel must still detect want_btf from
+        # source gki_defconfig and abort.
+        with tempfile.TemporaryDirectory() as td:
+            root_d = Path(td)
+            kdir = root_d / "kernel"
+            bin_d = root_d / "bin"
+            rel_d = root_d / "release"
+            src_d = root_d / "src"
+            for d in (kdir / "arch" / "arm64" / "configs" / "vendor", kdir / "scripts" / "kconfig", bin_d, rel_d, src_d):
+                d.mkdir(parents=True, exist_ok=True)
+            (kdir / "arch" / "arm64" / "configs" / "gki_defconfig").write_text(
+                "CONFIG_MODULES=y\nCONFIG_MODVERSIONS=y\nCONFIG_DEBUG_INFO_BTF=y\nCONFIG_MODULE_ALLOW_BTF_MISMATCH=y\n",
+                encoding="utf-8",
+            )
+            (kdir / "arch" / "arm64" / "configs" / "vendor" / "extra.config").write_text(
+                'CONFIG_LOCALVERSION="-[Re]Shinomiya"\n',
+                encoding="utf-8",
+            )
+            (kdir / "scripts" / "config").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            (kdir / "scripts" / "config").chmod(0o755)
+            (kdir / "scripts" / "kconfig" / "merge_config.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            (kdir / "scripts" / "kconfig" / "merge_config.sh").chmod(0o755)
+            # Fake make writes .config WITHOUT CONFIG_DEBUG_INFO_BTF on gki_defconfig
+            (bin_d / "make").write_text(
+                "#!/usr/bin/env bash\n"
+                "out=''; target=''\n"
+                "for a in \"$@\"; do\n"
+                "  case \"$a\" in O=*) out=\"${a#O=}\" ;; esac\n"
+                "  target=\"$a\"\n"
+                "done\n"
+                "if [[ \"$target\" == \"gki_defconfig\" ]]; then\n"
+                "  printf 'CONFIG_MODULES=y\\nCONFIG_MODVERSIONS=y\\n# CONFIG_DEBUG_INFO_BTF is not set\\n' > \"${out}/.config\"\n"
+                "fi\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            (bin_d / "make").chmod(0o755)
+            script = (
+                f'PATH="{bin_d}:$PATH"\n'
+                f'ROOT="{ROOT}"\n'
+                f'KERNEL_DIR="{kdir}"\n'
+                f'SRC="{src_d}"\n'
+                f'RELEASE="{rel_d}"\n'
+                f'TOOLCHAIN_BIN="{bin_d}"\n'
+                'ARCH=arm64 DEFCONFIG_MODE=gki_fragments GKI_FRAGMENTS="vendor/extra.config"\n'
+                'USE_CCACHE=false TOOLCHAIN_MAX_JOBS="" USE_UNAME_STYLE=default KERNEL_NAME=""\n'
+                'MANAGER=none ENABLE_SUSFS=false BUILTIN_NOMOUNT=false ENABLE_NOMOUNT=false\n'
+                'ENABLE_DROIDSPACES=false LTO=none EXTRA_KCONFIG="" CONFIG_ONLY=1\n'
+                'KBUILD_BUILD_USER=kleaf KBUILD_BUILD_HOST=build-host\n'
+                'log() { printf "%s\\n" "$*"; }\n'
+                'die() { printf "::error::%s\\n" "$*" >&2; exit 1; }\n'
+                'configure_uname_suffix() { :; }\n'
+                f'source "{compile_sh}"\n'
+                'make_kernel\n'
+            )
+            proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+            self.assertNotEqual(proc.returncode, 0, "make_kernel must abort when gki_defconfig drops BTF")
+            self.assertIn("CONFIG_DEBUG_INFO_BTF/BTF_MODULES dropped", proc.stderr)
+
+    def test_in_tree_nomount_skips_external_setup(self) -> None:
+        patches_sh = SCRIPTS / "lib" / "patches.sh"
+        if not patches_sh.is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        with tempfile.TemporaryDirectory() as td:
+            kdir = Path(td) / "kernel"
+            rel_d = Path(td) / "release"
+            (kdir / "fs" / "nomount").mkdir(parents=True)
+            rel_d.mkdir(parents=True)
+            script = (
+                f'KERNEL_DIR="{kdir}" RELEASE="{rel_d}"\n'
+                'BUILTIN_NOMOUNT=false ENABLE_NOMOUNT=true NOMOUNT_REF=dev NOMOUNT_REPO=https://invalid.example/nomount\n'
+                'log() { printf "%s\\n" "$*"; }\n'
+                'die() { printf "%s\\n" "$*" >&2; exit 1; }\n'
+                f'source "{patches_sh}"\n'
+                'apply_nomount\n'
+            )
+            proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("in-tree", (rel_d / "nomount-version.txt").read_text(encoding="utf-8"))
+
+    def test_audit_kernel_records_symvers_and_btf_keys(self) -> None:
+        if not (SCRIPTS / "audit_kernel.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        import audit_kernel
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / ".config"
+            sv = Path(td) / "vmlinux.symvers"
+            cfg.write_text(
+                "CONFIG_MODULES=y\nCONFIG_MODVERSIONS=y\nCONFIG_DEBUG_INFO_BTF=y\n"
+                "CONFIG_DEBUG_INFO_BTF_MODULES=y\nCONFIG_MODULE_ALLOW_BTF_MISMATCH=y\nCONFIG_PAHOLE_VERSION=131\n",
+                encoding="utf-8",
+            )
+            sv.write_text("0x12345678\tprintk\tvmlinux\tEXPORT_SYMBOL\n", encoding="utf-8")
+            rep = audit_kernel.build_kernel_audit(config_file=cfg, symvers_path=sv)
+            self.assertEqual(rep["symvers"]["symbols"], 1)
+            self.assertTrue(rep["symvers"]["modversions_active"])
+            self.assertEqual(rep["config"]["tracked"]["DEBUG_INFO_BTF_MODULES"], "y")
+            self.assertEqual(rep["config"]["tracked"]["PAHOLE_VERSION"], "131")
+
+    def test_quality_gate_actions_fail_closed(self) -> None:
+        fin = (ROOT / ".github" / "actions" / "finalize-build" / "action.yml").read_text(encoding="utf-8")
+        pub = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("inputs.job_status == 'success' && 'false'", fin)
+        self.assertIn("if manifests and not gates:", pub)
+        self.assertIn("is not True", pub)
 
     def test_ak3_uninstall_ksu_lkm_removes_ksu_config(self) -> None:
         common = (ROOT / "ak3" / "common.sh").read_text(encoding="utf-8")

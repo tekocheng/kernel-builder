@@ -80,10 +80,11 @@ on:
         type: string
         default: ""
       lto:
-        description: "LTO mode"
+        description: "LTO mode (auto = source default)"
         type: choice
-        default: thin
+        default: auto
         options:
+          - auto
           - thin
           - none
           - full
@@ -197,7 +198,7 @@ jobs:
             nomount="${IN_NOMOUNT:-none}"
             droidspaces="${IN_DROIDSPACES:-false}"
             extra_kconfig="${IN_EXTRA_KCONFIG:-}"
-            lto="${IN_LTO:-thin}"
+            lto="${IN_LTO:-auto}"
             uname_hash="${IN_UNAME_HASH:-true}"
             boot_img="${IN_BOOT_IMG:-false}"
             post_boot_tweaks="${IN_POST_BOOT_TWEAKS:-false}"
@@ -210,7 +211,7 @@ jobs:
             nomount="${VAR_NOMOUNT:-none}"
             droidspaces="${VAR_DROIDSPACES:-false}"
             extra_kconfig="${VAR_EXTRA_KCONFIG:-}"
-            lto="${VAR_LTO:-thin}"
+            lto="${VAR_LTO:-auto}"
             uname_hash="${VAR_UNAME_HASH:-true}"
             boot_img="${VAR_BOOT_IMG:-false}"
             post_boot_tweaks="${VAR_POST_BOOT_TWEAKS:-false}"

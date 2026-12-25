@@ -15,7 +15,7 @@ inputs:
     required: false
     default: "none"
   manager:
-    description: Root manager key (none, kernelsu, kernelsu-next, sukisu-nova, bakasu)
+    description: Root manager key (none, kernelsu, kernelsu-next, sukisu-nova, bakasu, breksu)
     required: false
     default: "none"
   final_stage:
@@ -56,7 +56,6 @@ runs:
         BUILD_STAGE: patch-susfs
         STAGE_MANAGER: ${{ inputs.manager }}
         STAGE_SUSFS: "true"
-        STAGE_MANAGER_BUILTIN_SUSFS: ${{ inputs.manager != 'kernelsu' && inputs.manager != 'ksu' }}
       run: bash scripts/build.sh
 
     - name: Build Kernel

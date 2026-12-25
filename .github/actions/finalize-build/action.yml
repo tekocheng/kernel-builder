@@ -150,7 +150,9 @@ runs:
           if [[ -s release/release-diff.json ]]; then
             qg_args+=(--release-diff release/release-diff.json)
           fi
-          python3 scripts/quality_gate.py "${qg_args[@]}" || true
+          python3 scripts/quality_gate.py "${qg_args[@]}"
+        else
+          echo "passed=false" >> "${GITHUB_OUTPUT}"
         fi
 
     - name: Upload build outputs
@@ -191,5 +193,5 @@ runs:
         TELEGRAM_PROMOTE_ONLY: ${{ inputs.promote_only }}
         RELEASE_TAG: ${{ inputs.release_tag }}
         DEFER_PROMOTE_BUTTON: ${{ inputs.defer_promote_button }}
-        QUALITY_GATE_PASSED: ${{ steps.qgate.outputs.passed || 'true' }}
+        QUALITY_GATE_PASSED: ${{ steps.qgate.outputs.passed || (inputs.job_status == 'success' && 'false' || 'true') }}
       run: bash scripts/notify_telegram.sh

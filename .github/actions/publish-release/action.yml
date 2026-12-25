@@ -141,13 +141,20 @@ runs:
         qgate_failed="$(python3 - "${ARTIFACTS_DIR}" <<'PY'
         import json, sys
         from pathlib import Path
-        for p in Path(sys.argv[1]).rglob("quality-gate.json"):
+        root = Path(sys.argv[1])
+        manifests = list(root.rglob("build-manifest.json")) + list(root.rglob("pzqqt-manifest.json"))
+        gates = list(root.rglob("quality-gate.json"))
+        if manifests and not gates:
+            print("1")
+            raise SystemExit(0)
+        for p in gates:
             try:
-                if json.loads(p.read_text(encoding="utf-8")).get("passed") is False:
+                if json.loads(p.read_text(encoding="utf-8")).get("passed") is not True:
                     print("1")
                     raise SystemExit(0)
             except Exception:
-                pass
+                print("1")
+                raise SystemExit(0)
         print("0")
         PY
         )"

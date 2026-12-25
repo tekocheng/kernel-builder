@@ -2,13 +2,10 @@ name: Build Menu Manager Variant
 description: Builds one root manager variant for the all-in-one menu ZIP
 inputs:
   manager:
-    description: Which root manager to build (kernelsu, kernelsu-next, sukisu-nova, bakasu)
+    description: Which root manager to build (kernelsu, kernelsu-next, sukisu-nova, bakasu, breksu)
     required: true
   susfs:
     description: Turn on SUSFS patches for this build ("true" or "false")
-    required: true
-  builtin_susfs:
-    description: Set to "true" if this manager already ships its own SUSFS bits
     required: true
 runs:
   using: composite
@@ -20,5 +17,4 @@ runs:
         BUILD_STAGE: menu-manager
         STAGE_MANAGER: ${{ inputs.manager }}
         STAGE_SUSFS: ${{ inputs.susfs }}
-        STAGE_MANAGER_BUILTIN_SUSFS: ${{ inputs.builtin_susfs }}
       run: bash scripts/build.sh
