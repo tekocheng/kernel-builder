@@ -131,6 +131,32 @@
     };
   }
 
+  function normalizeSnapshotToolItem(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    if (raw.title && ("version" in raw || "releaseUrl" in raw)) return raw;
+    const rawId = String(raw.id || "").trim().toLowerCase();
+    const rawRepo = String(raw.repo || "").trim().toLowerCase();
+    const matchedFeed = FALLBACK_DIRECTORY_TOOLS.find(
+      (f) => String(f.id || "").toLowerCase() === rawId || String(f.repo || "").toLowerCase() === rawRepo
+    );
+    const feed = matchedFeed
+      ? { ...matchedFeed, title: String(raw.name || matchedFeed.title || raw.repo || raw.id || "Tool"), repo: String(raw.repo || matchedFeed.repo || "") }
+      : { id: String(raw.id || ""), title: String(raw.name || raw.repo || raw.id || "Tool"), repo: String(raw.repo || "") };
+    const release = {
+      tag_name: String(raw.tag || ""),
+      published_at: String(raw.published_at || ""),
+      html_url: String(raw.html_url || ""),
+      assets: Array.isArray(raw.assets)
+        ? raw.assets.map((a) => ({
+            name: a && a.name ? String(a.name) : "",
+            browser_download_url: a && (a.browser_download_url || a.url) ? String(a.browser_download_url || a.url) : "",
+            size: Number((a && a.size) || 0),
+          }))
+        : [],
+    };
+    return formatToolDirectoryCardData(feed, release);
+  }
+
   function createToolsDirectoryController(ctx) {
     let toolsLoaded = false;
     let toolsLoading = false;
@@ -195,7 +221,14 @@
         const rawCache = window.localStorage.getItem(TOOLS_CACHE_KEY);
         if (rawCache) {
           const parsed = JSON.parse(rawCache);
-          if (parsed && parsed.repo === ctx.getRepo() && Array.isArray(parsed.items) && Date.now() - Number(parsed.ts || 0) < TOOLS_CACHE_TTL_MS) {
+          if (
+            parsed &&
+            parsed.repo === ctx.getRepo() &&
+            Array.isArray(parsed.items) &&
+            parsed.items.length > 0 &&
+            parsed.items.every((i) => i && typeof i.title === "string" && i.title.length > 0) &&
+            Date.now() - Number(parsed.ts || 0) < TOOLS_CACHE_TTL_MS
+          ) {
             renderToolsDirectoryCards(parsed.items, parsed.updatedIso || "");
             toolsLoaded = true;
             return;
@@ -216,18 +249,21 @@
           if (snapResp.ok) {
             const snap = await snapResp.json();
             if (snap && Array.isArray(snap.items) && snap.items.length > 0) {
-              const updatedIso = String(snap.updated_at || new Date().toISOString());
-              renderToolsDirectoryCards(snap.items, updatedIso);
-              toolsLoaded = true;
-              try {
-                window.localStorage.setItem(
-                  TOOLS_CACHE_KEY,
-                  JSON.stringify({ repo: ctx.getRepo(), ts: Date.now(), updatedIso, items: snap.items })
-                );
-              } catch {
-                // ignore storage errors
+              const normalizedItems = snap.items.map(normalizeSnapshotToolItem).filter(Boolean);
+              if (normalizedItems.length > 0) {
+                const updatedIso = String(snap.updated_at || new Date().toISOString());
+                renderToolsDirectoryCards(normalizedItems, updatedIso);
+                toolsLoaded = true;
+                try {
+                  window.localStorage.setItem(
+                    TOOLS_CACHE_KEY,
+                    JSON.stringify({ repo: ctx.getRepo(), ts: Date.now(), updatedIso, items: normalizedItems })
+                  );
+                } catch {
+                  // ignore storage errors
+                }
+                return;
               }
-              return;
             }
           }
         } catch {
@@ -350,6 +386,7 @@
     _stripInlineRegexFlags,
     pickToolDownloadAsset,
     formatToolDirectoryCardData,
+    normalizeSnapshotToolItem,
     createToolsDirectoryController,
   };
 });

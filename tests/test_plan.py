@@ -429,7 +429,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(rows[0]["source"], "aospa-shadedark")
         self.assertEqual(rows[0]["manager"], "kernelsu,kernelsu-next,sukisu-nova")
         # The toolchain name and id for the cache come with every row
-        self.assertEqual(sorted(rows[0]), ["manager", "source", "toolchain", "toolchain_id"])
+        self.assertEqual(sorted(rows[0]), ["lto", "manager", "source", "toolchain", "toolchain_id"])
 
     def test_other_scopes_keep_the_none_manager(self) -> None:
         for scope in ("image-only", "full"):

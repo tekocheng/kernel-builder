@@ -457,6 +457,104 @@ class PonytailAuditFixesTests(unittest.TestCase):
         self.assertEqual(prune_releases._normalize_variant_token("bre"), "breksu")
         self.assertEqual(prune_releases._normalize_variant_token("baka"), "bakasu")
 
+    def test_dispatch_reproduce_accepts_lto_auto_and_rejects_zero_checkboxes(self) -> None:
+        if not (SCRIPTS / "dispatch_reproduce.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        import dispatch_reproduce
+
+        with tempfile.TemporaryDirectory() as td:
+            repro = Path(td) / "repro.json"
+            repro.write_text(json.dumps({
+                "workflow": "build-aosp.yml",
+                "inputs": {"kernel_source": "bianca", "build_kernelsu": "true", "lto": "thin"},
+            }), encoding="utf-8")
+            rc = dispatch_reproduce.main([
+                "--repository", "tekocheng/kernel-builder",
+                "--reproduce-file", str(repro),
+                "--override-lto", "auto",
+                "--dry-run",
+            ])
+            self.assertEqual(rc, 0)
+
+        with self.assertRaises(SystemExit):
+            dispatch_reproduce.filter_and_apply_overrides(
+                "build-custom.yml",
+                {"build_kernelsu": "true"},
+                workflows_dir=ROOT / ".github" / "workflows",
+                override_manager="breksu",
+            )
+
+    def test_plan_matrix_resolves_lto_auto_for_bianca(self) -> None:
+        if not (SCRIPTS / "plan.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+        import plan
+
+        with tempfile.TemporaryDirectory() as td:
+            gh_out = Path(td) / "gh_out.txt"
+            buf = io.StringIO()
+            args = SimpleNamespace(
+                device="marble",
+                kernel_source="bianca",
+                source_ref="",
+                custom_type="manifest",
+                custom_source="",
+                custom_path="",
+                manager="kernelsu",
+                manager_ref="",
+                toolchain="auto",
+                lto="auto",
+                build_scope="image-only",
+                github_output=str(gh_out),
+            )
+            with redirect_stdout(buf):
+                plan.emit_matrix(args)
+            rows = json.loads(buf.getvalue())["include"]
+            self.assertEqual(rows[0]["lto"], "none")
+            self.assertIn("lto=none\n", gh_out.read_text(encoding="utf-8"))
+
+    def test_preflight_susfs_stable_fails_on_unpinned_branch(self) -> None:
+        if not (SCRIPTS / "preflight_check.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        import preflight_check
+
+        patch_cfg = {
+            "susfs": {
+                "repo": "https://gitlab.com/simonpunk/susfs4ksu.git",
+                "channels": {"stable": {"refs": {"gki-android12-5.10": "abc123"}}},
+            }
+        }
+        with self.assertRaises(ValueError):
+            preflight_check._resolve_susfs_spec(patch_cfg, "stable", "gki-android15-6.6")
+
+    def test_tools_directory_normalizes_static_snapshot_and_hub_filters(self) -> None:
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        script = (
+            "const fs = require('fs');\n"
+            "const tools = require('./docs/js/tools_directory.js');\n"
+            "const metrics = require('./docs/js/metrics.js');\n"
+            "const snap = JSON.parse(fs.readFileSync('./docs/data/tools-releases.json', 'utf8'));\n"
+            "const ksuRaw = snap.items.find(i => i.id === 'kernelsu');\n"
+            "const card = tools.normalizeSnapshotToolItem(ksuRaw);\n"
+            "if (!card || card.title !== 'KernelSU' || !card.version || !card.downloadUrl || !card.releaseUrl) {\n"
+            "  throw new Error('Bad normalized card: ' + JSON.stringify(card));\n"
+            "}\n"
+            "metrics.initMetricsCore({ SOURCES: ['All', 'AOSPA LKM', 'Bianca Project'], classifySourceText: () => 'lkm', matchSource: (h, s) => s === 'AOSPA LKM' });\n"
+            "const lbl = metrics.detectReleaseSourceLabel({ body: '' }, { source: 'bianca' });\n"
+            "if (lbl !== 'Bianca Project') throw new Error('Wrong metrics label: ' + lbl);\n"
+            "const appSrc = fs.readFileSync('./docs/app.js', 'utf8');\n"
+            "if (!appSrc.includes('if (mgr === \"Menu\") return h.includes(\"menu\") || h.includes(\"image-menu\");')) {\n"
+            "  throw new Error('Menu filter not using lowercased h');\n"
+            "}\n"
+        )
+        proc = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

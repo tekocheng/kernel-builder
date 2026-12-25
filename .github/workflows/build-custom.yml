@@ -195,6 +195,7 @@ jobs:
           CUSTOM_PATH: ${{ inputs.custom_path }}
           MANAGER_REF: ${{ inputs.manager_ref }}
           TOOLCHAIN: ${{ inputs.toolchain }}
+          LTO: ${{ inputs.lto }}
           BUILD_SCOPE: ${{ inputs.build_scope }}
         run: bash scripts/build.sh
 
@@ -205,7 +206,7 @@ jobs:
           source: custom
           manager: ${{ env.MANAGER }}
           build_scope: ${{ inputs.build_scope }}
-          lto: ${{ inputs.lto }}
+          lto: ${{ steps.gen.outputs.lto || inputs.lto }}
           toolchain: ${{ steps.gen.outputs.toolchain }}
           susfs: ${{ inputs.susfs }}
           nomount: ${{ inputs.nomount }}
@@ -272,7 +273,7 @@ jobs:
       - name: Configure runner resources
         uses: ./.github/actions/runner-setup
         with:
-          lto: ${{ inputs.lto }}
+          lto: ${{ matrix.lto || inputs.lto }}
           build_scope: ${{ inputs.build_scope }}
           config: config/runner.json
 

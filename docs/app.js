@@ -195,7 +195,7 @@
     if (mgr === "SukiSU") return h.includes("sukisu");
     if (mgr === "BakaSU") return h.includes("bakasu");
     if (mgr === "BreKSU") return h.includes("breksu");
-    if (mgr === "Menu") return haystack.includes("menu") || haystack.includes("image-menu");
+    if (mgr === "Menu") return h.includes("menu") || h.includes("image-menu");
     return true;
   }
 

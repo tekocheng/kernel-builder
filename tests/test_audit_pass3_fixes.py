@@ -112,8 +112,10 @@ console.log(JSON.stringify(out));
                 },
             }
         }
-        _, _, ref_other = preflight_check._resolve_susfs_spec(patch_cfg, "stable", "gki-android15-6.6")
-        self.assertEqual(ref_other, "")
+        with self.assertRaises(ValueError):
+            preflight_check._resolve_susfs_spec(patch_cfg, "stable", "gki-android15-6.6")
+        _, _, ref_510_pf = preflight_check._resolve_susfs_spec(patch_cfg, "stable", "gki-android12-5.10")
+        self.assertEqual(ref_510_pf, "510deadbeef")
         _, ref_510, ksu_510 = susfs_sandbox._resolve_susfs_ref(
             patch_cfg, branch="gki-android12-5.10", channel="stable", susfs_ref_override=""
         )

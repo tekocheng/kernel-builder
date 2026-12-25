@@ -227,6 +227,7 @@ jobs:
         env:
           CHECK_OUTCOME: ${{ steps.check.outcome }}
           RESOLVED_TOOLCHAIN: ${{ steps.plan.outputs.toolchain }}
+          RESOLVED_LTO: ${{ steps.plan.outputs.lto }}
         run: |
           python3 scripts/summarize_dry_run.py \
             --record-result \
@@ -239,7 +240,7 @@ jobs:
             --droidspaces "${ENABLE_DROIDSPACES}" \
             --extra-kconfig "${EXTRA_KCONFIG}" \
             --toolchain "${RESOLVED_TOOLCHAIN:-${TOOLCHAIN}}" \
-            --lto "${LTO}" \
+            --lto "${RESOLVED_LTO:-${LTO}}" \
             --outcome "${CHECK_OUTCOME}"
 
       - name: Upload dry-run report

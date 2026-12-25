@@ -78,6 +78,7 @@
     "aospa-lkm": "AOSPA LKM",
     evolutionx: "Evolution X",
     pixelos: "PixelOS",
+    bianca: "Bianca Project",
     lineage: "LineageOS",
     crdroid: "crDroid",
     infinityx: "InfinityX",
