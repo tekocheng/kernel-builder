@@ -54,6 +54,7 @@ on:
           - kernelsu-next
           - sukisu-nova
           - bakasu
+          - breksu
       susfs:
         description: "SUSFS channel (stable recommended for unattended builds)"
         type: choice

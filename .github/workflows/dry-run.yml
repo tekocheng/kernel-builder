@@ -42,6 +42,7 @@ on:
           - kernelsu-next
           - sukisu-nova
           - bakasu
+          - breksu
       manager_ref:
         description: "Optional manager branch, tag, or commit override"
         type: string

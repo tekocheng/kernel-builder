@@ -57,5 +57,16 @@
     "setup": "kernel/setup.sh",
     "susfs": true,
     "notes": "Official main already contains manager-side KSU_SUSFS."
+  },
+  "breksu": {
+    "aliases": [
+      "bre"
+    ],
+    "display": "BreKSU",
+    "repo": "rrr333nnn333/BreKSU",
+    "ref": "main",
+    "setup": "kernel/setup.sh",
+    "susfs": true,
+    "notes": "Official KernelSU-based fork (rrr333nnn333/BreKSU). SUSFS applies the kernel patch plus 10_enable_susfs_for_ksu.patch."
   }
 }

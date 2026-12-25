@@ -11,7 +11,7 @@ on:
         type: string
         default: "aospa-shadedark"
       manager:
-        description: "Root manager key (kernelsu, kernelsu-next, sukisu-nova, bakasu)"
+        description: "Root manager key (kernelsu, kernelsu-next, sukisu-nova, bakasu, breksu)"
         type: string
         default: "kernelsu"
       susfs:

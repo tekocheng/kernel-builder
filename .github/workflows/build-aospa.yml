@@ -32,6 +32,10 @@ on:
         description: "Build BakaSU"
         type: boolean
         default: false
+      build_breksu:
+        description: "Build BreKSU"
+        type: boolean
+        default: false
       manager_ref:
         description: "Manager branch, tag, or commit for all picked managers (leave blank for preset default)"
         type: string
@@ -149,6 +153,7 @@ jobs:
           BUILD_KERNELSU_NEXT: ${{ inputs.build_kernelsu_next }}
           BUILD_SUKISU_NOVA: ${{ inputs.build_sukisu_nova }}
           BUILD_BAKASU: ${{ inputs.build_bakasu }}
+          BUILD_BREKSU: ${{ inputs.build_breksu }}
         run: python3 scripts/plan.py normalize-managers --github-env "${GITHUB_ENV}"
 
       - name: Warn on full LTO in image-menu mode

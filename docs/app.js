@@ -1,7 +1,7 @@
 // KerneLab frontend logic (zero-backend GitHub Pages portal).
 ((root) => {
   const SOURCES = ["All", "AOSPA", "AOSPA LKM", "Bianca Project", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Lunaris", "Bouquet", "Melt", "Custom"];
-  const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "Menu"];
+  const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "BreKSU", "Menu"];
   const IGNORED_TAGS = new Set(["melt-seed", "telegram-channel-state", "telegram-news-state"]);
 
   const FALLBACK_DEVICES = ["marble"];
@@ -194,6 +194,7 @@
     }
     if (mgr === "SukiSU") return h.includes("sukisu");
     if (mgr === "BakaSU") return h.includes("bakasu");
+    if (mgr === "BreKSU") return haystack.includes("breksu") || haystack.includes("bre");
     if (mgr === "Menu") return haystack.includes("menu") || haystack.includes("image-menu");
     return true;
   }
@@ -288,6 +289,7 @@
       add("build_kernelsu_next", mgr === "kernelsu-next" ? "true" : "false");
       add("build_sukisu_nova", mgr === "sukisu-nova" ? "true" : "false");
       add("build_bakasu", mgr === "bakasu" ? "true" : "false");
+      add("build_breksu", mgr === "breksu" ? "true" : "false");
       add("susfs", opts.susfs || "latest");
       add("nomount", opts.nomount || "none");
       if (opts.droidspaces) add("droidspaces", "true");
@@ -308,6 +310,7 @@
       add("build_kernelsu_next", mgr === "kernelsu-next" ? "true" : "false");
       add("build_sukisu_nova", mgr === "sukisu-nova" ? "true" : "false");
       add("build_bakasu", mgr === "bakasu" ? "true" : "false");
+      add("build_breksu", mgr === "breksu" ? "true" : "false");
       add("susfs", opts.susfs || "latest");
       add("nomount", opts.nomount || "none");
       if (opts.droidspaces) add("droidspaces", "true");
