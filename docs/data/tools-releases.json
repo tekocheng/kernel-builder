@@ -1,0 +1,326 @@
+{
+  "v": 1,
+  "updated_at": "2026-12-25T12:26:05Z",
+  "items": [
+    {
+      "id": "llvm",
+      "name": "llvm-project",
+      "repo": "llvm/llvm-project",
+      "category": "Tools",
+      "tag": "llvmorg-23.1.8",
+      "published_at": "2026-12-15T12:17:35Z",
+      "html_url": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8",
+      "prerelease": false,
+      "assets": []
+    },
+    {
+      "id": "kernelsu",
+      "name": "KernelSU",
+      "repo": "tiann/KernelSU",
+      "category": "Tools",
+      "tag": "v3.3.2",
+      "published_at": "2026-12-12T11:05:56Z",
+      "html_url": "https://github.com/tiann/KernelSU/releases/tag/v3.3.2",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "KernelSU_v3.3.2_32767-release.apk",
+          "url": "https://github.com/tiann/KernelSU/releases/download/v3.3.2/KernelSU_v3.3.2_32767-release.apk",
+          "size": 14877611
+        }
+      ]
+    },
+    {
+      "id": "kernelsu-next",
+      "name": "KernelSU-Next",
+      "repo": "KernelSU-Next/KernelSU-Next",
+      "category": "Tools",
+      "tag": "v3.4.2",
+      "published_at": "2026-10-13T22:00:10Z",
+      "html_url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.2",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "KernelSU_Next_v3.4.2-spoofed_33355-release.apk",
+          "url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.4.2/KernelSU_Next_v3.4.2-spoofed_33355-release.apk",
+          "size": 16684355
+        },
+        {
+          "name": "KernelSU_Next_v3.4.2_33355-release.apk",
+          "url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.4.2/KernelSU_Next_v3.4.2_33355-release.apk",
+          "size": 16682167
+        }
+      ]
+    },
+    {
+      "id": "sukisu-nova",
+      "name": "SukiSU-Nova",
+      "repo": "SukiSU-Nova/SukiSU-Nova",
+      "category": "Tools",
+      "tag": "v3.0.0",
+      "published_at": "2026-11-15T17:07:46Z",
+      "html_url": "https://github.com/SukiSU-Nova/SukiSU-Nova/releases/tag/v3.0.0",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "SukiSU_Nova_v3.0.0_35000-arm64-v8a-release.apk",
+          "url": "https://github.com/SukiSU-Nova/SukiSU-Nova/releases/download/v3.0.0/SukiSU_Nova_v3.0.0_35000-arm64-v8a-release.apk",
+          "size": 12016450
+        },
+        {
+          "name": "SukiSU_Nova_v3.0.0_35000-armeabi-v7a-release.apk",
+          "url": "https://github.com/SukiSU-Nova/SukiSU-Nova/releases/download/v3.0.0/SukiSU_Nova_v3.0.0_35000-armeabi-v7a-release.apk",
+          "size": 9554687
+        },
+        {
+          "name": "SukiSU_Nova_v3.0.0_35000-riscv64-release.apk",
+          "url": "https://github.com/SukiSU-Nova/SukiSU-Nova/releases/download/v3.0.0/SukiSU_Nova_v3.0.0_35000-riscv64-release.apk",
+          "size": 9784051
+        },
+        {
+          "name": "SukiSU_Nova_v3.0.0_35000-x86_64-release.apk",
+          "url": "https://github.com/SukiSU-Nova/SukiSU-Nova/releases/download/v3.0.0/SukiSU_Nova_v3.0.0_35000-x86_64-release.apk",
+          "size": 11201264
+        }
+      ]
+    },
+    {
+      "id": "bakasu",
+      "name": "BakaSU",
+      "repo": "Baka-SU/BakaSU",
+      "category": "Tools",
+      "tag": "v1.0.0",
+      "published_at": "2026-12-19T15:24:29Z",
+      "html_url": "https://github.com/Baka-SU/BakaSU/releases/tag/v1.0.0",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "BakaSU_v1.0.0_35341-arm64-v8a-release.apk",
+          "url": "https://github.com/Baka-SU/BakaSU/releases/download/v1.0.0/BakaSU_v1.0.0_35341-arm64-v8a-release.apk",
+          "size": 11162056
+        },
+        {
+          "name": "BakaSU_v1.0.0_35341-armeabi-v7a-release.apk",
+          "url": "https://github.com/Baka-SU/BakaSU/releases/download/v1.0.0/BakaSU_v1.0.0_35341-armeabi-v7a-release.apk",
+          "size": 10629586
+        },
+        {
+          "name": "BakaSU_v1.0.0_35341-riscv64-release.apk",
+          "url": "https://github.com/Baka-SU/BakaSU/releases/download/v1.0.0/BakaSU_v1.0.0_35341-riscv64-release.apk",
+          "size": 9474320
+        },
+        {
+          "name": "BakaSU_v1.0.0_35341-universal-release.apk",
+          "url": "https://github.com/Baka-SU/BakaSU/releases/download/v1.0.0/BakaSU_v1.0.0_35341-universal-release.apk",
+          "size": 22513068
+        }
+      ]
+    },
+    {
+      "id": "nomount",
+      "name": "nomount",
+      "repo": "maxsteeel/nomount",
+      "category": "Tools",
+      "tag": "v2.4.0",
+      "published_at": "2026-12-17T23:54:38Z",
+      "html_url": "https://github.com/maxsteeel/nomount/releases/tag/v2.4.0",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "NoMount-v2.4.0-release-875.zip",
+          "url": "https://github.com/maxsteeel/nomount/releases/download/v2.4.0/NoMount-v2.4.0-release-875.zip",
+          "size": 749216
+        }
+      ]
+    },
+    {
+      "id": "droidspaces",
+      "name": "Droidspaces-OSS",
+      "repo": "ravindu644/Droidspaces-OSS",
+      "category": "Tools",
+      "tag": "v7.6.0",
+      "published_at": "2026-12-16T09:11:54Z",
+      "html_url": "https://github.com/ravindu644/Droidspaces-OSS/releases/tag/v7.6.0",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "Droidspaces-universal-v7.6.0.apk",
+          "url": "https://github.com/ravindu644/Droidspaces-OSS/releases/download/v7.6.0/Droidspaces-universal-v7.6.0.apk",
+          "size": 7583052
+        }
+      ]
+    },
+    {
+      "id": "rezygisk",
+      "name": "ReZygisk",
+      "repo": "PerformanC/ReZygisk",
+      "category": "Tools",
+      "tag": "v1.0.0",
+      "published_at": "2026-05-10T23:08:58Z",
+      "html_url": "https://github.com/PerformanC/ReZygisk/releases/tag/v1.0.0",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "ReZygisk-v1.0.0-debug.zip",
+          "url": "https://github.com/PerformanC/ReZygisk/releases/download/v1.0.0/ReZygisk-v1.0.0-debug.zip",
+          "size": 724828
+        },
+        {
+          "name": "ReZygisk-v1.0.0-release.zip",
+          "url": "https://github.com/PerformanC/ReZygisk/releases/download/v1.0.0/ReZygisk-v1.0.0-release.zip",
+          "size": 506334
+        }
+      ]
+    },
+    {
+      "id": "playintegrityfork",
+      "name": "PlayIntegrityFork",
+      "repo": "osm0sis/PlayIntegrityFork",
+      "category": "Tools",
+      "tag": "v19",
+      "published_at": "2026-11-03T02:01:41Z",
+      "html_url": "https://github.com/osm0sis/PlayIntegrityFork/releases/tag/v19",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "PlayIntegrityFork-v19.zip",
+          "url": "https://github.com/osm0sis/PlayIntegrityFork/releases/download/v19/PlayIntegrityFork-v19.zip",
+          "size": 341951
+        }
+      ]
+    },
+    {
+      "id": "magisk",
+      "name": "Magisk",
+      "repo": "topjohnwu/Magisk",
+      "category": "Tools",
+      "tag": "v31.1",
+      "published_at": "2026-10-25T02:03:45Z",
+      "html_url": "https://github.com/topjohnwu/Magisk/releases/tag/v31.1",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "app-debug.apk",
+          "url": "https://github.com/topjohnwu/Magisk/releases/download/v31.1/app-debug.apk",
+          "size": 37034525
+        },
+        {
+          "name": "Magisk-v31.1.apk",
+          "url": "https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk",
+          "size": 10679283
+        }
+      ]
+    },
+    {
+      "id": "apatch",
+      "name": "APatch",
+      "repo": "bmax121/APatch",
+      "category": "Tools",
+      "tag": "11307",
+      "published_at": "2026-12-09T19:33:42Z",
+      "html_url": "https://github.com/bmax121/APatch/releases/tag/11307",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "APatch_11307_6ccd02f_HEAD-release-signed.apk",
+          "url": "https://github.com/bmax121/APatch/releases/download/11307/APatch_11307_6ccd02f_HEAD-release-signed.apk",
+          "size": 7415690
+        }
+      ]
+    },
+    {
+      "id": "zygisk-next",
+      "name": "ZygiskNext",
+      "repo": "Dr-TSNG/ZygiskNext",
+      "category": "Tools",
+      "tag": "v1.5.3",
+      "published_at": "2026-11-07T16:32:11Z",
+      "html_url": "https://github.com/Dr-TSNG/ZygiskNext/releases/tag/v1.5.3",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "Zygisk-Next-1.5.3-880-22a1bf5-release.zip",
+          "url": "https://github.com/Dr-TSNG/ZygiskNext/releases/download/v1.5.3/Zygisk-Next-1.5.3-880-22a1bf5-release.zip",
+          "size": 6638473
+        }
+      ]
+    },
+    {
+      "id": "brene",
+      "name": "BRENE",
+      "repo": "rrr333nnn333/BRENE",
+      "category": "Tools",
+      "tag": "v0.0.79",
+      "published_at": "2026-12-21T14:37:10Z",
+      "html_url": "https://github.com/rrr333nnn333/BRENE/releases/tag/v0.0.79",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "BRENE-v0.0.79.zip",
+          "url": "https://github.com/rrr333nnn333/BRENE/releases/download/v0.0.79/BRENE-v0.0.79.zip",
+          "size": 122813
+        }
+      ]
+    },
+    {
+      "id": "morphe-manager",
+      "name": "morphe-manager",
+      "repo": "morpheapp/morphe-manager",
+      "category": "Tools",
+      "tag": "v2.12.0",
+      "published_at": "2026-12-20T12:11:44Z",
+      "html_url": "https://github.com/MorpheApp/morphe-manager/releases/tag/v2.12.0",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "morphe-manager-2.12.0.apk",
+          "url": "https://github.com/MorpheApp/morphe-manager/releases/download/v2.12.0/morphe-manager-2.12.0.apk",
+          "size": 48208314
+        }
+      ]
+    },
+    {
+      "id": "morphe-patches",
+      "name": "morphe-patches",
+      "repo": "morpheapp/morphe-patches",
+      "category": "Tools",
+      "tag": "v2.7.0",
+      "published_at": "2026-12-22T10:31:41Z",
+      "html_url": "https://github.com/MorpheApp/morphe-patches/releases/tag/v2.7.0",
+      "prerelease": false,
+      "assets": []
+    },
+    {
+      "id": "microg-re",
+      "name": "MicroG-RE",
+      "repo": "morpheapp/MicroG-RE",
+      "category": "Tools",
+      "tag": "8.0.0",
+      "published_at": "2026-12-25T12:18:22Z",
+      "html_url": "https://github.com/MorpheApp/MicroG-RE/releases/tag/8.0.0",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "microg-8.0.0-icon-arm64-v8a.apk",
+          "url": "https://github.com/MorpheApp/MicroG-RE/releases/download/8.0.0/microg-8.0.0-icon-arm64-v8a.apk",
+          "size": 47358705
+        },
+        {
+          "name": "microg-8.0.0-icon-armeabi-v7a.apk",
+          "url": "https://github.com/MorpheApp/MicroG-RE/releases/download/8.0.0/microg-8.0.0-icon-armeabi-v7a.apk",
+          "size": 45126401
+        },
+        {
+          "name": "microg-8.0.0-noicon-arm64-v8a.apk",
+          "url": "https://github.com/MorpheApp/MicroG-RE/releases/download/8.0.0/microg-8.0.0-noicon-arm64-v8a.apk",
+          "size": 47358705
+        },
+        {
+          "name": "microg-8.0.0-noicon-armeabi-v7a.apk",
+          "url": "https://github.com/MorpheApp/MicroG-RE/releases/download/8.0.0/microg-8.0.0-noicon-armeabi-v7a.apk",
+          "size": 45126401
+        }
+      ]
+    }
+  ]
+}
