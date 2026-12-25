@@ -420,6 +420,43 @@ class PonytailAuditFixesTests(unittest.TestCase):
         self.assertIn('exists ksu_config', common)
         self.assertIn('rm ksu_config', common)
 
+    def test_yank_release_saves_posts_by_tag_and_respects_topic_id(self) -> None:
+        if not (SCRIPTS / "channel_mgr" / "handlers.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        from channel_mgr import handlers as ch_handlers
+        from channel_mgr.store import LocalFileStateStore
+
+        with tempfile.TemporaryDirectory() as td:
+            st_file = Path(td) / "state.json"
+            rel_file = Path(td) / "rel.json"
+            rel_file.write_text(json.dumps({"id": 7, "tag_name": "marble-r1", "name": "R1", "body": "ok"}), encoding="utf-8")
+            st_file.write_text(json.dumps({
+                "v": 1,
+                "targets": {
+                    "-1001:12": {"chat_id": "-1001", "topic_id": "12", "slots": {"s1": {"tag": "marble-r1"}}},
+                    "-1001:34": {"chat_id": "-1001", "topic_id": "34", "slots": {"s1": {"tag": "marble-r1"}}},
+                },
+                "posts_by_tag": {"marble-r1": [{"chat_id": "-1001", "message_id": 9}], "marble-old": [{"chat_id": "-1001", "message_id": 5}]},
+            }), encoding="utf-8")
+            store = LocalFileStateStore(st_file, release_json_path=rel_file)
+            ch_handlers.handle_yank_release(store, tag="marble-r1", chat_id="-1001", topic_id="12")
+            saved = store.load()
+            self.assertNotIn("s1", saved["targets"]["-1001:12"]["slots"])
+            self.assertIn("s1", saved["targets"]["-1001:34"]["slots"])
+            self.assertNotIn("marble-r1", saved["posts_by_tag"])
+
+            rel_file.write_text(json.dumps({"id": 8, "tag_name": "marble-old", "name": "Old", "body": "ok"}), encoding="utf-8")
+            ch_handlers.handle_yank_release(store, tag="marble-old")
+            self.assertNotIn("marble-old", store.load()["posts_by_tag"])
+
+    def test_prune_releases_normalizes_bre_and_baka_aliases(self) -> None:
+        if not (SCRIPTS / "prune_releases.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        import prune_releases
+
+        self.assertEqual(prune_releases._normalize_variant_token("bre"), "breksu")
+        self.assertEqual(prune_releases._normalize_variant_token("baka"), "bakasu")
+
 
 if __name__ == "__main__":
     unittest.main()
