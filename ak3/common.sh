@@ -1179,6 +1179,9 @@ _ak3_uninstall_ksu_lkm() {
     if "$mb" cpio "$cpio" "exists .backup/.ksud" >/dev/null 2>&1; then
       "$mb" cpio "$cpio" "rm .backup/.ksud" >/dev/null 2>&1 || true
     fi
+    if "$mb" cpio "$cpio" "exists ksu_config" >/dev/null 2>&1; then
+      "$mb" cpio "$cpio" "rm ksu_config" >/dev/null 2>&1 || true
+    fi
   fi
   return "$rc"
 }

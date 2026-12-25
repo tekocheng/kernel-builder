@@ -13,6 +13,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
+if SCRIPTS.is_dir() and str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 
 
 class PonytailAuditFixesTests(unittest.TestCase):
@@ -234,6 +236,21 @@ class PonytailAuditFixesTests(unittest.TestCase):
                 rc_ok = cpc.main(["--patches-dir", str(ROOT / "patches"), "--sources", str(ROOT / "config" / "sources.json")])
         self.assertEqual(rc_ok, 0)
         self.assertNotIn("::error::", buf_ok.getvalue())
+
+    def test_dwarves_and_btf_kmi_guard_present(self) -> None:
+        common_sh = SCRIPTS / "lib" / "common.sh"
+        compile_sh = SCRIPTS / "lib" / "compile.sh"
+        if not common_sh.is_file() or not compile_sh.is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        self.assertIn("dwarves", common_sh.read_text(encoding="utf-8"))
+        ctext = compile_sh.read_text(encoding="utf-8")
+        self.assertIn('want_btf="true"', ctext)
+        self.assertIn("CONFIG_DEBUG_INFO_BTF_MODULES=y", ctext)
+
+    def test_ak3_uninstall_ksu_lkm_removes_ksu_config(self) -> None:
+        common = (ROOT / "ak3" / "common.sh").read_text(encoding="utf-8")
+        self.assertIn('exists ksu_config', common)
+        self.assertIn('rm ksu_config', common)
 
 
 if __name__ == "__main__":
