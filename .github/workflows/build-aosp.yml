@@ -85,8 +85,9 @@ on:
           - android-r510928
           - android-r596125
           - android-r614150
+          - alchemist-24
           - llvm-23.1.8
-          - llvm-slim-23.1.7
+          - llvm-slim-23.1.8
       lto:
         description: "LTO mode (thin is safest; full needs ~30 GB RAM+swap and takes much longer)"
         type: choice

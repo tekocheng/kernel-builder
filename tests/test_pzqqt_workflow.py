@@ -68,8 +68,8 @@ class PzqqtWorkflowTests(unittest.TestCase):
         toolchains = json.loads((ROOT / "config" / "toolchains.json").read_text(encoding="utf-8"))
         runner = json.loads((ROOT / "config" / "runner.json").read_text(encoding="utf-8"))
         self.assertEqual(
-            toolchains["llvm-slim-23.1.7"]["sha256"],
-            "2b55a30e714fb04e5e54d4952c14942eec8f1af5885bcd119ef32276d2200d72",
+            toolchains["llvm-slim-23.1.8"]["sha256"],
+            "ef4a96c6c9efecfd76c628c7a49c2c46190a1f00446520afb6a2fb975059a9fd",
         )
         self.assertEqual(
             runner["hdiffpatch"]["sha256"],
@@ -163,7 +163,7 @@ class PzqqtWorkflowTests(unittest.TestCase):
                 "GITHUB_OUTPUT": str(gh_out),
                 "GITHUB_ENV": str(gh_env),
                 "GITHUB_REPOSITORY": "tekocheng/kernel-builder",
-                "INPUT_TOOLCHAIN": "llvm-slim-23.1.7",
+                "INPUT_TOOLCHAIN": "llvm-slim-23.1.8",
                 "INPUT_KSU_REPO": "tiann/KernelSU",
                 "INPUT_KSU_REF": "main",
                 "INPUT_SUSFS": "latest",
@@ -181,7 +181,7 @@ class PzqqtWorkflowTests(unittest.TestCase):
             self.assertIn("ak3_repo=Pzqqt/AnyKernel3", out_bouquet)
             self.assertIn("ak3_ref=Marble-Bouquet", out_bouquet)
             self.assertIn("custom_localversion=-MyBouquet", out_bouquet)
-            self.assertIn("toolchain=llvm-slim-23.1.7", out_bouquet)
+            self.assertIn("toolchain=llvm-slim-23.1.8", out_bouquet)
 
             # Stub python3 for prepare_marble_melt.py so Melt resolve runs offline
             # while verifying --seed-tag melt-seed and --seed-only are passed.
@@ -224,7 +224,7 @@ class PzqqtWorkflowTests(unittest.TestCase):
             self.assertIn("melt_ak3_mode=marble-melt", out_melt)
             self.assertIn(f"melt_release_zip_url={seed_url}", out_melt)
             self.assertIn("custom_localversion=-MyMelt", out_melt)
-            self.assertIn("toolchain=llvm-slim-23.1.7", out_melt)
+            self.assertIn("toolchain=llvm-slim-23.1.8", out_melt)
 
     def test_pzqqt_ci_resolve_pins_susfs_ksu_ref_during_reproduce_replay(self) -> None:
         patch_cfg = json.loads((ROOT / "config" / "patch.json").read_text(encoding="utf-8"))
@@ -245,7 +245,7 @@ class PzqqtWorkflowTests(unittest.TestCase):
                 "GITHUB_ENV": str(gh_env),
                 "GITHUB_REPOSITORY": "tekocheng/kernel-builder",
                 "INPUT_VARIANT": "bouquet",
-                "INPUT_TOOLCHAIN": "llvm-slim-23.1.7",
+                "INPUT_TOOLCHAIN": "llvm-slim-23.1.8",
                 "INPUT_KSU_REPO": "tiann/KernelSU",
                 "INPUT_KSU_REF": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                 "INPUT_SUSFS": "stable",
@@ -469,7 +469,7 @@ class PzqqtWorkflowTests(unittest.TestCase):
                 "GITHUB_ENV": str(gh_env),
                 "GITHUB_REPOSITORY": "tekocheng/kernel-builder",
                 "INPUT_VARIANT": "bouquet",
-                "INPUT_TOOLCHAIN": "llvm-slim-23.1.7",
+                "INPUT_TOOLCHAIN": "llvm-slim-23.1.8",
                 "INPUT_KSU_REPO": "tiann/KernelSU",
                 "INPUT_SUSFS": "stable",
             }

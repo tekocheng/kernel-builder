@@ -272,14 +272,14 @@
           rom: "Pzqqt Bouquet (AOSP, modules + DTB)",
           repo: "Pzqqt/android_kernel_xiaomi_marble",
           ref: "bouquet_ci",
-          toolchain: "llvm-slim-23.1.7",
+          toolchain: "llvm-slim-23.1.8",
         },
         melt: {
           display: "Melt",
           rom: "Pzqqt Melt (HyperOS, modules + DTB / menu)",
           repo: "Pzqqt/android_kernel_xiaomi_marble",
           ref: "melt-rebase-4LazyGoogle",
-          toolchain: "llvm-slim-23.1.7",
+          toolchain: "llvm-slim-23.1.8",
         },
       };
 

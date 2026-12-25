@@ -41,8 +41,8 @@ class MatrixToolchainTests(unittest.TestCase):
             self.assertRegex(row["toolchain_id"], r"^[0-9a-f]{12}$")
 
     def test_a_chosen_toolchain_wins_over_auto(self) -> None:
-        row = rows(toolchain="llvm-slim-23.1.7")[0]
-        self.assertEqual(row["toolchain"], "llvm-slim-23.1.7")
+        row = rows(toolchain="llvm-slim-23.1.8")[0]
+        self.assertEqual(row["toolchain"], "llvm-slim-23.1.8")
 
     def test_the_id_follows_the_download_settings_only(self) -> None:
         base = {"url": "https://example.org/a.tar.xz", "sha256": "", "max_jobs": 2, "notes": "x"}

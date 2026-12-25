@@ -37,14 +37,15 @@ on:
         type: string
         default: ""
       toolchain:
-        description: "Compiler toolchain from config/toolchains.json (default: llvm-slim-23.1.7)"
+        description: "Compiler toolchain from config/toolchains.json (default: llvm-slim-23.1.8)"
         type: choice
-        default: llvm-slim-23.1.7
+        default: llvm-slim-23.1.8
         options:
-          - llvm-slim-23.1.7
+          - llvm-slim-23.1.8
           - android-r510928
           - android-r596125
           - android-r614150
+          - alchemist-24
           - llvm-23.1.8
       ksu_repo:
         description: "KernelSU repository (owner/repo)"
@@ -133,7 +134,7 @@ jobs:
           INPUT_AK3_REF: ${{ inputs.ak3_ref }}
           INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
           INPUT_EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
-          INPUT_TOOLCHAIN: ${{ inputs.toolchain || 'llvm-slim-23.1.7' }}
+          INPUT_TOOLCHAIN: ${{ inputs.toolchain || 'llvm-slim-23.1.8' }}
           INPUT_KSU_REPO: ${{ inputs.ksu_repo }}
           INPUT_KSU_REF: ${{ inputs.ksu_ref }}
           INPUT_SUSFS: ${{ inputs.susfs }}

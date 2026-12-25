@@ -20,16 +20,21 @@
     "dir": "clang-r614150",
     "notes": "Official Google AOSP clang-r614150 (Clang 23.0.1) from android.googlesource.com (branch main-kernel), fetched with a sparse git checkout of that one directory."
   },
+  "alchemist-24": {
+    "url": "https://github.com/nekoshirro/Alchemist-LLVM/releases/download/lto-20261128/Alchemist-LLVM-24-20261128.tar.xz",
+    "sha256": "d3ec4557cdb08aceda67807f4e32c37b1fee8fa0cbea22c082a0634d72ecf6eb",
+    "notes": "Alchemist LLVM 24.0.1 (nekoshirro/Alchemist-LLVM, based on AOSP clang r639965), default for Bianca Project 6.6."
+  },
   "llvm-23.1.8": {
     "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.xz",
     "sha256": "086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e",
     "max_jobs": 2,
     "notes": "Upstream LLVM 23.1.8 release. Make jobs are capped to stay inside runner memory."
   },
-  "llvm-slim-23.1.7": {
-    "url": "https://cdn.kernel.org/pub/tools/llvm/files/llvm-23.1.7-x86_64.tar.xz",
-    "sha256": "2b55a30e714fb04e5e54d4952c14942eec8f1af5885bcd119ef32276d2200d72",
+  "llvm-slim-23.1.8": {
+    "url": "https://cdn.kernel.org/pub/tools/llvm/files/llvm-23.1.8-x86_64.tar.xz",
+    "sha256": "ef4a96c6c9efecfd76c628c7a49c2c46190a1f00446520afb6a2fb975059a9fd",
     "max_jobs": 2,
-    "notes": "Slim LLVM 23.1.7 from kernel.org (smaller download, built for kernel use). Make jobs are capped like the upstream LLVM entry."
+    "notes": "Slim LLVM 23.1.8 from kernel.org (smaller download, built for kernel use). Make jobs are capped like the upstream LLVM entry."
   }
 }
