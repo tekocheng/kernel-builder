@@ -24,17 +24,17 @@
     if (core && typeof core === "object") _core = { ..._core, ...core };
   }
 
-  const KERNELAB_COMPANION_TOOL = {
-    id: "kernelab",
-    title: "KerneLab Android App",
-    repo: "tekocheng/kernelab-releases",
+  const KURO_COMPANION_TOOL = {
+    id: "kuro",
+    title: "Kuro Android App",
+    repo: "tekocheng/kuro-releases",
     directory: true,
     highlight_apk: true,
-    apk_regex: "(?i)^KerneLab-v.*\\.apk$",
+    apk_regex: "(?i)^Kuro-v.*\\.apk$",
   };
 
   const FALLBACK_DIRECTORY_TOOLS = [
-    KERNELAB_COMPANION_TOOL,
+    KURO_COMPANION_TOOL,
     { id: "llvm", title: "LLVM Update", repo: "llvm/llvm-project", directory: true, extra_links: [{ label: "Slim LLVM toolchains", url: "https://cdn.kernel.org/pub/tools/llvm/files/" }] },
     { id: "kernelsu", title: "KernelSU Update", repo: "tiann/KernelSU", directory: true, highlight_apk: true },
     { id: "kernelsu-next", title: "KernelSU-Next Update", repo: "KernelSU-Next/KernelSU-Next", directory: true, highlight_apk: true },
@@ -55,21 +55,25 @@
 
   function selectDirectoryFeeds(newsConfig) {
     const rawFeeds = newsConfig && Array.isArray(newsConfig.feeds) ? newsConfig.feeds : [];
-    const privateSourceSlug = ["tekocheng", "kernelab"].join("/");
+    const privateSourceSlugs = new Set([
+      ["tekocheng", "kuro"].join("/"),
+      ["tekocheng", "kernelab"].join("/"),
+    ]);
     const selected = rawFeeds
       .filter((f) => f && f.enabled !== false && Boolean(f.directory) && f.type === "github_release" && f.repo)
       .map((f) => {
         const cleanRepo = String(f.repo || "").trim().replace(/\/+$/, "").replace(/\.git$/i, "");
-        if (cleanRepo.toLowerCase() === privateSourceSlug) {
-          return { ...f, repo: KERNELAB_COMPANION_TOOL.repo };
+        if (privateSourceSlugs.has(cleanRepo.toLowerCase())) {
+          return { ...f, repo: KURO_COMPANION_TOOL.repo };
         }
         return f;
       });
     if (selected.length === 0) return FALLBACK_DIRECTORY_TOOLS;
-    const hasKerneLab = selected.some(
-      (f) => String(f.id || "").toLowerCase() === "kernelab" || String(f.repo || "").toLowerCase() === KERNELAB_COMPANION_TOOL.repo
-    );
-    return hasKerneLab ? selected : [KERNELAB_COMPANION_TOOL, ...selected];
+    const hasKuro = selected.some((f) => {
+      const fid = String(f.id || "").toLowerCase();
+      return fid === "kuro" || fid === "kernelab" || String(f.repo || "").toLowerCase() === KURO_COMPANION_TOOL.repo;
+    });
+    return hasKuro ? selected : [KURO_COMPANION_TOOL, ...selected];
   }
 
   function _stripInlineRegexFlags(pattern) {

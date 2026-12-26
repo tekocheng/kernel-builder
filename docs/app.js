@@ -1,4 +1,4 @@
-// KerneLab frontend logic (zero-backend GitHub Pages portal).
+// Kuro frontend logic (zero-backend GitHub Pages portal).
 ((root) => {
   const SOURCES = ["All", "AOSPA", "AOSPA LKM", "Bianca Project", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Lunaris", "Bouquet", "Melt", "Custom"];
   const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "BreKSU", "Menu"];
@@ -509,7 +509,7 @@
   document.getElementById("releases-link").href = `${repoUrl}/releases`;
   document.getElementById("repo-pill").textContent = repo;
   document.getElementById("hub-title").textContent =
-    repo === "tekocheng/kernel-builder" ? "KerneLab" : `${repo.split("/")[1]} Hub`;
+    repo === "tekocheng/kernel-builder" ? "Kuro" : `${repo.split("/")[1]} Hub`;
 
   function matchReleaseSource(rel, source) {
     if (source === "All") return true;
@@ -1196,7 +1196,7 @@
     window.addEventListener("appinstalled", () => {
       deferredPrompt = null;
       if (installBtn) installBtn.classList.add("hidden");
-      showToast("KerneLab PWA installed");
+      showToast("Kuro PWA installed");
     });
     if (installBtn) {
       installBtn.addEventListener("click", async () => {

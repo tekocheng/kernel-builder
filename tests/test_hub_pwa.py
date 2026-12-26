@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for KerneLab PWA manifest, icons, service worker, and HTML hooks."""
+"""Unit tests for Kuro PWA manifest, icons, service worker, and HTML hooks."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class TestHubPwa(unittest.TestCase):
         manifest_path = DOCS / "manifest.webmanifest"
         self.assertTrue(manifest_path.is_file())
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["short_name"], "KerneLab")
+        self.assertEqual(data["short_name"], "Kuro")
         self.assertEqual(data["theme_color"], "#151313")
         self.assertEqual(data["display"], "standalone")
         self.assertEqual(data["start_url"], "./")
@@ -54,12 +54,12 @@ class TestHubPwa(unittest.TestCase):
         app = (DOCS / "app.js").read_text(encoding="utf-8")
         tools_js = (DOCS / "js" / "tools_directory.js").read_text(encoding="utf-8")
         self.assertIn('rel="manifest" href="manifest.webmanifest"', html)
-        self.assertIn('<h1 id="hub-title">KerneLab</h1>', html)
+        self.assertIn('<h1 id="hub-title">Kuro</h1>', html)
         self.assertIn('id="pwa-install-btn"', html)
-        self.assertIn("https://github.com/tekocheng/kernelab-releases/releases/latest", html)
-        self.assertNotIn("https://github.com/tekocheng/kernelab/releases", html)
-        self.assertIn('repo: "tekocheng/kernelab-releases"', tools_js)
-        self.assertNotIn('"tekocheng/kernelab"', tools_js)
+        self.assertIn("https://github.com/tekocheng/kuro-releases/releases/latest", html)
+        self.assertNotIn("https://github.com/tekocheng/kuro/releases", html)
+        self.assertIn('repo: "tekocheng/kuro-releases"', tools_js)
+        self.assertNotIn('"tekocheng/kuro"', tools_js)
         self.assertIn('navigator.serviceWorker.register("sw.js"', app)
         self.assertIn("beforeinstallprompt", app)
 
@@ -75,7 +75,7 @@ class TestHubPwa(unittest.TestCase):
         self.assertEqual(m_app.group(1), m_idx.group(1))
         self.assertEqual(m_app.group(1), m_sw.group(1))
 
-        # Verify stale private repo feed entries are remapped to public kernelab-releases
+        # Verify stale private repo feed entries are remapped to public kuro-releases
         node = shutil.which("node")
         if node:
             probe = subprocess.run(
@@ -86,8 +86,8 @@ class TestHubPwa(unittest.TestCase):
                     const tools = require('./docs/js/tools_directory.js');
                     const out = tools.selectDirectoryFeeds({
                       feeds: [
-                        { id: 'kernelab', type: 'github_release', repo: 'tekocheng/kernelab', title: 'KerneLab Android App', enabled: true, directory: true },
-                        { id: 'kernelab-git', type: 'github_release', repo: 'Tekocheng/KerneLab.git/', title: 'KerneLab Alt', enabled: true, directory: true },
+                        { id: 'kuro', type: 'github_release', repo: 'tekocheng/kuro', title: 'Kuro Android App', enabled: true, directory: true },
+                        { id: 'kuro-git', type: 'github_release', repo: 'Tekocheng/Kuro.git/', title: 'Kuro Alt', enabled: true, directory: true },
                       ],
                     });
                     console.log(JSON.stringify(out.map((f) => f.repo)));
@@ -99,7 +99,7 @@ class TestHubPwa(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(probe.returncode, 0, probe.stderr)
-            self.assertEqual(json.loads(probe.stdout), ["tekocheng/kernelab-releases", "tekocheng/kernelab-releases"])
+            self.assertEqual(json.loads(probe.stdout), ["tekocheng/kuro-releases", "tekocheng/kuro-releases"])
 
 
 if __name__ == "__main__":
