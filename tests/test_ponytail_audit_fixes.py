@@ -562,6 +562,43 @@ class PonytailAuditFixesTests(unittest.TestCase):
         proc = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_susfs_seccomp_backport_fix_removes_null_sighand_only_when_locked(self) -> None:
+        if not (SCRIPTS / "apply_susfs_compat.py").is_file():
+            self.skipTest("Private scripts/ not hydrated")
+        import apply_susfs_compat as asc
+
+        app_profile_src = (
+            "#elif LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)\n"
+            "    fake->flags |= PF_EXITING;\n"
+            "    fake->sighand = NULL;\n"
+            "#endif\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            kdir = Path(td) / "kernel"
+            ksu_dir = Path(td) / "ksu"
+            (kdir / "kernel").mkdir(parents=True)
+            (ksu_dir / "kernel" / "policy").mkdir(parents=True)
+            ap = ksu_dir / "kernel" / "policy" / "app_profile.c"
+
+            # 1. Kernel without sighand->siglock backport stays untouched
+            (kdir / "kernel" / "seccomp.c").write_text(
+                "void seccomp_filter_release(struct task_struct *tsk)\n{\n\tWARN_ON(tsk->sighand != NULL);\n}\n",
+                encoding="utf-8",
+            )
+            ap.write_text(app_profile_src, encoding="utf-8")
+            self.assertFalse(asc.fix_seccomp_release_backport(kdir, ksu_dir))
+            self.assertIn("fake->sighand = NULL;", ap.read_text(encoding="utf-8"))
+
+            # 2. Kernel with 6.6/6.11 sighand->siglock backport strips fake->sighand = NULL
+            (kdir / "kernel" / "seccomp.c").write_text(
+                "void seccomp_filter_release(struct task_struct *tsk)\n{\n\tif (WARN_ON((tsk->flags & PF_EXITING) == 0)) return;\n\tspin_lock_irq(&tsk->sighand->siglock);\n}\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(asc.fix_seccomp_release_backport(kdir, ksu_dir))
+            patched = ap.read_text(encoding="utf-8")
+            self.assertIn("fake->flags |= PF_EXITING;", patched)
+            self.assertNotIn("fake->sighand = NULL;", patched)
+
 
 if __name__ == "__main__":
     unittest.main()
