@@ -89,9 +89,6 @@ class CommunityFeaturesTests(unittest.TestCase):
             zip_path = art_dir / "marble-evolutionx-kernelsu-next-20261209.zip"
             zip_bytes = b"PK\x03\x04dummy-zip-payload"
             zip_path.write_bytes(zip_bytes)
-            boot_path = art_dir / "boot-marble-evolutionx-kernelsu-next-20261209.img"
-            boot_bytes = b"ANDROID!boot"
-            boot_path.write_bytes(boot_bytes)
 
             manifest = {
                 "device": {"key": "marble", "name1": "marble", "name2": "marblein"},
@@ -110,7 +107,6 @@ class CommunityFeaturesTests(unittest.TestCase):
                 "build": {"kernel_release": "6.6.144-android15-8-g1234567890ab-4k", "scope": "image-only", "lto": "thin"},
                 "artifacts": [
                     {"name": zip_path.name, "size_bytes": len(zip_bytes), "sha256": hashlib.sha256(zip_bytes).hexdigest()},
-                    {"name": boot_path.name, "size_bytes": len(boot_bytes), "sha256": hashlib.sha256(boot_bytes).hexdigest()},
                 ],
             }
             (art_dir / "build-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -129,7 +125,6 @@ class CommunityFeaturesTests(unittest.TestCase):
             self.assertEqual(ota_data["kernel"]["sha256"], hashlib.sha256(zip_bytes).hexdigest())
             self.assertEqual(ota_data["kernel"]["version"], "6.6.144-android15-8-g1234567890ab-4k")
             self.assertIn("/releases/download/marble-r99/" + zip_path.name, ota_data["kernel"]["link"])
-            self.assertIn("/releases/download/marble-r99/" + boot_path.name, ota_data["meta"]["boot_img_link"])
 
             notes = generate_release_notes.generate_release_notes(
                 tmp_path / "artifacts",
@@ -138,7 +133,6 @@ class CommunityFeaturesTests(unittest.TestCase):
                 ota_url="https://github.com/tekocheng/kernel-builder/releases/download/marble-r99/ota.json",
                 fingerprint="0123456789abcdef",
             )
-            self.assertIn("Fastboot `boot.img`", notes)
             self.assertIn("In-App Kernel Flasher OTA", notes)
             self.assertIn("ota.json", notes)
             self.assertIn("<!-- autobuild-fingerprint:0123456789abcdef -->", notes)
@@ -304,17 +298,6 @@ class CommunityFeaturesTests(unittest.TestCase):
         self.assertIn('git -C "${KERNEL_DIR}" clean -ffdq -e out', build_sh)
         self.assertIn("${KERNEL_DIR}/out/common/drivers/kernelsu", build_sh)
 
-        # generate_ota_json matches Pzqqt suffixed boot.img names (boot-<stem>-ksu-susfs.img)
-        with tempfile.TemporaryDirectory() as tmp:
-            d = Path(tmp)
-            zp = d / "Melt-marble-20261209.zip"
-            zp.write_bytes(b"zip")
-            other = d / "boot-aaa-other.img"
-            other.write_bytes(b"other")
-            matched = d / "boot-Melt-marble-20261209-ksu-susfs.img"
-            matched.write_bytes(b"melt")
-            self.assertEqual(generate_ota_json._find_boot_img_for_zip(zp), matched)
-
         # apply_kcfi_full_lto handles same-line opening brace
         import apply_kcfi_full_lto
         sample = "static inline void cpu_replace_ttbr1(pgd_t *pgdp) {\n\tfoo();\n}\n"
@@ -330,7 +313,6 @@ class CommunityFeaturesTests(unittest.TestCase):
         pub_action = (ROOT / ".github" / "actions" / "publish-release" / "action.yml").read_text(encoding="utf-8")
         self.assertNotIn("-o -name '*.sha256'", pub_action)
         self.assertIn("-name '*.zip.sha256'", pub_action)
-        self.assertIn("-name '*.img.sha256'", pub_action)
 
         # 2. write_metadata reproduces nomount=stable (choice value), not raw tag v2.3.1
         with tempfile.TemporaryDirectory() as tmp:

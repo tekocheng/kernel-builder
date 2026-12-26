@@ -84,6 +84,31 @@ class ManageRootManagerTests(unittest.TestCase):
             menu_txt = (repo_copy / ".github" / "actions" / "build-menu-kernel" / "action.yml").read_text(encoding="utf-8")
             self.assertIn("Build WildKSU + SUSFS", menu_txt)
 
+            fake_worker = repo_copy / "bot" / "worker.js"
+            fake_worker.parent.mkdir(parents=True, exist_ok=True)
+            fake_worker.write_text(
+                'export const MANAGERS = [\n  { bit: 1, key: "kernelsu", label: "KSU" },\n];\n'
+                'const DRYRUN_MANAGERS = ["none", "kernelsu"];\n'
+                'function parseQuickCommand() {\n  const mgrAlias = {\n    ksu: 1,\n  };\n}\n'
+                'function parseRebuildCommand() {\n  const mgrMap = {\n    ksu: "kernelsu",\n  };\n}\n',
+                encoding="utf-8",
+            )
+            res2 = mrm.add_or_update_manager(
+                root=repo_copy,
+                key="wildksu",
+                display="WildKSU",
+                repo="WildKernels/Wild_KSU",
+                ref="main",
+                aliases=["wild", "wksu"],
+                apk="https://github.com/WildKernels/Wild_KSU/releases",
+                bot_worker=fake_worker,
+                skip_probe=True,
+            )
+            self.assertTrue(res2["bot_worker_synced"])
+            worker_txt = fake_worker.read_text(encoding="utf-8")
+            self.assertIn('{ bit: 2, key: "wildksu", label: "WildKSU" }', worker_txt)
+            self.assertIn("wildksu: 2,", worker_txt)
+
             node = shutil.which("node")
             if node:
                 app_chk = subprocess.run([node, "--check", str(repo_copy / "docs" / "app.js")], capture_output=True, text=True)

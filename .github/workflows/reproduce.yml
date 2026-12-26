@@ -32,7 +32,7 @@ on:
         type: string
         default: ""
       override_lto:
-        description: "Optional override for LTO mode (thin, none, full; leave blank to keep original)"
+        description: "Optional override for LTO mode (auto, thin, none, full; leave blank to keep original)"
         type: string
         default: ""
       override_extra_kconfig:

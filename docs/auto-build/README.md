@@ -99,7 +99,7 @@ On every run, `scripts/check_autobuild.py` computes a 16-char SHA-256 **fingerpr
 - Root manager key & commit SHA
 - SUSFS channel & commit SHA
 - NoMount channel & commit SHA (when enabled)
-- Enabled flags & options (`droidspaces`, `extra_kconfig`, `uname_hash`, `lto`, `build_boot_img`, `post_boot_tweaks`)
+- Enabled flags & options (`droidspaces`, `extra_kconfig`, `uname_hash`, `lto`, `post_boot_tweaks`)
 
 That fingerprint is embedded inside each auto-build release body (`<!-- autobuild-fingerprint:... -->`). Before compiling, `check_autobuild.py` compares the live fingerprint against the newest release matching `autobuild-<device>-<source>-r*`:
 - **Same fingerprint** → skipped immediately (`SKIP`).

@@ -77,10 +77,10 @@ runs:
         set -euo pipefail
         rm -rf ota-out release-diff.md release-notes.md release-title.txt
 
-        mapfile -t pre_files < <(find "${ARTIFACTS_DIR}" -type f \( -name '*.zip' -o -name '*.zip.sha256' -o -name '*.img' -o -name '*.img.sha256' \) 2>/dev/null | sort || true)
+        mapfile -t pre_files < <(find "${ARTIFACTS_DIR}" -type f \( -name '*.zip' -o -name '*.zip.sha256' \) 2>/dev/null | sort || true)
         if (( ${#pre_files[@]} == 0 )); then
           if [[ "${ALLOW_EMPTY_ON_PARTIAL}" == "true" ]]; then
-            echo "::warning::No release ZIP/IMG files produced under ${ARTIFACTS_DIR} after partial/failed matrix; skipping release."
+            echo "::warning::No release ZIP files produced under ${ARTIFACTS_DIR} after partial/failed matrix; skipping release."
             exit 0
           fi
           echo "::error::No release files were produced under ${ARTIFACTS_DIR}"
@@ -100,7 +100,7 @@ runs:
           --markdown-out release-diff.md \
           --step-summary "${GITHUB_STEP_SUMMARY}" || true
 
-        mapfile -t files < <(find "${ARTIFACTS_DIR}" -type f \( -name '*.zip' -o -name '*.zip.sha256' -o -name '*.img' -o -name '*.img.sha256' \) | sort)
+        mapfile -t files < <(find "${ARTIFACTS_DIR}" -type f \( -name '*.zip' -o -name '*.zip.sha256' \) | sort)
         if [[ -d ota-out ]]; then
           while IFS= read -r ota_file; do
             files+=("${ota_file}")

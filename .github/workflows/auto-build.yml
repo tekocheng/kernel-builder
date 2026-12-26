@@ -15,9 +15,8 @@ name: Smart Auto-Build
 #   AUTOBUILD_NOMOUNT       = none (none, stable, or dev)
 #   AUTOBUILD_DROIDSPACES   = false (true to enable Droidspaces container patches)
 #   AUTOBUILD_EXTRA_KCONFIG = "" (e.g. ntsync, mglru or winlator)
-#   AUTOBUILD_LTO           = thin (thin, none, or full)
+#   AUTOBUILD_LTO           = auto (auto, thin, none, or full)
 #   AUTOBUILD_UNAME_HASH    = true (false for clean uname without commit hash)
-#   AUTOBUILD_BOOT_IMG         = false (true to also build opt-in GKI v4 boot.img)
 #   AUTOBUILD_PUBLISH          = false (true publishes release immediately; false creates a draft)
 #   AUTOBUILD_PREFLIGHT_GUARD  = true (set to false to skip fast pre-flight patch/Kconfig conflict check)
 
