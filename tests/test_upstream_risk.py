@@ -143,8 +143,7 @@ class UpstreamRiskAndRecoveryTests(unittest.TestCase):
         self.assertEqual(resolved["lto"], "thin")
         self.assertEqual(resolved["nomount"], "none")
         self.assertEqual(resolved["susfs"], "stable")
-        self.assertEqual(resolved["build_kernelsu"], "true")
-        self.assertEqual(resolved["build_kernelsu_next"], "true")
+        self.assertEqual(resolved["managers"], "kernelsu,kernelsu-next")
 
 
 if __name__ == "__main__":

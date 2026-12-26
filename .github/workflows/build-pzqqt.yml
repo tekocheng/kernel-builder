@@ -79,10 +79,6 @@ on:
         description: "Keep ccache between runs to speed up rebuilds"
         type: boolean
         default: true
-      build_boot_img:
-        description: "Also package an opt-in GKI v4 fastboot boot.img (header-only, no ramdisk; AK3 ZIP is still recommended for daily flashing)"
-        type: boolean
-        default: false
       draft_release:
         description: "Upload the finished ZIP as a draft GitHub release"
         type: boolean
@@ -112,7 +108,6 @@ jobs:
       KBUILD_BUILD_USER: ${{ vars.KBUILD_BUILD_USER || 'tekocheng' }}
       KBUILD_BUILD_HOST: ${{ vars.KBUILD_BUILD_HOST || 'build-host' }}
       USE_UNAME_HASH: ${{ inputs.uname_hash }}
-      BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
 
     steps:
       - name: Checkout builder

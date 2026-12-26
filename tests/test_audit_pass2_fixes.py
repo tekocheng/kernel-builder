@@ -409,17 +409,17 @@ done
             with mock.patch.object(wm, "__file__", str(fake_file)):
                 payload, _ = wm.build_reproduce_spec(ctx, {"WORKFLOW_FILE": "build-custom.yml"}, "")
             self.assertNotIn("build_extra_mgr", payload["inputs"])
-            self.assertIn("build_kernelsu", payload["inputs"])
+            self.assertEqual(payload["inputs"]["managers"], "extra-mgr")
 
     def test_manage_root_manager_respects_25_input_cap_and_presets(self) -> None:
         custom_text = (ROOT / ".github/workflows/build-custom.yml").read_text(encoding="utf-8")
-        self.assertEqual(mrm._count_dispatch_inputs(custom_text), 25)
+        self.assertLessEqual(mrm._count_dispatch_inputs(custom_text), 21)
         with tempfile.TemporaryDirectory() as tmp:
             wf_copy = Path(tmp) / "build-custom.yml"
             wf_copy.write_text(custom_text, encoding="utf-8")
             changed, msg = mrm._add_checkbox_to_build_workflow(wf_copy, key="extra-mgr", display="ExtraMgr")
             self.assertFalse(changed)
-            self.assertIn("25/25", msg)
+            self.assertIn("managers", msg)
 
     def test_lkm_repack_rejects_zip_symlinks_and_leading_slash(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -19,7 +19,6 @@ import check_autobuild  # noqa: E402
 import check_patch_conflicts  # noqa: E402
 import generate_ota_json  # noqa: E402
 import generate_release_notes  # noqa: E402
-import make_boot_img  # noqa: E402
 
 
 class CommunityFeaturesTests(unittest.TestCase):
@@ -30,7 +29,6 @@ class CommunityFeaturesTests(unittest.TestCase):
                 **os.environ,
                 "KBUILD_BUILD_USER_OVERRIDE": "forkowner",
                 "KBUILD_BUILD_HOST_OVERRIDE": "custom-ci",
-                "BUILD_BOOT_IMG": "true",
             }
             proc = subprocess.run(
                 [
@@ -57,7 +55,6 @@ class CommunityFeaturesTests(unittest.TestCase):
             content = out_env.read_text(encoding="utf-8")
             self.assertIn("KBUILD_BUILD_USER=forkowner", content)
             self.assertIn("KBUILD_BUILD_HOST=custom-ci", content)
-            self.assertIn("BUILD_BOOT_IMG=true", content)
 
     def test_runner_disk_maximizer_config(self) -> None:
         cfg = json.loads((ROOT / "config" / "runner.json").read_text(encoding="utf-8"))
@@ -83,38 +80,6 @@ class CommunityFeaturesTests(unittest.TestCase):
             self.assertIn(expected, directives)
         # GKI kABI-breaking options must stay out of curated presets
         self.assertNotIn("CONFIG_CGROUP_PIDS=y", directives)
-
-    def test_make_boot_img_v4_round_trip(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            fake_kernel = tmp_path / "Image"
-            payload = b"FAKE_ARM64_KERNEL_IMAGE" * 300
-            fake_kernel.write_bytes(payload)
-            boot_img = tmp_path / "boot-marble.img"
-
-            info = make_boot_img.build_boot_img_v4(
-                fake_kernel,
-                boot_img,
-                cmdline="console=ttyMSM0",
-                os_version="17.0.0",
-                os_patch_level="2026-11",
-                write_sha256=True,
-            )
-            self.assertEqual(info["header_version"], 4)
-            self.assertEqual(info["page_size"], 4096)
-            self.assertEqual(info["ramdisk_size"], 0)
-            self.assertEqual(info["kernel_size"], len(payload))
-            self.assertEqual(info["os_version"], "17.0.0")
-            self.assertEqual(info["os_patch_level"], "2026-11")
-            self.assertEqual(info["cmdline"], "console=ttyMSM0")
-            self.assertEqual(info["kernel_sha256"], hashlib.sha256(payload).hexdigest())
-            self.assertEqual(boot_img.stat().st_size % 4096, 0)
-            sha_file = tmp_path / "boot-marble.img.sha256"
-            self.assertTrue(sha_file.is_file())
-            self.assertIn(str(info["boot_img_sha256"]), sha_file.read_text(encoding="utf-8"))
-
-            with self.assertRaises(make_boot_img.BootImageError):
-                make_boot_img.pack_os_version("not-a-version", "")
 
     def test_generate_ota_json_and_release_notes_extensions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -518,24 +483,24 @@ class CommunityFeaturesTests(unittest.TestCase):
         self.assertEqual(m1.group(1), m2.group(1))
         self.assertTrue(m1.group(1).endswith("custom-llvm-23"))
 
-        # 4. check_autobuild fingerprint covers lto & build_boot_img, sorts drafts by date, and flags manifest failures.
+        # 4. check_autobuild fingerprint covers lto & post_boot_tweaks, sorts drafts by date, and flags manifest failures.
         def fake_resolver(repo: str, ref: str) -> str:
             return "a" * 40
 
         s_thin = check_autobuild.resolve_upstream_state(
             device_key="marble", source_key="evolutionx", manager_key="kernelsu-next",
-            susfs_choice="stable", lto="thin", build_boot_img=False, resolver=fake_resolver,
+            susfs_choice="stable", lto="thin", post_boot_tweaks=False, resolver=fake_resolver,
         )
         s_full = check_autobuild.resolve_upstream_state(
             device_key="marble", source_key="evolutionx", manager_key="kernelsu-next",
-            susfs_choice="stable", lto="full", build_boot_img=False, resolver=fake_resolver,
+            susfs_choice="stable", lto="full", post_boot_tweaks=False, resolver=fake_resolver,
         )
-        s_boot = check_autobuild.resolve_upstream_state(
+        s_tweaks = check_autobuild.resolve_upstream_state(
             device_key="marble", source_key="evolutionx", manager_key="kernelsu-next",
-            susfs_choice="stable", lto="thin", build_boot_img=True, resolver=fake_resolver,
+            susfs_choice="stable", lto="thin", post_boot_tweaks=True, resolver=fake_resolver,
         )
         self.assertNotEqual(s_thin["fingerprint"], s_full["fingerprint"])
-        self.assertNotEqual(s_thin["fingerprint"], s_boot["fingerprint"])
+        self.assertNotEqual(s_thin["fingerprint"], s_tweaks["fingerprint"])
 
         # Stale draft returned first by GitHub API must not shadow a newer published release.
         releases = [

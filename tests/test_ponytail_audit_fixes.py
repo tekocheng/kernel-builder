@@ -476,12 +476,19 @@ class PonytailAuditFixesTests(unittest.TestCase):
             ])
             self.assertEqual(rc, 0)
 
+        resolved_custom, _ = dispatch_reproduce.filter_and_apply_overrides(
+            "build-custom.yml",
+            {"managers": "kernelsu"},
+            workflows_dir=ROOT / ".github" / "workflows",
+            override_manager="breksu",
+        )
+        self.assertEqual(resolved_custom["managers"], "breksu")
         with self.assertRaises(SystemExit):
             dispatch_reproduce.filter_and_apply_overrides(
                 "build-custom.yml",
-                {"build_kernelsu": "true"},
+                {"managers": "kernelsu"},
                 workflows_dir=ROOT / ".github" / "workflows",
-                override_manager="breksu",
+                override_manager="nonexistent-mgr",
             )
 
     def test_plan_matrix_resolves_lto_auto_for_bianca(self) -> None:

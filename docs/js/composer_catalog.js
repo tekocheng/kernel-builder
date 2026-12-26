@@ -115,7 +115,6 @@
     show("wrap-kname", !isDryOrPre);
     show("wrap-uname-hash", !isDryOrPre);
     show("wrap-droidspaces", wf !== "build-pzqqt.yml" && wf !== "preflight.yml");
-    show("wrap-boot-img", !isDryOrPre);
     show("wrap-post-boot-tweaks", !isDryOrPre && wf !== "build-pzqqt.yml");
     show("wrap-draft", !isDryOrPre);
     show("wrap-send-tg", isDryOrPre);
@@ -148,7 +147,6 @@
       kernelName: document.getElementById("cmp-kname").value.trim(),
       unameHash: document.getElementById("cmp-uname-hash").checked,
       droidspaces: document.getElementById("cmp-droidspaces").checked,
-      buildBootImg: document.getElementById("cmp-boot-img").checked,
       postBootTweaks: document.getElementById("cmp-post-boot-tweaks").checked,
       draftRelease: document.getElementById("cmp-draft").checked,
       sendTelegram: document.getElementById("cmp-send-tg").checked,
@@ -171,7 +169,7 @@
     for (const id of [
       "cmp-device", "cmp-source", "cmp-manager", "cmp-susfs", "cmp-nomount", "cmp-lto",
       "cmp-scope", "cmp-kname", "cmp-uname-hash", "cmp-droidspaces",
-      "cmp-boot-img", "cmp-post-boot-tweaks", "cmp-draft", "cmp-send-tg",
+      "cmp-post-boot-tweaks", "cmp-draft", "cmp-send-tg",
     ]) {
       const el = document.getElementById(id);
       if (el) {
@@ -199,7 +197,6 @@
       document.getElementById("cmp-extra-kconfig").value = "";
       document.getElementById("cmp-uname-hash").checked = true;
       document.getElementById("cmp-droidspaces").checked = false;
-      document.getElementById("cmp-boot-img").checked = false;
       document.getElementById("cmp-post-boot-tweaks").checked = false;
       document.getElementById("cmp-draft").checked = false;
       document.getElementById("cmp-send-tg").checked = false;

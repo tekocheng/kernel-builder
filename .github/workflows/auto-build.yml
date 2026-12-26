@@ -92,10 +92,6 @@ on:
         description: "Append commit hash to kernel uname (uncheck for clean uname)"
         type: boolean
         default: true
-      build_boot_img:
-        description: "Also package an opt-in GKI v4 fastboot boot.img"
-        type: boolean
-        default: false
       post_boot_tweaks:
         description: "Bundle optional AnyKernel3 Vol+/Vol- post-boot tweaks prompt (MGLRU, TCP BBR, ZRAM)"
         type: boolean
@@ -154,7 +150,6 @@ jobs:
           IN_EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
           IN_LTO: ${{ inputs.lto }}
           IN_UNAME_HASH: ${{ inputs.uname_hash }}
-          IN_BOOT_IMG: ${{ inputs.build_boot_img }}
           IN_POST_BOOT_TWEAKS: ${{ inputs.post_boot_tweaks }}
           IN_PUBLISH: ${{ inputs.publish_release }}
           FORCE_BUILD: ${{ inputs.force_build || false }}
@@ -167,7 +162,6 @@ jobs:
           VAR_EXTRA_KCONFIG: ${{ vars.AUTOBUILD_EXTRA_KCONFIG }}
           VAR_LTO: ${{ vars.AUTOBUILD_LTO }}
           VAR_UNAME_HASH: ${{ vars.AUTOBUILD_UNAME_HASH }}
-          VAR_BOOT_IMG: ${{ vars.AUTOBUILD_BOOT_IMG }}
           VAR_POST_BOOT_TWEAKS: ${{ vars.AUTOBUILD_POST_BOOT_TWEAKS }}
           VAR_PUBLISH: ${{ vars.AUTOBUILD_PUBLISH }}
         run: |
@@ -200,7 +194,6 @@ jobs:
             extra_kconfig="${IN_EXTRA_KCONFIG:-}"
             lto="${IN_LTO:-auto}"
             uname_hash="${IN_UNAME_HASH:-true}"
-            boot_img="${IN_BOOT_IMG:-false}"
             post_boot_tweaks="${IN_POST_BOOT_TWEAKS:-false}"
             publish="${IN_PUBLISH:-false}"
           else
@@ -213,7 +206,6 @@ jobs:
             extra_kconfig="${VAR_EXTRA_KCONFIG:-}"
             lto="${VAR_LTO:-auto}"
             uname_hash="${VAR_UNAME_HASH:-true}"
-            boot_img="${VAR_BOOT_IMG:-false}"
             post_boot_tweaks="${VAR_POST_BOOT_TWEAKS:-false}"
             publish="${VAR_PUBLISH:-false}"
           fi
@@ -227,7 +219,6 @@ jobs:
           is_true_flag "${droidspaces}" && extra_args+=(--droidspaces)
           [[ -n "$(trim_ws "${extra_kconfig}")" ]] && extra_args+=(--extra-kconfig "$(trim_ws "${extra_kconfig}")")
           is_false_flag "${uname_hash}" && extra_args+=(--no-uname-hash)
-          is_true_flag "${boot_img}" && extra_args+=(--build-boot-img)
           is_true_flag "${post_boot_tweaks}" && extra_args+=(--post-boot-tweaks)
           is_true_flag "${publish}" && extra_args+=(--publish-release)
           is_true_flag "${FORCE_BUILD}" && extra_args+=(--force)
@@ -273,7 +264,6 @@ jobs:
       USE_UNAME_STYLE: ${{ matrix.source == 'aospa-shadedark' && 'aospa' || 'default' }}
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
-      BUILD_BOOT_IMG: ${{ matrix.build_boot_img }}
       ENABLE_POST_BOOT_TWEAKS: ${{ matrix.post_boot_tweaks }}
     steps:
       - name: Checkout

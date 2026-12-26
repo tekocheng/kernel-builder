@@ -285,11 +285,7 @@
     if (wf === "build-aospa.yml") {
       const mgr = !opts.manager || opts.manager === "none" ? "kernelsu-next" : opts.manager;
       add("device", opts.device || "marble");
-      add("build_kernelsu", mgr === "kernelsu" ? "true" : "false");
-      add("build_kernelsu_next", mgr === "kernelsu-next" ? "true" : "false");
-      add("build_sukisu_nova", mgr === "sukisu-nova" ? "true" : "false");
-      add("build_bakasu", mgr === "bakasu" ? "true" : "false");
-      add("build_breksu", mgr === "breksu" ? "true" : "false");
+      add("managers", mgr);
       add("susfs", opts.susfs || "latest");
       add("nomount", opts.nomount || "none");
       if (opts.droidspaces) add("droidspaces", "true");
@@ -298,7 +294,6 @@
       add("build_scope", opts.buildScope || "image-only");
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
-      if (opts.buildBootImg) add("build_boot_img", "true");
       if (opts.postBootTweaks) add("post_boot_tweaks", "true");
       if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "build-aosp.yml") {
@@ -306,11 +301,7 @@
       const src = !opts.source || opts.source === "aospa-shadedark" ? "evolutionx" : opts.source;
       add("kernel_source", src);
       const mgr = !opts.manager || opts.manager === "none" ? "kernelsu-next" : opts.manager;
-      add("build_kernelsu", mgr === "kernelsu" ? "true" : "false");
-      add("build_kernelsu_next", mgr === "kernelsu-next" ? "true" : "false");
-      add("build_sukisu_nova", mgr === "sukisu-nova" ? "true" : "false");
-      add("build_bakasu", mgr === "bakasu" ? "true" : "false");
-      add("build_breksu", mgr === "breksu" ? "true" : "false");
+      add("managers", mgr);
       add("susfs", opts.susfs || "latest");
       add("nomount", opts.nomount || "none");
       if (opts.droidspaces) add("droidspaces", "true");
@@ -319,7 +310,6 @@
       add("build_scope", opts.buildScope || "image-only");
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
-      if (opts.buildBootImg) add("build_boot_img", "true");
       if (opts.postBootTweaks) add("post_boot_tweaks", "true");
       if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "build-pzqqt.yml") {
@@ -328,7 +318,6 @@
       if (opts.extraKconfig) add("extra_kconfig", opts.extraKconfig);
       if (opts.kernelName) add("kernel_name", opts.kernelName);
       if (opts.unameHash === false) add("uname_hash", "false");
-      if (opts.buildBootImg) add("build_boot_img", "true");
       if (opts.draftRelease) add("draft_release", "true");
     } else if (wf === "dry-run.yml") {
       add("device", opts.device || "marble");

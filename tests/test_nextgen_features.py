@@ -240,27 +240,24 @@ class TestDispatchReproduce(unittest.TestCase):
             override_susfs="stable",
             override_extra_kconfig="bbr",
         )
-        self.assertEqual(resolved["build_kernelsu"], "false")
-        self.assertEqual(resolved["build_kernelsu_next"], "true")
-        self.assertEqual(resolved["build_bakasu"], "true")
-        self.assertEqual(resolved["build_sukisu_nova"], "false")
+        self.assertEqual(resolved["managers"], "kernelsu-next,bakasu")
+        self.assertNotIn("build_kernelsu", resolved)
         self.assertNotIn("manager_ref", resolved)
         self.assertEqual(resolved["susfs"], "stable")
         self.assertEqual(resolved["extra_kconfig"], "bbr")
         self.assertNotIn("bogus_key", resolved)
         self.assertTrue(any("bogus_key" in w for w in warnings))
 
-        # Legacy single-manager build-aospa.yml inputs convert to checkboxes cleanly
+        # Legacy single-manager build-aospa.yml inputs convert to managers cleanly
         resolved_aospa, aospa_warnings = dispatch_reproduce.filter_and_apply_overrides(
             "build-aospa.yml",
             {"device": "marble", "manager": "kernelsu", "manager_ref": "abcdef1234567890"},
             override_manager="sukisu",
         )
-        self.assertEqual(resolved_aospa["build_sukisu_nova"], "true")
-        self.assertEqual(resolved_aospa["build_kernelsu"], "false")
+        self.assertEqual(resolved_aospa["managers"], "sukisu-nova")
         self.assertNotIn("manager", resolved_aospa)
         self.assertNotIn("manager_ref", resolved_aospa)
-        self.assertTrue(any("checkbox" in w for w in aospa_warnings))
+        self.assertTrue(any("managers=" in w for w in aospa_warnings))
 
         resolved_pzqqt, pzqqt_warnings = dispatch_reproduce.filter_and_apply_overrides(
             "build-pzqqt.yml",
@@ -490,11 +487,11 @@ class TestHubAndWorkflowWiring(unittest.TestCase):
                 # draft_release defaults to false in workflows; only emit true when requested
                 "const cmdDraft = app.buildGhWorkflowCommand({ workflow: 'build-aospa.yml', manager: 'none', draftRelease: true, postBootTweaks: true });"
                 "if (!cmdDraft.includes('draft_release=true') || !cmdDraft.includes('post_boot_tweaks=true')) process.exit(21);"
-                "if (cmdDraft.includes('manager=') || !cmdDraft.includes('build_kernelsu_next=true')) process.exit(22);"
+                "if (cmdDraft.includes('manager=') || !cmdDraft.includes('managers=kernelsu-next')) process.exit(22);"
                 "const cmdNoDraft = app.buildGhWorkflowCommand({ workflow: 'build-pzqqt.yml', source: 'melt', draftRelease: false, postBootTweaks: true });"
                 "if (cmdNoDraft.includes('draft_release=') || cmdNoDraft.includes('post_boot_tweaks=')) process.exit(23);"
                 "const cmdAospNone = app.buildGhWorkflowCommand({ workflow: 'build-aosp.yml', source: 'aospa-shadedark', manager: 'none', draftRelease: true });"
-                "if (!cmdAospNone.includes('build_kernelsu_next=true') || !cmdAospNone.includes('draft_release=true') || !cmdAospNone.includes('kernel_source=evolutionx')) process.exit(24);"
+                "if (!cmdAospNone.includes('managers=kernelsu-next') || !cmdAospNone.includes('draft_release=true') || !cmdAospNone.includes('kernel_source=evolutionx')) process.exit(24);"
                 "const cmdDryNone = app.buildGhWorkflowCommand({ workflow: 'dry-run.yml', manager: 'none' });"
                 "if (!cmdDryNone.includes('manager=none')) process.exit(25);"
                 # Build Stats parser & chart math (both Markdown fallback and release-audit marker)

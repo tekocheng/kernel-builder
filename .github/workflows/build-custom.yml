@@ -31,22 +31,10 @@ on:
         description: "Optional override for the kernel branch, tag, or commit"
         type: string
         default: ""
-      build_kernelsu:
-        description: "Build official KernelSU (tiann)"
-        type: boolean
-        default: true
-      build_kernelsu_next:
-        description: "Build KernelSU-Next"
-        type: boolean
-        default: false
-      build_sukisu_nova:
-        description: "Build SukiSU Nova"
-        type: boolean
-        default: false
-      build_bakasu:
-        description: "Build BakaSU"
-        type: boolean
-        default: false
+      managers:
+        description: "Root managers (comma-separated: kernelsu, kernelsu-next, sukisu-nova, bakasu, breksu, or all)"
+        type: string
+        default: kernelsu
       manager_ref:
         description: "Manager branch, tag, or commit for all picked managers (leave blank for preset default)"
         type: string
@@ -127,10 +115,6 @@ on:
           - image-only
           - full
           - image-menu
-      build_boot_img:
-        description: "Also package an opt-in GKI v4 fastboot boot.img (header-only, no ramdisk; AK3 ZIP is still recommended for daily flashing)"
-        type: boolean
-        default: false
       post_boot_tweaks:
         description: "Bundle optional AnyKernel3 Vol+/Vol- post-boot tweaks prompt (MGLRU, TCP BBR, ZRAM)"
         type: boolean
@@ -173,10 +157,7 @@ jobs:
 
       - name: Normalize manager selections
         env:
-          BUILD_KERNELSU: ${{ inputs.build_kernelsu }}
-          BUILD_KERNELSU_NEXT: ${{ inputs.build_kernelsu_next }}
-          BUILD_SUKISU_NOVA: ${{ inputs.build_sukisu_nova }}
-          BUILD_BAKASU: ${{ inputs.build_bakasu }}
+          CALL_MANAGERS: ${{ inputs.managers }}
         run: python3 scripts/plan.py normalize-managers --github-env "${GITHUB_ENV}"
 
       - name: Warn on full LTO in image-menu mode
@@ -257,7 +238,6 @@ jobs:
       USE_UNAME_STYLE: ${{ inputs.uname_style }}
       KBUILD_BUILD_USER_OVERRIDE: ${{ vars.KBUILD_BUILD_USER }}
       KBUILD_BUILD_HOST_OVERRIDE: ${{ vars.KBUILD_BUILD_HOST }}
-      BUILD_BOOT_IMG: ${{ inputs.build_boot_img }}
       ENABLE_POST_BOOT_TWEAKS: ${{ inputs.post_boot_tweaks }}
     steps:
       - name: Checkout

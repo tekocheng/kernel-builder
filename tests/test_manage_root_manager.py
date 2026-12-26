@@ -64,9 +64,9 @@ class ManageRootManagerTests(unittest.TestCase):
             self.assertEqual(res["action"], "added")
             self.assertTrue(res["probe"]["builtin_susfs"])
             self.assertIn("config/managers.json", res["touched_files"])
-            self.assertIn(".github/workflows/build-aospa.yml", res["touched_files"])
-            self.assertIn(".github/workflows/build-aosp.yml", res["touched_files"])
-            # build-custom.yml is already at 25/25 inputs so checkbox must be safely skipped.
+            # Build workflows use comma-separated `managers` input so no checkbox edits are needed.
+            self.assertNotIn(".github/workflows/build-aospa.yml", res["touched_files"])
+            self.assertNotIn(".github/workflows/build-aosp.yml", res["touched_files"])
             self.assertNotIn(".github/workflows/build-custom.yml", res["touched_files"])
             self.assertIn("config/aospa-lkm.json", res["touched_files"])
             self.assertIn(".github/workflows/build-aospa-lkm.yml", res["touched_files"])
@@ -77,18 +77,8 @@ class ManageRootManagerTests(unittest.TestCase):
             self.assertEqual(mgrs["wildksu"]["repo"], "WildKernels/Wild_KSU")
 
             aospa_txt = (repo_copy / ".github" / "workflows" / "build-aospa.yml").read_text(encoding="utf-8")
-            self.assertIn("build_wildksu:", aospa_txt)
-            self.assertIn("BUILD_WILDKSU:", aospa_txt)
-            self.assertLess(
-                aospa_txt.index("build_wildksu:"),
-                aospa_txt.index("manager_ref:"),
-                "New manager checkbox must be grouped before manager_ref (not after build_boot_img)",
-            )
-            self.assertLess(
-                aospa_txt.index("BUILD_WILDKSU:"),
-                aospa_txt.index("plan.py normalize-managers"),
-                "BUILD_WILDKSU must be wired inside Normalize manager selections (not after BUILD_SCOPE)",
-            )
+            self.assertIn("managers:", aospa_txt)
+            self.assertIn("CALL_MANAGERS:", aospa_txt)
             ab_txt = (repo_copy / ".github" / "workflows" / "auto-build.yml").read_text(encoding="utf-8")
             self.assertIn("- wildksu", ab_txt)
             menu_txt = (repo_copy / ".github" / "actions" / "build-menu-kernel" / "action.yml").read_text(encoding="utf-8")

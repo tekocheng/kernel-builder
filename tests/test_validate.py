@@ -103,16 +103,16 @@ class WorkflowConsistencyTests(unittest.TestCase):
         path.write_text(json.dumps(managers), encoding="utf-8")
         self.assert_rejected("unknown fields ['susfs_fallback_repo']")
 
-    def test_a_manager_checkbox_missing_from_the_aospa_workflow_is_rejected(self):
+    def test_managers_input_missing_from_the_aospa_workflow_is_rejected(self):
         text = self.simple.read_text(encoding="utf-8")
         self.simple.write_text(
             text.replace(
-                '      build_bakasu:\n        description: "Build BakaSU"\n        type: boolean\n        default: false\n',
+                '      managers:\n        description: "Root managers (comma-separated: kernelsu, kernelsu-next, sukisu-nova, bakasu, breksu, or all)"\n        type: string\n        default: kernelsu\n',
                 "",
-            ).replace("          BUILD_BAKASU: ${{ inputs.build_bakasu }}\n", ""),
+            ).replace("          CALL_MANAGERS: ${{ inputs.managers }}\n", ""),
             encoding="utf-8",
         )
-        self.assert_rejected("build-aospa.yml must declare manager checkbox 'build_bakasu'")
+        self.assert_rejected("build-aospa.yml must declare 'managers' input")
 
     def test_aospa_source_in_build_aosp_workflow_is_rejected(self):
         aosp = self.root / ".github" / "workflows" / "build-aosp.yml"

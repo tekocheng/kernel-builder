@@ -290,8 +290,7 @@ class AutoRetryTests(unittest.TestCase):
         assert posted[0][1] is not None
         inp = posted[0][1]["inputs"]
         self.assertEqual(inp["lto"], "thin")
-        self.assertEqual(inp["build_kernelsu_next"], "true")
-        self.assertEqual(inp["build_kernelsu"], "false")
+        self.assertEqual(inp["managers"], "kernelsu-next")
         self.assertEqual(inp["susfs"], "stable")
         self.assertEqual(inp["nomount"], "stable")
         self.assertEqual(inp["droidspaces"], "true")
