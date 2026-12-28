@@ -33,7 +33,7 @@ GitHub Actions kernel builder, verifier, and OTA publisher for **Poco F5 / Redmi
 ## Features & Flashing
 
 - **AnyKernel3 ZIP**: Flash in recovery or a kernel flasher. First flash over another kernel saves a restore ZIP at `/sdcard/<device>-kernel-backup/restore-kernel-*.zip`.
-- **Safety checks**: Pre-publish Quality Gate (boot size, `.config`, KMI symvers, anomaly check), SLSA provenance, SHA-256, and Vol+ confirmation when crossing `5.10` / `6.6`. Existing compatible KernelSU LKMs are preserved when flashing Stock; incompatible or conflicting ones are removed safely.
+- **Safety checks**: Pre-publish Quality Gate (boot size, `.config`, KMI symvers, anomaly check), SLSA provenance, SHA-256, and Vol+ confirmation when crossing `5.10` / `6.6`. AnyKernel3 keeps compatible KernelSU LKMs on Stock flashes and removes conflicting ones.
 - **Root managers** (comma-separated `managers` input, single or HDiffPatch Vol+/Vol- menu ZIP): `kernelsu`, `kernelsu-next`, `sukisu-nova`, `bakasu`, `breksu` (plus `KOWX712` for AOSPA LKM).
 - **Patches & Kconfig**: SUSFS (`stable` pinned or `latest`), NoMount, Droidspaces, optional backports ([`patches/`](patches/README.md)), and 28 presets including 5 bundles (`daily`, `gaming`, `winlator`, `container`, `otg_pro`).
 - **OTA & diagnostics**: Publishes `ota.json` on every release and installs `/sdcard/<device>-kernel-backup/kb-check.sh` (`--brief`, `--doctor`).
@@ -54,7 +54,7 @@ GitHub Actions kernel builder, verifier, and OTA publisher for **Poco F5 / Redmi
 <details id="private-core-architecture">
 <summary><strong>Private core, secrets, and repository variables</strong></summary>
 
-Build scripts live in private repo **`tekocheng/kernel-builder-core`** (`/scripts/` is ignored here). Each job runs `.github/actions/fetch-core` to verify the repo identity and pull scripts using `CORE_REPO_TOKEN`. `HDiffPatch v4.12.2` is SHA-256 verified against `config/runner.json` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`).
+Build scripts live in private repo `tekocheng/kernel-builder-core` (`/scripts/` is ignored here). `.github/actions/fetch-core` verifies repo identity and pulls those scripts with `CORE_REPO_TOKEN`. Builds verify `HDiffPatch v4.12.2` against the SHA-256 pin in `config/runner.json` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`).
 
 **Secrets**
 - `CORE_REPO_TOKEN` (required): Fine-grained PAT (`Contents: Read-only`) on `tekocheng/kernel-builder-core`.

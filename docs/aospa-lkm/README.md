@@ -1,75 +1,50 @@
-# AOSPA Marble LKM Builder Guide
+# AOSPA Marble LKM Builder
 
-**Build AOSPA LKM** ([`.github/workflows/build-aospa-lkm.yml`](../../.github/workflows/build-aospa-lkm.yml)) is a standalone workflow dedicated exclusively to **Paranoid Android (AOSPA)** on **Poco F5 / Redmi Note 12 Turbo (`marble` / `marblein`)**.
+[`.github/workflows/build-aospa-lkm.yml`](../../.github/workflows/build-aospa-lkm.yml) builds loadable kernel modules (`.ko`) against stock **Paranoid Android (AOSPA)** kernel trees for Poco F5 / Redmi Note 12 Turbo (`marble` / `marblein`). Use it when you want to keep the stock AOSPA kernel and add:
 
-Instead of compiling and flashing a full custom kernel (`Image` + AnyKernel3), it compiles **vermagic-matched loadable kernel modules (`.ko`)** against the exact stock AOSPA kernel tree so you can stay on the stock AOSPA kernel while adding:
+- `kernelsu.ko` (one of 5 KernelSU variants, or all 5 in parallel).
+- `nomount.ko` repacked into a flashable `maxsteeel/nomount` metamodule ZIP (generic GKI `.ko` removed, `updateJson` stripped so managers do not overwrite it, ABI checked against `NM_REQUIRED_VER`).
 
-- **`kernelsu.ko`** — KernelSU LKM root module (5 supported upstream variants or all in parallel).
-- **`nomount.ko` + flashable NoMount metamodule ZIP** — repacked from the upstream `maxsteeel/nomount` release with your marble-specific `nomount.ko` (generic GKI `.ko` removed, `updateJson` stripped so managers do not overwrite it, driver ABI checked against `NM_REQUIRED_VER`).
+If you want SUSFS, Droidspaces, custom Kconfig (`ntsync`, `bbr`, `mglru`), or a multi-manager AnyKernel3 menu, run **Build Kernel AOSPA** (`build-aospa.yml`) instead.
 
----
+## Branches and variants
 
-## When to Use AOSPA LKM vs Full Kernel Build
+Config lives in [`config/aospa-lkm.json`](../../config/aospa-lkm.json) and [`lkm/manifest.xml`](../../lkm/manifest.xml).
 
-| Need | Recommended Workflow | Notes |
-| --- | --- | --- |
-| Keep stock AOSPA kernel, only add KernelSU LKM and/or NoMount | **Build AOSPA LKM** (`build-aospa-lkm.yml`) | Fastest turnaround; zero kernel replacement; matches stock `uname -r` vermagic. |
-| Want SUSFS, custom Kconfig (`ntsync`, `bbr`, `mglru`), Droidspaces, or multi-manager AK3 menu | **Build Kernel AOSPA** (`build-aospa.yml`) | Compiles a full kernel image packaged as AnyKernel3 ZIP (+ optional GKI v4 `boot.img`). |
+- `source_branch`: `calcite` (default), `beryl`, or `vauxite`.
+- Toolchains: `clang-r596125` for `calcite` and `beryl`, `clang-r510928` for `vauxite`.
 
----
-
-## Supported Branches & Variants
-
-Configuration lives in [`config/aospa-lkm.json`](../../config/aospa-lkm.json) and [`lkm/manifest.xml`](../../lkm/manifest.xml).
-
-### AOSPA Branches (`source_branch`)
-- `calcite` *(default)*
-- `beryl`
-- `vauxite`
-
-Toolchain is pinned to Google Android Clang **`clang-r596125`** (cached across runs) with optional 4 GB `ccache`.
-
-### KernelSU Variants (`ksu_variant`)
-
-| Variant | Upstream Repository | Default Branch | Output |
+| `ksu_variant` | Repository | Default branch | Output |
 | --- | --- | --- | --- |
-| `KernelSU-Official` *(default)* | `tiann/KernelSU` | `main` | `kernelsu.ko` bundle (+ optional NoMount ZIP) |
+| `KernelSU-Official` (default) | `tiann/KernelSU` | `main` | `kernelsu.ko` bundle (+ optional NoMount ZIP) |
 | `KernelSU-Next` | `KernelSU-Next/KernelSU-Next` | `dev` | `kernelsu.ko` bundle (+ optional NoMount ZIP) |
 | `SukiSU-Nova` | `SukiSU-Nova/SukiSU-Nova` | `main` | `kernelsu.ko` bundle (+ optional NoMount ZIP) |
 | `BakaSU` | `Baka-SU/BakaSU` | `main` | `kernelsu.ko` bundle (+ optional NoMount ZIP) |
 | `KOWX712` | `KOWX712/KernelSU` | `master` | `kernelsu.ko` bundle (+ optional NoMount ZIP) |
-| `NoMount-only` | *(none)* | — | Only `nomount.ko` + flashable `NoMount-marble-*.zip` (requires `include_nomount=true`) |
-| `All` | All 5 variants above | — | Runs a parallel matrix for all 5 KernelSU variants; attaches one shared `NoMount-marble-*.zip` |
+| `NoMount-only` | None | None | `nomount.ko` + `NoMount-marble-*.zip` (requires `include_nomount=true`) |
+| `All` | All 5 above | Per row | Matrix of all 5 variants plus one shared `NoMount-marble-*.zip` |
 
-> **Constraint:** `ksu_ref` cannot be set when `ksu_variant` is `All` or `NoMount-only`. `include_nomount` must remain `true` when `ksu_variant` is `NoMount-only`.
+Do not set `ksu_ref` when `ksu_variant` is `All` or `NoMount-only`.
 
----
-
-## Workflow Inputs
+## Workflow inputs
 
 | Input | Default | Description |
 | --- | --- | --- |
-| `source_branch` | `calcite` | AOSPA Marble kernel/modules/devicetrees branch (`calcite`, `beryl`, `vauxite`). |
-| `ksu_variant` | `KernelSU-Official` | One of the 5 KernelSU variants, `NoMount-only`, or `All`. |
-| `include_nomount` | `true` | Also compile `nomount.ko` (`CONFIG_NOMOUNT=m`) and repack a flashable NoMount metamodule ZIP. |
-| `kernel_ref` | `""` | Optional pin for exact vermagic matching. Accepts either a single kernel commit SHA **or** a full AOSPA `uname -r` triple such as `5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3` (automatically checks out matching kernel, `-modules`, and `-devicetrees` SHAs). |
-| `ksu_ref` | `""` | Optional KernelSU commit, tag, or branch override (blank = variant default). |
-| `nomount_ref` | `""` | Optional NoMount commit, tag, or branch override (blank = latest upstream `maxsteeel/nomount`). |
-| `ccache` | `true` | Persist 4 GB `ccache` across runs to accelerate rebuilds. |
-| `debug_mode` | `false` | Upload `build-output.log`, `out/.config`, and `build-info.txt` even on success. |
-| `draft_release` | `false` | Create the GitHub Release as a draft (and hold public Telegram channel delivery). |
+| `source_branch` | `calcite` | AOSPA branch (`calcite`, `beryl`, or `vauxite`). |
+| `ksu_variant` | `KernelSU-Official` | Variant from the table above. |
+| `include_nomount` | `true` | Build `nomount.ko` (`CONFIG_NOMOUNT=m`) and repack a NoMount metamodule ZIP. |
+| `kernel_ref` | `""` | Kernel commit SHA, or a full AOSPA `uname -r` triple like `5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3` to pin kernel, modules, and devicetrees. |
+| `ksu_ref` | `""` | Optional KernelSU commit, tag, or branch. |
+| `nomount_ref` | `""` | Optional NoMount commit, tag, or branch (blank uses latest `maxsteeel/nomount`). |
+| `ccache` | `true` | Cache up to 4 GB of `ccache` across runs. |
+| `debug_mode` | `false` | Upload `build-output.log`, `out/.config`, and `build-info.txt` on success too. |
+| `draft_release` | `false` | Create a draft release and keep it out of the public Telegram channel. |
 
----
+## Running a build
 
-## How to Run
+In GitHub UI, open **Actions -> Build AOSPA LKM -> Run workflow**, choose `source_branch` and `ksu_variant`, and paste your phone's `uname -r` into `kernel_ref` if you are on an older ROM build.
 
-### Option 1 — GitHub Actions UI
-1. Open **Actions** → **Build AOSPA LKM** → **Run workflow**.
-2. Pick `source_branch` and `ksu_variant`.
-3. *(Recommended when your phone is on an older AOSPA build)* Paste your phone's `uname -r` output into `kernel_ref` so the compiled module matches your running kernel vermagic verbatim.
-4. Click **Run workflow**.
-
-### Option 2 — GitHub CLI (`gh`)
+With GitHub CLI:
 ```bash
 gh workflow run build-aospa-lkm.yml -R tekocheng/kernel-builder \
   -f source_branch=calcite \
@@ -78,62 +53,38 @@ gh workflow run build-aospa-lkm.yml -R tekocheng/kernel-builder \
   -f kernel_ref=5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3
 ```
 
-### Option 3 — Telegram Bot
-- **Direct command:**
-  ```text
-  /lkm ksu branch=calcite nomount=true ref=5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3
-  ```
-  Supported shortcuts: `ksu`, `ksu-next`, `sukisu`, `bakasu`, `kowx`, `nomount-only`, `all`. Add `draft` to create a draft release.
-- **Interactive menu:** send `/build` and tap **AOSPA LKM**.
-- **Auto-match from `uname -r`:** send `/compat <paste your uname -r>` — the bot checks existing releases for a vermagic match and provides a 1-tap button to dispatch a matching **Build AOSPA LKM** run if none exists yet.
+With Telegram Bot:
+- `/lkm ksu branch=calcite nomount=true ref=5.10.272-calcite-4512be1ce8-ma71cee43-d3c821dc3` (shortcuts: `ksu`, `ksu-next`, `sukisu`, `bakasu`, `kowx`, `nomount-only`, `all`; add `draft` for a draft release).
+- `/build` -> **AOSPA LKM** for buttons.
+- `/compat <uname -r>` checks existing releases first and offers a build button if nothing matches.
 
----
+## Outputs and install steps
 
-## Release Outputs & Installation
+Each run publishes tag `lkm-<branch>-r<run_number>` with `kernelsu-lkm-<variant>-<branch>[-<ksu_tag>].zip` (contains `kernelsu.ko`, `build-info.txt`, `resolved-manifest.xml`, and `nomount.ko` if enabled), `NoMount-marble-*.zip`, and `SHA256SUMS.txt`.
 
-Successful runs publish a GitHub Release tagged `lkm-<branch>-r<run_number>` (also filterable under **AOSPA LKM** in the Web Kernel Hub) with:
+`kernelsu-lkm-*.zip` is not an AnyKernel3 ZIP. Do not flash it in recovery.
 
-- **`kernelsu-lkm-<variant>-<branch>[-<ksu_tag>].zip`** — bundle archive containing `kernelsu.ko`, `build-info.txt` (exact `vermagic`, SHA-256, revisions, manager package/hash), `resolved-manifest.xml`, and `nomount.ko` (when enabled).
-- **`NoMount-marble-*.zip`** — ready-to-flash NoMount metamodule ZIP repacked with `lkm/nomount-android12-5.10.ko`.
-- **`SHA256SUMS.txt`** — SHA-256 checksums for all assets.
-
-### Installing `kernelsu.ko` (LKM Root)
-> `kernelsu-lkm-*.zip` is **not** an AnyKernel3 flashable ZIP.
-
+To install KernelSU LKM:
 1. Extract `kernelsu.ko` from `kernelsu-lkm-<variant>-<branch>[-<ksu_tag>].zip`.
-2. Obtain the stock `init_boot.img` matching your current AOSPA ROM build.
-3. Patch `init_boot.img` using the matching KernelSU Manager app (select custom LKM / `kernelsu.ko`) or `ksud boot-patch -b init_boot.img -m kernelsu.ko`.
-4. Flash the patched `init_boot.img` via fastboot:
+2. Patch your ROM's stock `init_boot.img` with the matching KernelSU Manager app or `ksud boot-patch -b init_boot.img -m kernelsu.ko`.
+3. Flash it:
    ```bash
    fastboot flash init_boot patched_init_boot.img
    fastboot reboot
    ```
 
-### Installing NoMount Metamodule
-1. Ensure KernelSU (LKM or GKI) is active on the matching AOSPA kernel.
-2. Open KernelSU Manager → **Modules** → **Install** and select **`NoMount-marble-*.zip`**.
-3. Reboot.
+To install NoMount, open KernelSU Manager -> **Modules -> Install**, pick `NoMount-marble-*.zip`, and reboot.
 
----
+## Verification checks
 
-## How Vermagic & Safety Verification Works
-
-Every run performs automated checks via `scripts/aospa_lkm.sh` and `scripts/lkm_repack_nomount.py` (in `kernel-builder-core`):
-
-1. **Revision triple checkout**: if `kernel_ref` contains `<kernel>-m<modules>-d<dt>` (standard AOSPA `uname -r`), all three repositories (`sm8450`, `sm8450-modules`, `sm8450-devicetrees`) are pinned to those exact commits.
-2. **ELF & Kconfig verification**: confirms `CONFIG_KSU=m` / `CONFIG_NOMOUNT=m` in `out/.config` and validates the `\x7fELF` magic header on each `.ko`.
-3. **Cross-module vermagic guard**: extracts `vermagic` from both `kernelsu.ko` and `nomount.ko` and aborts if they ever diverge.
-4. **NoMount ABI & ZIP integrity check**: validates the compiled driver ABI against `NM_REQUIRED_VER` in upstream `customize.sh`, strips `updateJson`, removes unrelated generic GKI `.ko` binaries, and verifies the repacked ZIP archive.
-5. **Auto-Retry Watcher**: transient GitHub runner disconnects or 5xx network errors during `Build AOSPA LKM` are automatically retried by [`.github/workflows/auto-retry.yml`](../../.github/workflows/auto-retry.yml).
-
----
+`scripts/aospa_lkm.sh` and `scripts/lkm_repack_nomount.py` (in `kernel-builder-core`) check the revision triple checkout, verify `CONFIG_KSU=m` / `CONFIG_NOMOUNT=m` and the `\x7fELF` header on each `.ko`, abort if `kernelsu.ko` and `nomount.ko` disagree on `vermagic`, and validate `NM_REQUIRED_VER` plus the repacked ZIP layout. [`.github/workflows/auto-retry.yml`](../../.github/workflows/auto-retry.yml) retries transient runner drops or 5xx errors once.
 
 ## Troubleshooting
 
-| Symptom | Cause & Fix |
+| Symptom | Cause and fix |
 | --- | --- |
-| `insmod: failed to load ... Exec format error` / module fails to load on boot | Vermagic mismatch between the `.ko` and your phone's running kernel. Run `uname -r` on your device and pass the full string to `kernel_ref` (or use `/compat <uname>` in the Telegram bot). |
-| `Error: ksu_ref cannot be used when ksu_variant is All / NoMount-only` | Clear `ksu_ref` when building `All` or `NoMount-only`, or select a single KernelSU variant. |
-| `Error: include_nomount must be true when ksu_variant is NoMount-only` | Keep `include_nomount=true` when using `NoMount-only`. |
-| Build fails on `NoMount` ABI check (`NM_REQUIRED_VER`) | Upstream `maxsteeel/nomount` updated its release template ahead of/behind the driver source. Pin a matching tag in `nomount_ref` or enable `debug_mode=true` to inspect `build-output.log`. |
-| Flashed `kernelsu-lkm-*.zip` in recovery and it failed | That ZIP is a distribution bundle containing `kernelsu.ko` + metadata, not an AnyKernel3 installer. Extract `kernelsu.ko` and patch `init_boot.img` instead. |
+| `Exec format error` or module fails to load | `vermagic` does not match your running kernel. Pass your full `uname -r` in `kernel_ref`, or run `/compat <uname>` in Telegram. |
+| `ksu_ref cannot be used when ksu_variant is All / NoMount-only` | Clear `ksu_ref`, or pick one KernelSU variant. |
+| `include_nomount must be true when ksu_variant is NoMount-only` | Keep `include_nomount=true` for `NoMount-only`. |
+| `NoMount` ABI check fails (`NM_REQUIRED_VER`) | Upstream template and driver drifted. Pin a matching tag in `nomount_ref`, or rerun with `debug_mode=true` to inspect `build-output.log`. |
+| Recovery rejects `kernelsu-lkm-*.zip` | It is a module bundle, not an AnyKernel3 ZIP. Extract `kernelsu.ko` and patch `init_boot.img`. |

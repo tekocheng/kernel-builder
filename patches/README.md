@@ -1,21 +1,21 @@
 # Custom Kernel Patches (`patches/`)
 
-Drop optional unified diff (`*.patch`) files here when an upstream kernel tree needs a temporary hotfix before compiling:
+Add optional unified diff (`*.patch`) files here when an upstream kernel needs a temporary fix before building:
 
 ```text
 patches/
-├── common/             # Applied to every kernel source (sorted by filename)
+├── common/             # Applied to every source (sorted by filename)
 │   └── 01-example.patch
-├── <source_key>/       # Applied only to that source (e.g. evolutionx, lineage, bouquet, melt)
+├── <source_key>/       # Applied only to that source (for example evolutionx, lineage, bouquet, melt)
 │   └── 01-hotfix.patch
-└── optional/           # Opt-in feature backports (applied only when requested, e.g. ntsync)
+└── optional/           # Opt-in backports applied only when requested (for example ntsync)
     └── ntsync.patch
 ```
 
-## How It Works
+## How it works
 
-- `scripts/apply_custom_patches.py` scans `patches/common/*.patch` first, then `patches/<source_key>/*.patch` in lexicographical order.
-- `patches/optional/` holds opt-in feature patches registered declaratively in `config/optional-patches.json` and applied on demand by `scripts/apply_optional_patches.py` whenever a matching Kconfig symbol is enabled via `extra_kconfig` (for example `ntsync` / `CONFIG_NTSYNC=y|m`), skipping cleanly if the upstream tree already carries those files.
-- Patches are checked for idempotency (already-applied patches are skipped cleanly) and applied with `git apply` (falling back to `patch -p1 --batch --forward`).
-- If no `*.patch` files exist for the active source, the automatic custom-patch stage is a no-op.
-- Applied patch names are recorded in `release/custom-patches.txt` and shown in the GitHub Step Summary and build manifest.
+- `scripts/apply_custom_patches.py` applies `patches/common/*.patch` first, then `patches/<source_key>/*.patch`, in filename order.
+- `scripts/apply_optional_patches.py` applies entries from `patches/optional/` listed in `config/optional-patches.json` when `extra_kconfig` enables a matching symbol (such as `ntsync` or `CONFIG_NTSYNC=y|m`). It skips the patch if the kernel tree already contains those files.
+- The script skips patches that are already applied, runs `git apply`, and falls back to `patch -p1 --batch --forward`.
+- If the active source has no `*.patch` files, the custom-patch stage does nothing.
+- The build writes applied patch names to `release/custom-patches.txt`, the Step Summary, and the build manifest.
