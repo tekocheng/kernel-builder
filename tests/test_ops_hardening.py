@@ -260,10 +260,9 @@ class TestOpsHardening(unittest.TestCase):
         declared = set(validate_mod.section_inputs(sb_wf, "workflow_dispatch", "state-backup.yml"))
         self.assertEqual(declared, {"action", "backup_run_id", "scope", "dry_run"})
 
-        for doc_rel in ("docs/operations/README.md", "docs/operations/README.id.md"):
-            doc_path = ROOT / doc_rel
-            self.assertTrue(doc_path.is_file(), f"Missing operations doc: {doc_rel}")
-            self.assertGreater(len(doc_path.read_text(encoding="utf-8")), 500)
+        doc_path = ROOT / "docs/operations/README.md"
+        self.assertTrue(doc_path.is_file(), "Missing operations doc: docs/operations/README.md")
+        self.assertGreater(len(doc_path.read_text(encoding="utf-8")), 500)
 
 
 if __name__ == "__main__":

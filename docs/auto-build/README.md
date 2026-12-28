@@ -1,7 +1,5 @@
 # Smart Auto-Build Guide
 
-> **English** · [Bahasa Indonesia](README.id.md)
-
 **Smart Auto-Build** ([`.github/workflows/auto-build.yml`](../../.github/workflows/auto-build.yml)) checks upstream kernel, root manager, SUSFS, and NoMount commits daily using lightweight zero-clone `git ls-remote` lookups via `scripts/check_autobuild.py` (in `kernel-builder-core`).
 
 - **Nothing changed?** Finishes in **~15 seconds** and uses virtually zero GitHub Actions minutes.

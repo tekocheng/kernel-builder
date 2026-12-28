@@ -1,7 +1,5 @@
 # AOSPA Marble LKM Builder Guide
 
-> **English** · [Bahasa Indonesia](README.id.md)
-
 **Build AOSPA LKM** ([`.github/workflows/build-aospa-lkm.yml`](../../.github/workflows/build-aospa-lkm.yml)) is a standalone workflow dedicated exclusively to **Paranoid Android (AOSPA)** on **Poco F5 / Redmi Note 12 Turbo (`marble` / `marblein`)**.
 
 Instead of compiling and flashing a full custom kernel (`Image` + AnyKernel3), it compiles **vermagic-matched loadable kernel modules (`.ko`)** against the exact stock AOSPA kernel tree so you can stay on the stock AOSPA kernel while adding:

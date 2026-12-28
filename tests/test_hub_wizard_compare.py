@@ -256,10 +256,9 @@ class TestHubWizardCompare(unittest.TestCase):
         self.assertEqual(res["aospaBranch"], "calcite")
         self.assertEqual(res["commitSha"], "ad050a7306")
 
-        for fname in ("README.md", "README.id.md"):
-            txt = (ROOT / fname).read_text(encoding="utf-8")
-            self.assertNotIn("](LICENSE)", txt, f"{fname} must not link to removed LICENSE file")
-            self.assertIn("build-aospa-lkm.yml", txt)
+        txt = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("](LICENSE)", txt, "README.md must not link to removed LICENSE file")
+        self.assertIn("build-aospa-lkm.yml", txt)
 
     def test_hub_tools_directory_tab_and_helpers(self) -> None:
         html_txt = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")

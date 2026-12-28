@@ -1,7 +1,5 @@
 # Maintainer Operations, Watchdog & Disaster Recovery Guide
 
-> **Language:** **English** · [Bahasa Indonesia](README.id.md)
-
 This guide covers automated reliability watchdogs, emergency release pull/rollback (`/yank`), Admin 1-tap upstream alerts, and internal draft state backup/restore.
 
 ---

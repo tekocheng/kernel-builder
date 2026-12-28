@@ -156,8 +156,7 @@ class SwarmAuditPass5Tests(unittest.TestCase):
         self.assertIn('req.mode === "navigate"', sw_js)
 
         emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-        for rel in ("patches/README.md", "patches/README.id.md"):
-            self.assertIsNone(emoji_re.search((ROOT / rel).read_text(encoding="utf-8")), rel)
+        self.assertIsNone(emoji_re.search((ROOT / "patches/README.md").read_text(encoding="utf-8")), "patches/README.md")
 
     @unittest.skipUnless(NODE, "node is required for Hub JS tests")
     def test_hub_aospa_lkm_manager_matching_and_primary_asset_selection(self) -> None:
