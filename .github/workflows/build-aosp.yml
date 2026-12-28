@@ -100,7 +100,7 @@ on:
       build_scope:
         description: "Build scope (image-menu packs stock + all picked variants into one volume-key menu ZIP)"
         type: choice
-        default: image-menu
+        default: image-only
         options:
           - image-only
           - full
