@@ -105,6 +105,37 @@ class CheckSusfsUpdatesTests(unittest.TestCase):
         self.assertTrue(res["has_update"])
         self.assertEqual(res["recommended_ksu_ref"], new_ksu)
 
+    def test_extract_ksu_commit_picks_last_commit_when_multiple_listed(self) -> None:
+        older1 = "28e7f5edcb1cf5b8384b6b6fcb6f8ab9792591ca"
+        older2 = "3a9ade2f2682cadcf6891c8953a4fc88ba3e5ec8"
+        newest = "a3958a6a5f0349feda5ee86e65cc95ad62e55f20"
+        msg = (
+            "kernel & KernelSU: Sync with upstream\n\n"
+            f"- See https://github.com/tiann/KernelSU/commit/{older1}\n"
+            f"- See https://github.com/tiann/KernelSU/commit/{older2}\n"
+            f"- See https://github.com/tiann/KernelSU/commit/{newest}\n"
+        )
+        self.assertEqual(checker.extract_ksu_commit(msg), newest)
+        res = checker.evaluate_branch(
+            "gki-android12-5.10",
+            "10182e277155b9b9f3875f1578711ab87da3c991",
+            "a142d89611cdc1accbb633da050fee30673f4a2b",
+            [
+                {
+                    "id": "22cb310d506c77c81df6901724abf9fb28302690",
+                    "title": "kernel & KernelSU: Sync with upstream",
+                    "message": msg,
+                },
+                {
+                    "id": "10182e277155b9b9f3875f1578711ab87da3c991",
+                    "title": "KernelSU: Sync with upstream",
+                    "message": "KernelSU: Sync with upstream\n- See https://github.com/tiann/KernelSU/commit/a142d89611cdc1accbb633da050fee30673f4a2b\n",
+                },
+            ],
+        )
+        self.assertEqual(res["status"], "ksu_sync")
+        self.assertEqual(res["recommended_ksu_ref"], newest)
+
     def test_parse_telegram_targets_supports_topics_and_multi_chat(self) -> None:
         self.assertEqual(
             checker.parse_telegram_targets("-100123:42, @mychannel, 999", default_topic="7"),

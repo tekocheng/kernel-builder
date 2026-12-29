@@ -357,6 +357,34 @@ class SusfsAutofixTests(unittest.TestCase):
             self.assertEqual(state["susfs_commit"], shas[0])
             self.assertEqual(_git(ksu_dir, "rev-parse", "HEAD"), main_sha)
 
+    def test_discover_synced_ksu_commits_prefers_last_commit_in_multi_sync_message(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            prev_ksu = "a" * 40
+            older1 = "1" * 40
+            older2 = "2" * 40
+            newest = "3" * 40
+            susfs_dir, _ = self._build_susfs_repo(
+                root,
+                [
+                    (
+                        f"KernelSU: Sync with upstream\n- See https://github.com/tiann/KernelSU/commit/{prev_ksu}",
+                        GOOD_KERNEL_PATCH,
+                        GOOD_KSU_HOOK_PATCH,
+                    ),
+                    (
+                        "kernel & KernelSU: Sync with upstream\n\n"
+                        f"- See https://github.com/tiann/KernelSU/commit/{older1}\n"
+                        f"- See https://github.com/tiann/KernelSU/commit/{older2}\n"
+                        f"- See https://github.com/tiann/KernelSU/commit/{newest}\n",
+                        GOOD_KERNEL_PATCH,
+                        GOOD_KSU_HOOK_PATCH,
+                    ),
+                ],
+            )
+            cands = sa.discover_synced_ksu_commits(susfs_dir, "HEAD")
+            self.assertEqual(cands, [newest, older2, older1, prev_ksu])
+
 
 if __name__ == "__main__":
     unittest.main()
