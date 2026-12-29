@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "updated_at": "2026-12-28T14:37:46Z",
+  "updated_at": "2026-12-29T13:45:51Z",
   "items": [
     {
       "id": "llvm",
@@ -121,15 +121,15 @@
       "name": "nomount",
       "repo": "maxsteeel/nomount",
       "category": "Tools",
-      "tag": "v2.4.0",
-      "published_at": "2026-12-17T23:54:38Z",
-      "html_url": "https://github.com/maxsteeel/nomount/releases/tag/v2.4.0",
+      "tag": "v2.4.1",
+      "published_at": "2026-12-28T22:19:23Z",
+      "html_url": "https://github.com/maxsteeel/nomount/releases/tag/v2.4.1",
       "prerelease": false,
       "assets": [
         {
-          "name": "NoMount-v2.4.0-release-875.zip",
-          "url": "https://github.com/maxsteeel/nomount/releases/download/v2.4.0/NoMount-v2.4.0-release-875.zip",
-          "size": 749216
+          "name": "NoMount-v2.4.1-release-900.zip",
+          "url": "https://github.com/maxsteeel/nomount/releases/download/v2.4.1/NoMount-v2.4.1-release-900.zip",
+          "size": 829759
         }
       ]
     },
@@ -233,15 +233,15 @@
       "name": "ZygiskNext",
       "repo": "Dr-TSNG/ZygiskNext",
       "category": "Tools",
-      "tag": "v1.5.3",
-      "published_at": "2026-11-07T16:32:11Z",
-      "html_url": "https://github.com/Dr-TSNG/ZygiskNext/releases/tag/v1.5.3",
+      "tag": "v1.5.4",
+      "published_at": "2026-12-29T10:26:31Z",
+      "html_url": "https://github.com/Dr-TSNG/ZygiskNext/releases/tag/v1.5.4",
       "prerelease": false,
       "assets": [
         {
-          "name": "Zygisk-Next-1.5.3-880-22a1bf5-release.zip",
-          "url": "https://github.com/Dr-TSNG/ZygiskNext/releases/download/v1.5.3/Zygisk-Next-1.5.3-880-22a1bf5-release.zip",
-          "size": 6638473
+          "name": "Zygisk-Next-1.5.4-905-8e766fa-release.zip",
+          "url": "https://github.com/Dr-TSNG/ZygiskNext/releases/download/v1.5.4/Zygisk-Next-1.5.4-905-8e766fa-release.zip",
+          "size": 7203196
         }
       ]
     },
