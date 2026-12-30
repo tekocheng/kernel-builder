@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "updated_at": "2026-12-29T13:45:51Z",
+  "updated_at": "2026-12-30T12:58:49Z",
   "items": [
     {
       "id": "llvm",
@@ -295,30 +295,30 @@
       "name": "MicroG-RE",
       "repo": "morpheapp/MicroG-RE",
       "category": "Tools",
-      "tag": "8.0.1",
-      "published_at": "2026-12-27T18:17:02Z",
-      "html_url": "https://github.com/MorpheApp/morphe-microg/releases/tag/8.0.1",
+      "tag": "8.0.2",
+      "published_at": "2026-12-30T08:25:23Z",
+      "html_url": "https://github.com/MorpheApp/morphe-microg/releases/tag/8.0.2",
       "prerelease": false,
       "assets": [
         {
-          "name": "microg-8.0.1-icon-arm64-v8a.apk",
-          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.1/microg-8.0.1-icon-arm64-v8a.apk",
-          "size": 47358705
+          "name": "microg-8.0.2-icon-arm64-v8a.apk",
+          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.2/microg-8.0.2-icon-arm64-v8a.apk",
+          "size": 47485681
         },
         {
-          "name": "microg-8.0.1-icon-armeabi-v7a.apk",
-          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.1/microg-8.0.1-icon-armeabi-v7a.apk",
-          "size": 45126401
+          "name": "microg-8.0.2-icon-armeabi-v7a.apk",
+          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.2/microg-8.0.2-icon-armeabi-v7a.apk",
+          "size": 45253377
         },
         {
-          "name": "microg-8.0.1-noicon-arm64-v8a.apk",
-          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.1/microg-8.0.1-noicon-arm64-v8a.apk",
-          "size": 47358705
+          "name": "microg-8.0.2-noicon-arm64-v8a.apk",
+          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.2/microg-8.0.2-noicon-arm64-v8a.apk",
+          "size": 47485681
         },
         {
-          "name": "microg-8.0.1-noicon-armeabi-v7a.apk",
-          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.1/microg-8.0.1-noicon-armeabi-v7a.apk",
-          "size": 45126401
+          "name": "microg-8.0.2-noicon-armeabi-v7a.apk",
+          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.2/microg-8.0.2-noicon-armeabi-v7a.apk",
+          "size": 45253377
         }
       ]
     }
