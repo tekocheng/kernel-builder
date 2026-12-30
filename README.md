@@ -6,11 +6,9 @@
 [![Linux: 5.10 & 6.6](https://img.shields.io/badge/Linux-5.10%20%26%206.6%20GKI-informational)](#supported-roms)
 [![Core: Private](https://img.shields.io/badge/Core-Private-lightgrey)](#private-core--configuration)
 
-GitHub Actions kernel builder, verifier, and OTA publisher for **Poco F5 / Redmi Note 12 Turbo** (`marble` / `marblein`, SM8450 / SM7475).
+GitHub Actions workflows that build, check, and publish Android kernels and OTA metadata for Poco F5 / Redmi Note 12 Turbo (`marble` / `marblein`, SM8450 / SM7475).
 
-- **Web Hub (Kuro PWA)**: `docs/index.html` (`uname -r` Install Wizard, Release Compare, Build Stats, Tools & APKs, CLI Composer)
-- **Android App**: [`tekocheng/kuro-releases`](https://github.com/tekocheng/kuro-releases) (A/B flasher & backup, Root/Shizuku/Basic)
-- **Telegram Bot & News**: [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact)
+The Web Hub (Kuro PWA) at [`docs/index.html`](docs/index.html) includes the `uname -r` Install Wizard, Release Compare, Build Stats, Tools & APKs, and CLI Composer. Android app releases live in [`tekocheng/kuro-releases`](https://github.com/tekocheng/kuro-releases) (A/B flasher and backup with Root, Shizuku, or Basic mode). The Telegram bot and news feed live in [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact).
 
 ## Supported ROMs
 
@@ -30,41 +28,50 @@ GitHub Actions kernel builder, verifier, and OTA publisher for **Poco F5 / Redmi
 
 > Flash AOSP/LOS kernels (including `bouquet`) only on AOSP/LOS ROMs, and `melt` only on HyperOS. Check `uname -r` in the Web Hub or Telegram `/compat <uname -r>` first.
 
-## Features & Flashing
+## Flashing and features
 
-- **AnyKernel3 ZIP**: Flash in recovery or a kernel flasher. First flash over another kernel saves a restore ZIP at `/sdcard/<device>-kernel-backup/restore-kernel-*.zip`.
-- **Safety checks**: Pre-publish Quality Gate (boot size, `.config`, KMI symvers, anomaly check), SLSA provenance, SHA-256, and Vol+ confirmation when crossing `5.10` / `6.6`. AnyKernel3 keeps compatible KernelSU LKMs on Stock flashes and removes conflicting ones.
-- **Root managers** (comma-separated `managers` input, single or HDiffPatch Vol+/Vol- menu ZIP): `kernelsu`, `kernelsu-next`, `sukisu-nova`, `bakasu`, `breksu` (plus `KOWX712` for AOSPA LKM).
-- **Patches & Kconfig**: SUSFS (`stable` pinned or `latest`), NoMount, Droidspaces, optional backports ([`patches/`](patches/README.md)), and 28 presets including 5 bundles (`daily`, `gaming`, `winlator`, `container`, `otg_pro`).
-- **OTA & diagnostics**: Publishes `ota.json` on every release and installs `/sdcard/<device>-kernel-backup/kb-check.sh` (`--brief`, `--doctor`).
+Flash each AnyKernel3 ZIP in recovery or a kernel flasher app. When you flash over a different kernel for the first time, the installer saves a restore ZIP at `/sdcard/<device>-kernel-backup/restore-kernel-*.zip` and copies `kb-check.sh` (`--brief`, `--doctor`) there. Every release also publishes `ota.json`.
+
+Before publishing, workflows run a Quality Gate (boot image size, `.config`, KMI symvers, and anomaly checks), write SHA-256 checksums, and attach SLSA provenance. If you flash across `5.10` and `6.6`, AnyKernel3 prompts for Vol+ confirmation. On Stock builds it keeps compatible KernelSU LKMs and removes conflicting ones.
+
+Pass one or more comma-separated values to the `managers` input (`kernelsu`, `kernelsu-next`, `sukisu-nova`, `bakasu`, `breksu`) to build either a single ZIP or an HDiffPatch Vol+/Vol- menu ZIP. AOSPA LKM also supports `KOWX712` ([docs](docs/aospa-lkm/README.md)). Builds can include SUSFS (`stable` pinned or `latest`), NoMount, Droidspaces, optional backports ([`patches/`](patches/README.md)), and 28 Kconfig presets including 5 bundles (`daily`, `gaming`, `winlator`, `container`, `otg_pro`).
 
 ## Workflows
 
 | Group | Files | Purpose |
 | --- | --- | --- |
-| Build | `build-aospa.yml`, `build-aospa-lkm.yml`, `build-aosp.yml`, `build-custom.yml`, `build-pzqqt.yml` | AOSPA, AOSPA LKM, AOSP/LOS, custom repo/manifest, and Bouquet/Melt builds |
-| Automation | `auto-build.yml`, `auto-retry.yml` | Upstream change builds ([docs](docs/auto-build/README.md)) and 1x OOM/crash retry |
-| Checks | `preflight.yml`, `dry-run.yml`, `compat-matrix.yml`, `test-susfs.yml`, `validate.yml` | Patch/Kconfig guards, dry-run matrix, SUSFS sandbox, schema/lint CI |
-| Monitoring | `check-updates.yml`, `weekly-digest.yml` | Daily SUSFS/NoMount Auto-PRs, token expiry check, AOSPA LKM tracker, Sunday digest |
-| Release & Ops | `promote-release.yml`, `channel-manager.yml`, `reproduce.yml` | Promote drafts, manage Telegram index/yank ([docs](docs/operations/README.md)), rerun builds |
-| Maintenance | `add-device.yml`, `add-source.yml`, `add-manager.yml`, `update-toolchain.yml`, `clean-releases.yml`, `cleanup.yml`, `state-backup.yml` | Auto-PR onboarding, release pruning (keeps `melt-seed` and `latest`), cleanup, state backup |
+| Build | `build-aospa.yml`, `build-aospa-lkm.yml`, `build-aosp.yml`, `build-custom.yml`, `build-pzqqt.yml` | Build AOSPA, AOSPA LKM, AOSP/LOS, custom repo/manifest, and Bouquet/Melt kernels |
+| Automation | `auto-build.yml`, `auto-retry.yml` | Run upstream change builds ([docs](docs/auto-build/README.md)) and retry OOM or crash failures once |
+| Checks | `preflight.yml`, `dry-run.yml`, `compat-matrix.yml`, `test-susfs.yml`, `validate.yml` | Check patches and Kconfig, run dry-run matrix, test SUSFS in a sandbox, and lint configs |
+| Monitoring | `check-updates.yml`, `weekly-digest.yml` | Check SUSFS and NoMount twice daily (`05:23` and `17:23 UTC`), track AOSPA LKM and token expiry daily (`05:23 UTC`), and post Sunday digests |
+| Release and ops | `promote-release.yml`, `channel-manager.yml`, `reproduce.yml` | Promote drafts, manage Telegram index and yanks ([docs](docs/operations/README.md)), and rerun builds |
+| Maintenance | `add-device.yml`, `add-source.yml`, `add-manager.yml`, `update-toolchain.yml`, `clean-releases.yml`, `cleanup.yml`, `state-backup.yml` | Open onboarding PRs, prune releases (keeping `melt-seed`, `latest`, state releases, and drafts), clean caches, and back up state |
 
 ## Private Core & Configuration
 
 <details id="private-core-architecture">
 <summary><strong>Private core, secrets, and repository variables</strong></summary>
 
-Build scripts live in private repo `tekocheng/kernel-builder-core` (`/scripts/` is ignored here). `.github/actions/fetch-core` verifies repo identity and pulls those scripts with `CORE_REPO_TOKEN`. Builds verify `HDiffPatch v4.12.2` against the SHA-256 pin in `config/runner.json` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`).
+Build scripts live in the private repository `tekocheng/kernel-builder-core` (`/scripts/` is ignored here). `.github/actions/fetch-core` verifies that the workflow runs in `tekocheng/kernel-builder` and pulls those scripts with `CORE_REPO_TOKEN`. Builds verify `HDiffPatch v4.12.2` against the SHA-256 pin in `config/runner.json` (`432886341e6099adeb5223427454e9bc0b565f81edfbe2e3387f804611c07e4a`).
 
-**Secrets**
-- `CORE_REPO_TOKEN` (required): Fine-grained PAT (`Contents: Read-only`) on `tekocheng/kernel-builder-core`.
-- `WORKFLOW_PR_TOKEN` (optional): PAT (`Contents`, `Pull requests`, `Workflows`: write) for Auto-PR workflow edits.
-- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_ADMIN_CHAT_ID`, `TELEGRAM_TOPIC_ID`: Release posts, admin alerts, and forum thread routing.
+### Secrets
 
-**Variables**
-- Core: `CORE_REPO`, `CORE_REF`, `KBUILD_BUILD_USER`, `KBUILD_BUILD_HOST`, `KERNEL_HUB_URL`.
-- Auto-build & LKM: `AUTOBUILD_ENABLED`, `AUTOBUILD_SOURCES`, `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`, `AUTOBUILD_PREFLIGHT_GUARD`, `AUTOBUILD_LKM_ENABLED`.
-- Telegram & retry: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE`, `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS`, `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`, `AUTO_RETRY_ENABLED`, `AUTO_RETRY_FALLBACK_THIN`.
+| Secret | Required | Purpose |
+| --- | --- | --- |
+| `CORE_REPO_TOKEN` | Yes | Fine-grained PAT (`Contents: Read-only`) on `tekocheng/kernel-builder-core` |
+| `WORKFLOW_PR_TOKEN` | No | PAT (`Contents`, `Pull requests`, `Workflows`: write) for Auto-PR workflow edits |
+| `TELEGRAM_BOT_TOKEN` | No | Bot token for release posts and admin alerts |
+| `TELEGRAM_CHAT_ID` | No | Target channel or chat ID for public release posts |
+| `TELEGRAM_ADMIN_CHAT_ID` | No | Private chat ID for admin alerts (can also be set as a variable) |
+| `TELEGRAM_TOPIC_ID` | No | Default forum thread ID (can also be set as a variable) |
+
+### Variables
+
+Core: `CORE_REPO`, `CORE_REF`, `KBUILD_BUILD_USER`, `KBUILD_BUILD_HOST`, `KERNEL_HUB_URL`.
+
+Auto-build and LKM: `AUTOBUILD_ENABLED`, `AUTOBUILD_SOURCES`, `AUTOBUILD_SOURCE`, `AUTOBUILD_MANAGER`, `AUTOBUILD_SUSFS`, `AUTOBUILD_NOMOUNT`, `AUTOBUILD_DROIDSPACES`, `AUTOBUILD_EXTRA_KCONFIG`, `AUTOBUILD_LTO`, `AUTOBUILD_UNAME_HASH`, `AUTOBUILD_POST_BOOT_TWEAKS`, `AUTOBUILD_PUBLISH`, `AUTOBUILD_PREFLIGHT_GUARD`, `AUTOBUILD_LKM_ENABLED`.
+
+Telegram and retry: `TELEGRAM_NOTIFY_START`, `TELEGRAM_ADMIN_NOTIFY_SUCCESS`, `TELEGRAM_AUTO_PIN`, `TELEGRAM_PIN_MODE`, `TELEGRAM_INDEX_TITLE`, `TELEGRAM_UNPIN_PREVIOUS`, `TELEGRAM_HASHTAGS`, `TELEGRAM_TOPIC_MAP`, `TELEGRAM_INLINE_BUTTONS`, `TELEGRAM_SEND_ZIP`, `TELEGRAM_PROMOTE_ONLY`, `WEEKLY_DIGEST_ENABLED`, `AUTO_RETRY_ENABLED`, `AUTO_RETRY_FALLBACK_THIN`.
 
 News feed variables live in [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact).
 
@@ -72,6 +79,8 @@ News feed variables live in [`tekocheng/telegram-artifact`](https://github.com/t
 
 ## Credits
 
-- **Kernel trees**: [aospa-shadedark](https://github.com/aospa-shadedark) ([pa-gr](https://github.com/pa-gr)), [nekoshirro](https://github.com/nekoshirro), [LineageOS](https://github.com/LineageOS), [crdroidandroid](https://github.com/crdroidandroid), [aosp-pablo](https://github.com/aosp-pablo), [dhanush281](https://github.com/dhanush281), [Evolution-X-Devices](https://github.com/Evolution-X-Devices), [tgiraud2007](https://github.com/tgiraud2007), [Pzqqt](https://github.com/Pzqqt)
-- **Root & patches**: [tiann/KernelSU](https://github.com/tiann/KernelSU), [pershoot/KernelSU-Next](https://github.com/pershoot/KernelSU-Next), [SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova), [Baka-SU](https://github.com/Baka-SU/BakaSU), [rrr333nnn333/BreKSU](https://github.com/rrr333nnn333/BreKSU), [KOWX712/KernelSU](https://github.com/KOWX712/KernelSU), [simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu), [maxsteeel/nomount](https://github.com/maxsteeel/nomount), [ravindu644/Droidspaces-OSS](https://github.com/ravindu644/Droidspaces-OSS)
-- **Toolchains & packaging**: [Android Clang](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86), [Alchemist-LLVM](https://github.com/nekoshirro/Alchemist-LLVM), [LLVM](https://github.com/llvm/llvm-project), [kernel.org LLVM slim](https://cdn.kernel.org/pub/tools/llvm/files/), [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3), [Pzqqt/AnyKernel3](https://github.com/Pzqqt/AnyKernel3), [sisong/HDiffPatch](https://github.com/sisong/HDiffPatch)
+| Area | Projects |
+| --- | --- |
+| Kernel trees | [aospa-shadedark](https://github.com/aospa-shadedark) ([pa-gr](https://github.com/pa-gr)), [nekoshirro](https://github.com/nekoshirro), [LineageOS](https://github.com/LineageOS), [crdroidandroid](https://github.com/crdroidandroid), [aosp-pablo](https://github.com/aosp-pablo), [dhanush281](https://github.com/dhanush281), [Evolution-X-Devices](https://github.com/Evolution-X-Devices), [tgiraud2007](https://github.com/tgiraud2007), [Pzqqt](https://github.com/Pzqqt) |
+| Root and patches | [tiann/KernelSU](https://github.com/tiann/KernelSU), [pershoot/KernelSU-Next](https://github.com/pershoot/KernelSU-Next), [SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova), [Baka-SU](https://github.com/Baka-SU/BakaSU), [rrr333nnn333/BreKSU](https://github.com/rrr333nnn333/BreKSU), [KOWX712/KernelSU](https://github.com/KOWX712/KernelSU), [simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu), [maxsteeel/nomount](https://github.com/maxsteeel/nomount), [ravindu644/Droidspaces-OSS](https://github.com/ravindu644/Droidspaces-OSS) |
+| Toolchains and packaging | [Android Clang](https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86), [Alchemist-LLVM](https://github.com/nekoshirro/Alchemist-LLVM), [LLVM](https://github.com/llvm/llvm-project), [kernel.org LLVM slim](https://cdn.kernel.org/pub/tools/llvm/files/), [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3), [Pzqqt/AnyKernel3](https://github.com/Pzqqt/AnyKernel3), [sisong/HDiffPatch](https://github.com/sisong/HDiffPatch) |
