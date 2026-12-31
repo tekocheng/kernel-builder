@@ -48,6 +48,10 @@ permissions:
   contents: write
   actions: write
 
+concurrency:
+  group: reproduce-${{ inputs.release_tag || inputs.run_id || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   reproduce:
     name: Resolve & dispatch rebuild

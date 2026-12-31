@@ -366,9 +366,30 @@ class AnyKernelTemplateTests(unittest.TestCase):
             self.assertFalse(installed.exists())
             self.assertIn("Skipping NTSYNC boot script", no_run.stdout)
 
-            # 3. Non-NTSYNC ZIP (no extras/ntsync.sh) silently removes leftover service.d/ntsync.sh
+            # 3. Non-NTSYNC ZIP (no extras/ntsync.sh) preserves custom user script and removes managed leftover
             installed.write_text("#!/system/bin/sh\nchmod 0666 /dev/ntsync\n", encoding="utf-8")
             (extras_dir / "ntsync.sh").unlink()
+            subprocess.run(
+                [
+                    "sh",
+                    "-c",
+                    (
+                        'ui_print() { echo "$1"; }\n'
+                        f'AKHOME="{ak_home}"\n'
+                        f'BIN="{tools_dir}"\n'
+                        f'NTSYNC_SERVICE_DIR="{service_dir}"\n'
+                        f'NTSYNC_DEV_NODE="{fake_dev}"\n'
+                        f"{common_text}\n"
+                        "handle_ntsync_boot_script\n"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertTrue(installed.exists(), "Custom unmanaged ntsync.sh must not be deleted")
+
+            installed.write_text("#!/system/bin/sh\n# managed-by: kernel-builder-ntsync\nchmod 0666 /dev/ntsync\n", encoding="utf-8")
             silent_run = subprocess.run(
                 [
                     "sh",
@@ -387,7 +408,7 @@ class AnyKernelTemplateTests(unittest.TestCase):
                 text=True,
                 check=True,
             )
-            self.assertFalse(installed.exists(), "Non-NTSYNC kernel flash must silently remove leftover ntsync.sh")
+            self.assertFalse(installed.exists(), "Non-NTSYNC kernel flash must silently remove managed ntsync.sh")
             self.assertEqual(silent_run.stdout.strip(), "", "Cleanup must be completely silent")
 
     def test_handle_post_boot_tweaks_configure_keep_and_silent_cleanup(self) -> None:

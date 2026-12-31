@@ -71,9 +71,6 @@ _ak3_is_managed_script() {
   local f="$1" kind="$2"
   [ -f "$f" ] || return 1
   grep -q "^# managed-by: kernel-builder-${kind}" "$f" 2>/dev/null && return 0
-  if [ "$kind" = "ntsync" ]; then
-    grep -q 'chmod 0666 /dev/ntsync' "$f" 2>/dev/null && return 0
-  fi
   return 1
 }
 
@@ -1102,6 +1099,10 @@ _ak3_ramdisk_open() {
   cp -f "$src" "$tmp_in" 2>/dev/null || return 1
   rm -f "$dst"
   comp="$("$mb" decompress "$tmp_in" "$dst" 2>&1 | grep -v 'raw' | sed -n 's;.*\[\(.*\)\];\1;p' | head -n1)"
+  case "$comp" in
+    gzip|bzip2|xz|lzma|lz4|zstd) ;;
+    *) comp="" ;;
+  esac
   if [ -n "$comp" ]; then
     if [ ! -s "$dst" ]; then
       if command -v "$comp" >/dev/null 2>&1; then
@@ -1123,6 +1124,10 @@ _ak3_ramdisk_open() {
 # Save a modified raw cpio work file back to ramdisk.cpio using its original compression format.
 _ak3_ramdisk_save() {
   local work_cpio="$1" target_rd="$2" comp="$3" mb="$4" out_file="${1}.out"
+  case "$comp" in
+    ""|gzip|bzip2|xz|lzma|lz4|zstd) ;;
+    *) return 1 ;;
+  esac
   if [ -n "$comp" ]; then
     rm -f "$out_file"
     if ! "$mb" "compress=${comp}" "$work_cpio" "$out_file" >/dev/null 2>&1; then
@@ -1428,12 +1433,15 @@ write_flash_log() {
     rm -f "$tmp_log" 2>/dev/null || true
   fi
   if [ -s "${AKHOME:-.}/extras/kb-check.sh" ]; then
-    if cp -f "${AKHOME:-.}/extras/kb-check.sh" "${backup_dir}/kb-check.sh.tmp" 2>/dev/null && \
-       mv -f "${backup_dir}/kb-check.sh.tmp" "${backup_dir}/kb-check.sh" 2>/dev/null; then
-      chmod 0755 "${backup_dir}/kb-check.sh" 2>/dev/null || true
-      ui_print "Health check: su -c 'sh ${backup_dir}/kb-check.sh'";
+    local kb_adb_dir="${AK3_ADB_DIR:-/data/adb}"
+    local kb_check_dst="${kb_adb_dir}/kb-check.sh"
+    if [ -d "$kb_adb_dir" ] && \
+       cp -f "${AKHOME:-.}/extras/kb-check.sh" "${kb_check_dst}.tmp" 2>/dev/null && \
+       chmod 0755 "${kb_check_dst}.tmp" 2>/dev/null && \
+       mv -f "${kb_check_dst}.tmp" "${kb_check_dst}" 2>/dev/null; then
+      ui_print "Health check: su -c 'sh ${kb_check_dst}'";
     else
-      rm -f "${backup_dir}/kb-check.sh.tmp" 2>/dev/null || true
+      rm -f "${kb_check_dst}.tmp" 2>/dev/null || true
     fi
   fi
   return 0

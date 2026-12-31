@@ -493,7 +493,10 @@
   function detectRepo() {
     const params = new URLSearchParams(window.location.search);
     const q = (params.get("repo") || "").trim();
-    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(q)) return q;
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(q)) {
+      const [owner, name] = q.split("/");
+      if (owner !== "." && owner !== ".." && name !== "." && name !== "..") return q;
+    }
     const host = window.location.hostname || "";
     if (host.endsWith(".github.io")) {
       const owner = host.slice(0, -".github.io".length);
@@ -649,9 +652,16 @@
     const a = document.createElement("a");
     a.className = primary ? "btn btn-primary" : "btn";
     a.textContent = label;
-    a.href = href;
+    let safeHref = "#";
+    try {
+      const parsed = new URL(String(href || ""), window.location.origin);
+      if (parsed.protocol === "https:") safeHref = parsed.href;
+    } catch {
+      safeHref = "#";
+    }
+    a.href = safeHref;
     a.target = "_blank";
-    a.rel = "noopener";
+    a.rel = "noopener noreferrer";
     return a;
   }
 

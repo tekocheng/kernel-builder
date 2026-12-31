@@ -13,6 +13,7 @@ const SHELL_ASSETS = [
   "./manifest.webmanifest",
   "./icons/icon.svg",
   "./icons/icon-192.png",
+  "./icons/icon-512.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -57,7 +58,8 @@ self.addEventListener("fetch", (event) => {
       .then((resp) => {
         if (resp && resp.ok && resp.type === "basic") {
           const copy = resp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          const cacheKey = req.mode === "navigate" ? url.pathname : req;
+          caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy)).catch(() => {});
         }
         return resp;
       })

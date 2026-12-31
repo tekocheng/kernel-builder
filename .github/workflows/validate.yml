@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     name: Check configs, scripts, and tests
@@ -18,6 +22,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Verify upstream & fetch private core
         uses: ./.github/actions/fetch-core
@@ -43,7 +49,7 @@ jobs:
 
       - name: Lint shell scripts with shellcheck
         run: |
-          shellcheck -x -S warning -e SC2154 scripts/*.sh scripts/lib/*.sh lkm/build.sh
+          shellcheck -x -S warning scripts/*.sh scripts/lib/*.sh lkm/build.sh
           shellcheck -s sh -S warning -e SC2034,SC2039,SC2289,SC3043 ak3/common.sh ak3/extras/kb-check.sh ak3/extras/ntsync.sh ak3/restore-boot.sh lkm/setlocalversion
 
       - name: Check Python syntax
@@ -63,9 +69,9 @@ jobs:
           archive="${RUNNER_TEMP:-/tmp}/actionlint_${version}_linux_amd64.tar.gz"
           bindir="${RUNNER_TEMP:-/tmp}/actionlint-bin"
           mkdir -p "${bindir}"
-          curl -fsSL --retry 3 --retry-all-errors \
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors \
             -o "${archive}" \
             "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
           printf '%s  %s\n' "${sha256}" "${archive}" | sha256sum -c -
           tar -xzf "${archive}" -C "${bindir}" actionlint
-          "${bindir}/actionlint" -shellcheck=""
+          "${bindir}/actionlint"

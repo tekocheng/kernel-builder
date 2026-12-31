@@ -110,11 +110,14 @@ jobs:
             --run-url "${RUN_URL}"
           if [[ ! -f bot/worker.js ]]; then
             echo "::warning::Telegram Bot lives in tekocheng/telegram-artifact/bot/worker.js and is NOT auto-synced by this workflow. Open a companion PR there to add device '${IN_CODENAME}'."
+            safe_codename="${IN_CODENAME//\`/}"
+            safe_codename="${safe_codename//$'\n'/ }"
+            safe_codename="${safe_codename//$'\r'/ }"
             {
-              printf '\n### Manual Follow-Up Required: Telegram Bot (`tekocheng/telegram-artifact`)\n\n'
-              printf '> **Warning:** The Telegram Bot worker lives in the separate `tekocheng/telegram-artifact` repository (`bot/worker.js`) and is **not** automatically synchronized by this workflow.\n\n'
-              printf -- '- [ ] Open a companion PR in `tekocheng/telegram-artifact` updating `DEVICES` in `bot/worker.js` to include `%s`.\n' "${IN_CODENAME}"
-              printf -- '- [ ] Run `tekocheng/telegram-artifact` bot tests and redeploy the Cloudflare Worker after merging.\n'
+              printf '\n### Manual Follow-Up Required: Telegram Bot (\140tekocheng/telegram-artifact\140)\n\n'
+              printf '> **Warning:** The Telegram Bot worker lives in the separate \140tekocheng/telegram-artifact\140 repository (\140bot/worker.js\140) and is **not** automatically synchronized by this workflow.\n\n'
+              printf -- '- [ ] Open a companion PR in \140tekocheng/telegram-artifact\140 updating \140DEVICES\140 in \140bot/worker.js\140 to include \140%s\140.\n' "${safe_codename}"
+              printf -- '- [ ] Run \140tekocheng/telegram-artifact\140 bot tests and redeploy the Cloudflare Worker after merging.\n'
             } >> pr-body.md
           fi
           cat pr-body.md >> "${GITHUB_STEP_SUMMARY}"
@@ -123,7 +126,9 @@ jobs:
         run: |
           python3 scripts/validate.py
           python3 -m unittest discover -s tests -v
-          node --check docs/app.js
+          for js in docs/*.js docs/js/*.js; do
+            node --check "$js"
+          done
 
       - name: Push branch & open Pull Request
         if: ${{ inputs.create_pr }}

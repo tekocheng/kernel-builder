@@ -293,8 +293,8 @@ class CommunityFeaturesTests(unittest.TestCase):
         # build.sh uses --retry for manager/nomount curl and hardens reset_kernel_tree
         from tests.helpers import read_build_sources
         build_sh = read_build_sources()
-        self.assertIn('curl -fsSL --retry 3 --retry-all-errors "${url}" -o "${SRC}/manager-setup.sh"', build_sh)
-        self.assertIn('curl -fsSL --retry 3 --retry-all-errors --path-as-is "${raw}" -o "${SRC}/nomount-setup.sh"', build_sh)
+        self.assertIn('curl --proto \'=https\' --tlsv1.2 -fsSL --retry 3 --retry-all-errors "${url}" -o "${SRC}/manager-setup.sh"', build_sh)
+        self.assertIn('curl --proto \'=https\' --tlsv1.2 -fsSL --retry 3 --retry-all-errors --path-as-is "${raw}" -o "${SRC}/nomount-setup.sh"', build_sh)
         self.assertIn('git -C "${KERNEL_DIR}" clean -ffdq -e out', build_sh)
         self.assertIn("${KERNEL_DIR}/out/common/drivers/kernelsu", build_sh)
 

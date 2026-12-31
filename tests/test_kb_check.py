@@ -168,17 +168,21 @@ class KbCheckTests(unittest.TestCase):
         backup_base = self.dir / "sdcard"
         backup_base.mkdir()
 
+        adb_dir = self.dir / "adb"
+        adb_dir.mkdir()
         script = (
             'ui_print() { echo "$1"; }\n'
             f'AKHOME="{ak_home}"\n'
             f'BACKUP_BASE_DIR="{backup_base}"\n'
+            f'AK3_ADB_DIR="{adb_dir}"\n'
             'SLOT="_a"\n'
             f"{log_m.group(0)}\n"
             "write_flash_log\n"
         )
         proc = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
-        installed = backup_base / "marble-kernel-backup" / "kb-check.sh"
+        installed = adb_dir / "kb-check.sh"
         self.assertTrue(installed.is_file())
+        self.assertFalse((backup_base / "marble-kernel-backup" / "kb-check.sh").exists())
         self.assertIn("# managed-by: kernel-builder-check", installed.read_text(encoding="utf-8"))
         self.assertIn("Health check: su -c 'sh ", proc.stdout)
 

@@ -84,9 +84,14 @@
     return { source: raw, flags: "" };
   }
 
+  function safeHttpsUrl(val) {
+    const s = String(val || "").trim();
+    return /^https:\/\//i.test(s) ? s : "";
+  }
+
   function pickToolDownloadAsset(feed, release) {
     const assets = release && Array.isArray(release.assets)
-      ? release.assets.filter((a) => a && a.name && /^https?:\/\//i.test(String(a.browser_download_url || "")))
+      ? release.assets.filter((a) => a && a.name && safeHttpsUrl(a.browser_download_url))
       : [];
     const inlineMax = Number((feed && feed.assets_inline_max) || 5);
     const apks = assets.filter((a) => /\.apk$/i.test(String(a.name || "")));
@@ -106,12 +111,12 @@
     } else if (assets.length > 0 && assets.length <= inlineMax) {
       picked = assets[0];
     } else if (feed && Array.isArray(feed.extra_links) && feed.extra_links.length > 0) {
-      const firstExtra = feed.extra_links.find((x) => x && /^https?:\/\//i.test(String(x.url || "")));
+      const firstExtra = feed.extra_links.find((x) => x && safeHttpsUrl(x.url));
       if (firstExtra) {
-        return { name: String(firstExtra.label || "Download"), url: String(firstExtra.url), size: 0 };
+        return { name: String(firstExtra.label || "Download"), url: safeHttpsUrl(firstExtra.url), size: 0 };
       }
     }
-    return picked ? { name: String(picked.name), url: String(picked.browser_download_url), size: Number(picked.size || 0) } : null;
+    return picked ? { name: String(picked.name), url: safeHttpsUrl(picked.browser_download_url), size: Number(picked.size || 0) } : null;
   }
 
   function formatToolDirectoryCardData(feed, release) {
@@ -120,7 +125,7 @@
     const tag = release && release.tag_name ? String(release.tag_name) : "Latest releases";
     const pubDate = release && (release.published_at || release.created_at) ? String(release.published_at || release.created_at).slice(0, 10) : "";
     const fallbackUrl = repoSlug ? `https://github.com/${repoSlug}/releases` : "";
-    const rawRelUrl = release && /^https?:\/\//i.test(String(release.html_url || "")) ? String(release.html_url) : fallbackUrl;
+    const rawRelUrl = safeHttpsUrl(release && release.html_url) || fallbackUrl;
     const dl = release ? pickToolDownloadAsset(feed, release) : null;
     return {
       id: String((feed && feed.id) || title),
@@ -137,7 +142,19 @@
 
   function normalizeSnapshotToolItem(raw) {
     if (!raw || typeof raw !== "object") return null;
-    if (raw.title && ("version" in raw || "releaseUrl" in raw)) return raw;
+    if (raw.title && ("version" in raw || "releaseUrl" in raw)) {
+      return {
+        id: String(raw.id || raw.title),
+        title: String(raw.title),
+        repo: String(raw.repo || ""),
+        version: String(raw.version || "Latest releases"),
+        date: String(raw.date || ""),
+        releaseUrl: safeHttpsUrl(raw.releaseUrl),
+        downloadName: String(raw.downloadName || ""),
+        downloadUrl: safeHttpsUrl(raw.downloadUrl),
+        downloadSize: String(raw.downloadSize || ""),
+      };
+    }
     const rawId = String(raw.id || "").trim().toLowerCase();
     const rawRepo = String(raw.repo || "").trim().toLowerCase();
     const matchedFeed = FALLBACK_DIRECTORY_TOOLS.find(
