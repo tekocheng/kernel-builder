@@ -1,6 +1,6 @@
 {
-  "name": "Kuro - Automated Android Kernel Releases",
-  "short_name": "Kuro",
+  "name": "Kaku - Automated Android Kernel Releases",
+  "short_name": "Kaku",
   "description": "Automated Android kernel releases with SHA-256, FKM OTA JSON, Guided Install Wizard, and Tools Directory.",
   "start_url": "./",
   "scope": "./",

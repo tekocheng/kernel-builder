@@ -1,4 +1,4 @@
-// Kuro frontend logic (zero-backend GitHub Pages portal).
+// Kaku frontend logic (zero-backend GitHub Pages portal).
 ((root) => {
   const SOURCES = ["All", "AOSPA", "AOSPA LKM", "Bianca Project", "Evolution X", "PixelOS", "LineageOS", "crDroid", "InfinityX", "Lunaris", "Bouquet", "Melt", "Custom"];
   const MANAGERS = ["All", "KernelSU-Next", "KernelSU", "SukiSU", "BakaSU", "BreKSU", "Menu"];
@@ -42,7 +42,7 @@
 
 
   const isNodeEnv = typeof require === "function" && typeof module !== "undefined" && !!module.exports;
-  const HUB_ASSET_VERSION = "20261218a";
+  const HUB_ASSET_VERSION = "20261231a";
   const HUB_MODULE_FILES = [
     ["tools", "js/tools_directory.js"],
     ["metrics", "js/metrics.js"],
@@ -512,7 +512,7 @@
   document.getElementById("releases-link").href = `${repoUrl}/releases`;
   document.getElementById("repo-pill").textContent = repo;
   document.getElementById("hub-title").textContent =
-    repo === "tekocheng/kernel-builder" ? "Kuro" : `${repo.split("/")[1]} Hub`;
+    repo === "tekocheng/kernel-builder" ? "Kaku" : `${repo.split("/")[1]} Hub`;
 
   function matchReleaseSource(rel, source) {
     if (source === "All") return true;
@@ -1206,7 +1206,7 @@
     window.addEventListener("appinstalled", () => {
       deferredPrompt = null;
       if (installBtn) installBtn.classList.add("hidden");
-      showToast("Kuro PWA installed");
+      showToast("Kaku PWA installed");
     });
     if (installBtn) {
       installBtn.addEventListener("click", async () => {

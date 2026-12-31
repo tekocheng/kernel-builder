@@ -322,7 +322,9 @@ class TestHubWizardCompare(unittest.TestCase):
             check=True,
         )
         out = json.loads(proc.stdout)
-        self.assertEqual(out["selectedIds"][0], "kuro")
+        self.assertEqual(out["selectedIds"][0], "kaku")
+        self.assertIn("nagi", out["selectedIds"])
+        self.assertIn("togi", out["selectedIds"])
         self.assertIn("kernelsu", out["selectedIds"])
         self.assertGreater(out["fallbackLen"], 0)
         self.assertEqual(out["apkPick"]["name"], "KernelSU_v3.3.2-release.apk")

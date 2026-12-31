@@ -1,15 +1,15 @@
-// KerneLab PWA Service Worker (Network-First shell caching; never serves stale JS/HTML when online).
-const CACHE_NAME = "kb-hub-pwa-v20261218a";
+// Kaku PWA Service Worker (Network-First shell caching; never serves stale JS/HTML when online).
+const CACHE_NAME = "kb-hub-pwa-v20261231a";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
   "./style.css",
-  "./qr.js?v=20261218a",
-  "./js/tools_directory.js?v=20261218a",
-  "./js/metrics.js?v=20261218a",
-  "./js/wizard_compare.js?v=20261218a",
-  "./js/composer_catalog.js?v=20261218a",
-  "./app.js?v=20261218a",
+  "./qr.js?v=20261231a",
+  "./js/tools_directory.js?v=20261231a",
+  "./js/metrics.js?v=20261231a",
+  "./js/wizard_compare.js?v=20261231a",
+  "./js/composer_catalog.js?v=20261231a",
+  "./app.js?v=20261231a",
   "./manifest.webmanifest",
   "./icons/icon.svg",
   "./icons/icon-192.png",

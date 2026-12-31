@@ -24,17 +24,37 @@
     if (core && typeof core === "object") _core = { ..._core, ...core };
   }
 
-  const KURO_COMPANION_TOOL = {
-    id: "kuro",
-    title: "Kuro Android App",
-    repo: "tekocheng/kuro-releases",
+  const KAKU_COMPANION_TOOL = {
+    id: "kaku",
+    title: "Kaku Android App",
+    repo: "tekocheng/kaku",
     directory: true,
     highlight_apk: true,
-    apk_regex: "(?i)^Kuro-v.*\\.apk$",
+    apk_regex: "(?i)^Kaku-v.*\\.apk$",
   };
 
+  const NAGI_COMPANION_TOOL = {
+    id: "nagi",
+    title: "Nagi (HyperOS Companion)",
+    repo: "tekocheng/nagi",
+    directory: true,
+    highlight_apk: true,
+    apk_regex: "(?i)^nagi-v.*\\.apk$",
+  };
+
+  const TOGI_COMPANION_TOOL = {
+    id: "togi",
+    title: "Togi (ART Dexopt Utility)",
+    repo: "tekocheng/togi",
+    directory: true,
+    highlight_apk: true,
+    apk_regex: "(?i)^togi-v.*\\.apk$",
+  };
+
+  const COMPANION_TOOLS = [KAKU_COMPANION_TOOL, NAGI_COMPANION_TOOL, TOGI_COMPANION_TOOL];
+
   const FALLBACK_DIRECTORY_TOOLS = [
-    KURO_COMPANION_TOOL,
+    ...COMPANION_TOOLS,
     { id: "llvm", title: "LLVM Update", repo: "llvm/llvm-project", directory: true, extra_links: [{ label: "Slim LLVM toolchains", url: "https://cdn.kernel.org/pub/tools/llvm/files/" }] },
     { id: "kernelsu", title: "KernelSU Update", repo: "tiann/KernelSU", directory: true, highlight_apk: true },
     { id: "kernelsu-next", title: "KernelSU-Next Update", repo: "KernelSU-Next/KernelSU-Next", directory: true, highlight_apk: true },
@@ -55,25 +75,28 @@
 
   function selectDirectoryFeeds(newsConfig) {
     const rawFeeds = newsConfig && Array.isArray(newsConfig.feeds) ? newsConfig.feeds : [];
-    const privateSourceSlugs = new Set([
+    const legacySourceSlugs = new Set([
       ["tekocheng", "kuro"].join("/"),
+      ["tekocheng", "kuro-releases"].join("/"),
       ["tekocheng", "kernelab"].join("/"),
     ]);
     const selected = rawFeeds
       .filter((f) => f && f.enabled !== false && Boolean(f.directory) && f.type === "github_release" && f.repo)
       .map((f) => {
         const cleanRepo = String(f.repo || "").trim().replace(/\/+$/, "").replace(/\.git$/i, "");
-        if (privateSourceSlugs.has(cleanRepo.toLowerCase())) {
-          return { ...f, repo: KURO_COMPANION_TOOL.repo };
+        if (legacySourceSlugs.has(cleanRepo.toLowerCase())) {
+          return { ...f, repo: KAKU_COMPANION_TOOL.repo };
         }
         return f;
       });
     if (selected.length === 0) return FALLBACK_DIRECTORY_TOOLS;
-    const hasKuro = selected.some((f) => {
+    const missing = COMPANION_TOOLS.filter((tool) => !selected.some((f) => {
       const fid = String(f.id || "").toLowerCase();
-      return fid === "kuro" || fid === "kernelab" || String(f.repo || "").toLowerCase() === KURO_COMPANION_TOOL.repo;
-    });
-    return hasKuro ? selected : [KURO_COMPANION_TOOL, ...selected];
+      const repoLow = String(f.repo || "").toLowerCase();
+      if (tool.id === "kaku" && (fid === "kuro" || fid === "kernelab")) return true;
+      return fid === tool.id || repoLow === tool.repo;
+    }));
+    return missing.length > 0 ? [...missing, ...selected] : selected;
   }
 
   function _stripInlineRegexFlags(pattern) {
