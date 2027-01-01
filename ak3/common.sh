@@ -1432,16 +1432,17 @@ write_flash_log() {
   else
     rm -f "$tmp_log" 2>/dev/null || true
   fi
+  local old_adb_check="${AK3_ADB_DIR:-/data/adb}/kb-check.sh"
+  if [ -f "$old_adb_check" ] && grep -q '^# managed-by: kernel-builder-check' "$old_adb_check" 2>/dev/null; then
+    rm -f "$old_adb_check" "${old_adb_check}.tmp" 2>/dev/null || true
+  fi
   if [ -s "${AKHOME:-.}/extras/kb-check.sh" ]; then
-    local kb_adb_dir="${AK3_ADB_DIR:-/data/adb}"
-    local kb_check_dst="${kb_adb_dir}/kb-check.sh"
-    if [ -d "$kb_adb_dir" ] && \
-       cp -f "${AKHOME:-.}/extras/kb-check.sh" "${kb_check_dst}.tmp" 2>/dev/null && \
-       chmod 0755 "${kb_check_dst}.tmp" 2>/dev/null && \
-       mv -f "${kb_check_dst}.tmp" "${kb_check_dst}" 2>/dev/null; then
-      ui_print "Health check: su -c 'sh ${kb_check_dst}'";
+    if cp -f "${AKHOME:-.}/extras/kb-check.sh" "${backup_dir}/kb-check.sh.tmp" 2>/dev/null && \
+       mv -f "${backup_dir}/kb-check.sh.tmp" "${backup_dir}/kb-check.sh" 2>/dev/null; then
+      chmod 0755 "${backup_dir}/kb-check.sh" 2>/dev/null || true
+      ui_print "Health check: su -c 'sh ${backup_dir}/kb-check.sh'";
     else
-      rm -f "${kb_check_dst}.tmp" 2>/dev/null || true
+      rm -f "${backup_dir}/kb-check.sh.tmp" 2>/dev/null || true
     fi
   fi
   return 0

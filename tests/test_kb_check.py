@@ -170,6 +170,8 @@ class KbCheckTests(unittest.TestCase):
 
         adb_dir = self.dir / "adb"
         adb_dir.mkdir()
+        legacy_adb = adb_dir / "kb-check.sh"
+        legacy_adb.write_text("#!/system/bin/sh\n# managed-by: kernel-builder-check\n", encoding="utf-8")
         script = (
             'ui_print() { echo "$1"; }\n'
             f'AKHOME="{ak_home}"\n'
@@ -180,11 +182,16 @@ class KbCheckTests(unittest.TestCase):
             "write_flash_log\n"
         )
         proc = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
-        installed = adb_dir / "kb-check.sh"
+        installed = backup_base / "marble-kernel-backup" / "kb-check.sh"
         self.assertTrue(installed.is_file())
-        self.assertFalse((backup_base / "marble-kernel-backup" / "kb-check.sh").exists())
+        self.assertFalse(legacy_adb.exists(), "Legacy managed /data/adb/kb-check.sh must be cleaned up")
         self.assertIn("# managed-by: kernel-builder-check", installed.read_text(encoding="utf-8"))
-        self.assertIn("Health check: su -c 'sh ", proc.stdout)
+        self.assertIn(f"Health check: su -c 'sh {installed}'", proc.stdout)
+
+        # Unmanaged custom script in /data/adb/kb-check.sh must not be deleted
+        legacy_adb.write_text("#!/system/bin/sh\necho custom\n", encoding="utf-8")
+        subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True)
+        self.assertTrue(legacy_adb.is_file())
 
     def test_verify_ak3_zip_validates_kb_check_header(self) -> None:
         import zipfile
