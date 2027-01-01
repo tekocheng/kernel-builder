@@ -70,7 +70,7 @@
         "nomount": "none",
         "droidspaces": "false",
         "extra_kconfig": "ntsync",
-        "lto": "thin",
+        "lto": "auto",
         "uname_hash": "true",
         "build_scope": "image-menu",
         "post_boot_tweaks": "false",

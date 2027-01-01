@@ -53,6 +53,7 @@ class ManageKernelSourceTests(unittest.TestCase):
             )
             self.assertEqual(res["action"], "added")
             self.assertEqual(res["entry"]["toolchain"], "android-r510928")
+            self.assertEqual(res["entry"]["lto"], "none")
             self.assertEqual(res["entry"]["susfs_branch"], "gki-android15-6.6")
             self.assertEqual(len(res["entry"]["extra"]), 2)
             self.assertIn("config/sources.json", res["touched_files"])

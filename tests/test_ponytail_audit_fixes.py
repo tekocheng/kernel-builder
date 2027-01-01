@@ -371,7 +371,7 @@ class PonytailAuditFixesTests(unittest.TestCase):
 
         matrix, _ = check_autobuild.evaluate_autobuild_matrix(
             device_key="marble",
-            sources_list=["bianca", "evolutionx"],
+            sources_list=["bianca", "evolutionx", "pixelos", "lineage"],
             manager_key="kernelsu-next",
             susfs_choice="stable",
             lto="auto",
@@ -381,7 +381,9 @@ class PonytailAuditFixesTests(unittest.TestCase):
         )
         by_src = {m["source"]: m["lto"] for m in matrix}
         self.assertEqual(by_src["bianca"], "none")
-        self.assertEqual(by_src["evolutionx"], "thin")
+        self.assertEqual(by_src["evolutionx"], "none")
+        self.assertEqual(by_src["pixelos"], "none")
+        self.assertEqual(by_src["lineage"], "thin")
 
     def test_quality_gate_fails_single_variant_zero_symvers(self) -> None:
         if not (SCRIPTS / "quality_gate.py").is_file():
@@ -491,7 +493,7 @@ class PonytailAuditFixesTests(unittest.TestCase):
                 override_manager="nonexistent-mgr",
             )
 
-    def test_plan_matrix_resolves_lto_auto_for_bianca(self) -> None:
+    def test_plan_matrix_resolves_lto_auto_for_66_sources(self) -> None:
         if not (SCRIPTS / "plan.py").is_file():
             self.skipTest("Private scripts/ not hydrated")
         import io
@@ -499,28 +501,35 @@ class PonytailAuditFixesTests(unittest.TestCase):
         from types import SimpleNamespace
         import plan
 
-        with tempfile.TemporaryDirectory() as td:
-            gh_out = Path(td) / "gh_out.txt"
-            buf = io.StringIO()
-            args = SimpleNamespace(
-                device="marble",
-                kernel_source="bianca",
-                source_ref="",
-                custom_type="manifest",
-                custom_source="",
-                custom_path="",
-                manager="kernelsu",
-                manager_ref="",
-                toolchain="auto",
-                lto="auto",
-                build_scope="image-only",
-                github_output=str(gh_out),
-            )
-            with redirect_stdout(buf):
-                plan.emit_matrix(args)
-            rows = json.loads(buf.getvalue())["include"]
-            self.assertEqual(rows[0]["lto"], "none")
-            self.assertIn("lto=none\n", gh_out.read_text(encoding="utf-8"))
+        expected_tc = {
+            "bianca": "alchemist-24",
+            "evolutionx": "android-r510928",
+            "pixelos": "android-r510928",
+        }
+        for src, tc in expected_tc.items():
+            with tempfile.TemporaryDirectory() as td:
+                gh_out = Path(td) / "gh_out.txt"
+                buf = io.StringIO()
+                args = SimpleNamespace(
+                    device="marble",
+                    kernel_source=src,
+                    source_ref="",
+                    custom_type="manifest",
+                    custom_source="",
+                    custom_path="",
+                    manager="kernelsu",
+                    manager_ref="",
+                    toolchain="auto",
+                    lto="auto",
+                    build_scope="image-only",
+                    github_output=str(gh_out),
+                )
+                with redirect_stdout(buf):
+                    plan.emit_matrix(args)
+                rows = json.loads(buf.getvalue())["include"]
+                self.assertEqual(rows[0]["lto"], "none", src)
+                self.assertEqual(rows[0]["toolchain"], tc, src)
+                self.assertIn("lto=none\n", gh_out.read_text(encoding="utf-8"))
 
     def test_preflight_susfs_stable_fails_on_unpinned_branch(self) -> None:
         if not (SCRIPTS / "preflight_check.py").is_file():
