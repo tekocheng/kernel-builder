@@ -1,7 +1,58 @@
 {
   "v": 1,
-  "updated_at": "2026-12-31T13:18:25Z",
+  "updated_at": "2027-01-01T13:49:43Z",
   "items": [
+    {
+      "id": "bootkit",
+      "name": "bootkit",
+      "repo": "tekocheng/bootkit",
+      "category": "Tools",
+      "tag": "v1.0.1",
+      "published_at": "2027-01-01T13:13:09Z",
+      "html_url": "https://github.com/tekocheng/bootkit/releases/tag/v1.0.1",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "Bootkit-v1.0.1.apk",
+          "url": "https://github.com/tekocheng/bootkit/releases/download/v1.0.1/Bootkit-v1.0.1.apk",
+          "size": 1712915
+        }
+      ]
+    },
+    {
+      "id": "nagi",
+      "name": "nagi",
+      "repo": "tekocheng/nagi",
+      "category": "Tools",
+      "tag": "v1.0.1",
+      "published_at": "2026-12-31T13:24:58Z",
+      "html_url": "https://github.com/tekocheng/nagi/releases/tag/v1.0.1",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "nagi-v1.0.1-release.apk",
+          "url": "https://github.com/tekocheng/nagi/releases/download/v1.0.1/nagi-v1.0.1-release.apk",
+          "size": 1366315
+        }
+      ]
+    },
+    {
+      "id": "hone",
+      "name": "hone",
+      "repo": "tekocheng/hone",
+      "category": "Tools",
+      "tag": "v1.0.2",
+      "published_at": "2027-01-01T13:11:35Z",
+      "html_url": "https://github.com/tekocheng/hone/releases/tag/v1.0.2",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "hone-v1.0.2-release.apk",
+          "url": "https://github.com/tekocheng/hone/releases/download/v1.0.2/hone-v1.0.2-release.apk",
+          "size": 1372922
+        }
+      ]
+    },
     {
       "id": "llvm",
       "name": "llvm-project",
@@ -35,20 +86,20 @@
       "name": "KernelSU-Next",
       "repo": "KernelSU-Next/KernelSU-Next",
       "category": "Tools",
-      "tag": "v3.4.2",
-      "published_at": "2026-10-13T22:00:10Z",
-      "html_url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.4.2",
+      "tag": "v3.5.0",
+      "published_at": "2026-12-31T16:34:00Z",
+      "html_url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/tag/v3.5.0",
       "prerelease": false,
       "assets": [
         {
-          "name": "KernelSU_Next_v3.4.2-spoofed_33355-release.apk",
-          "url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.4.2/KernelSU_Next_v3.4.2-spoofed_33355-release.apk",
-          "size": 16684355
+          "name": "KernelSU_Next_v3.5.0-spoofed_33808-release.apk",
+          "url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.5.0/KernelSU_Next_v3.5.0-spoofed_33808-release.apk",
+          "size": 18385861
         },
         {
-          "name": "KernelSU_Next_v3.4.2_33355-release.apk",
-          "url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.4.2/KernelSU_Next_v3.4.2_33355-release.apk",
-          "size": 16682167
+          "name": "KernelSU_Next_v3.5.0_33808-release.apk",
+          "url": "https://github.com/KernelSU-Next/KernelSU-Next/releases/download/v3.5.0/KernelSU_Next_v3.5.0_33808-release.apk",
+          "size": 18386653
         }
       ]
     },
