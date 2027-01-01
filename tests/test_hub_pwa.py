@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for Kaku PWA manifest, icons, service worker, and HTML hooks."""
+"""Unit tests for Bootkit PWA manifest, icons, service worker, and HTML hooks."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class TestHubPwa(unittest.TestCase):
         manifest_path = DOCS / "manifest.webmanifest"
         self.assertTrue(manifest_path.is_file())
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["short_name"], "Kaku")
+        self.assertEqual(data["short_name"], "Bootkit")
         self.assertEqual(data["theme_color"], "#151313")
         self.assertEqual(data["display"], "standalone")
         self.assertEqual(data["start_url"], "./")
@@ -54,14 +54,14 @@ class TestHubPwa(unittest.TestCase):
         app = (DOCS / "app.js").read_text(encoding="utf-8")
         tools_js = (DOCS / "js" / "tools_directory.js").read_text(encoding="utf-8")
         self.assertIn('rel="manifest" href="manifest.webmanifest"', html)
-        self.assertIn('<h1 id="hub-title">Kaku</h1>', html)
+        self.assertIn('<h1 id="hub-title">Bootkit</h1>', html)
         self.assertIn('id="pwa-install-btn"', html)
-        self.assertIn("https://github.com/tekocheng/kaku/releases/latest", html)
+        self.assertIn("https://github.com/tekocheng/bootkit/releases/latest", html)
         self.assertNotIn("https://github.com/tekocheng/kuro/releases", html)
         self.assertNotIn("https://github.com/tekocheng/kuro-releases", html)
-        self.assertIn('repo: "tekocheng/kaku"', tools_js)
+        self.assertIn('repo: "tekocheng/bootkit"', tools_js)
         self.assertIn('repo: "tekocheng/nagi"', tools_js)
-        self.assertIn('repo: "tekocheng/togi"', tools_js)
+        self.assertIn('repo: "tekocheng/hone"', tools_js)
         self.assertNotIn('"tekocheng/kuro"', tools_js)
         self.assertIn('navigator.serviceWorker.register("sw.js"', app)
         self.assertIn("beforeinstallprompt", app)
@@ -78,7 +78,7 @@ class TestHubPwa(unittest.TestCase):
         self.assertEqual(m_app.group(1), m_idx.group(1))
         self.assertEqual(m_app.group(1), m_sw.group(1))
 
-        # Verify legacy Kuro/KerneLab feed entries are remapped to public kaku and Nagi/Togi are appended
+        # Verify legacy Kuro/KerneLab feed entries are remapped to public bootkit and Nagi/Hone are appended
         node = shutil.which("node")
         if node:
             probe = subprocess.run(
@@ -102,7 +102,7 @@ class TestHubPwa(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(probe.returncode, 0, probe.stderr)
-            self.assertEqual(json.loads(probe.stdout), ["tekocheng/nagi", "tekocheng/togi", "tekocheng/kaku", "tekocheng/kaku"])
+            self.assertEqual(json.loads(probe.stdout), ["tekocheng/nagi", "tekocheng/hone", "tekocheng/bootkit", "tekocheng/bootkit"])
 
 
 if __name__ == "__main__":

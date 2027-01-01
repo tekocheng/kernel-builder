@@ -1,4 +1,4 @@
-// Kaku PWA Service Worker (Network-First shell caching; never serves stale JS/HTML when online).
+// Bootkit PWA Service Worker (Network-First shell caching; never serves stale JS/HTML when online).
 const CACHE_NAME = "kb-hub-pwa-v20261231a";
 const SHELL_ASSETS = [
   "./",

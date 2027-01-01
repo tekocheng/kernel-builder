@@ -24,13 +24,13 @@
     if (core && typeof core === "object") _core = { ..._core, ...core };
   }
 
-  const KAKU_COMPANION_TOOL = {
-    id: "kaku",
-    title: "Kaku Android App",
-    repo: "tekocheng/kaku",
+  const BOOTKIT_COMPANION_TOOL = {
+    id: "bootkit",
+    title: "Bootkit Android App",
+    repo: "tekocheng/bootkit",
     directory: true,
     highlight_apk: true,
-    apk_regex: "(?i)^Kaku-v.*\\.apk$",
+    apk_regex: "(?i)^Bootkit-v.*\\.apk$",
   };
 
   const NAGI_COMPANION_TOOL = {
@@ -42,16 +42,16 @@
     apk_regex: "(?i)^nagi-v.*\\.apk$",
   };
 
-  const TOGI_COMPANION_TOOL = {
-    id: "togi",
-    title: "Togi (ART Dexopt Utility)",
-    repo: "tekocheng/togi",
+  const HONE_COMPANION_TOOL = {
+    id: "hone",
+    title: "Hone (ART Dexopt Utility)",
+    repo: "tekocheng/hone",
     directory: true,
     highlight_apk: true,
-    apk_regex: "(?i)^togi-v.*\\.apk$",
+    apk_regex: "(?i)^hone-v.*\\.apk$",
   };
 
-  const COMPANION_TOOLS = [KAKU_COMPANION_TOOL, NAGI_COMPANION_TOOL, TOGI_COMPANION_TOOL];
+  const COMPANION_TOOLS = [BOOTKIT_COMPANION_TOOL, NAGI_COMPANION_TOOL, HONE_COMPANION_TOOL];
 
   const FALLBACK_DIRECTORY_TOOLS = [
     ...COMPANION_TOOLS,
@@ -85,7 +85,7 @@
       .map((f) => {
         const cleanRepo = String(f.repo || "").trim().replace(/\/+$/, "").replace(/\.git$/i, "");
         if (legacySourceSlugs.has(cleanRepo.toLowerCase())) {
-          return { ...f, repo: KAKU_COMPANION_TOOL.repo };
+          return { ...f, repo: BOOTKIT_COMPANION_TOOL.repo };
         }
         return f;
       });
@@ -93,7 +93,7 @@
     const missing = COMPANION_TOOLS.filter((tool) => !selected.some((f) => {
       const fid = String(f.id || "").toLowerCase();
       const repoLow = String(f.repo || "").toLowerCase();
-      if (tool.id === "kaku" && (fid === "kuro" || fid === "kernelab")) return true;
+      if (tool.id === "bootkit" && (fid === "kuro" || fid === "kernelab")) return true;
       return fid === tool.id || repoLow === tool.repo;
     }));
     return missing.length > 0 ? [...missing, ...selected] : selected;

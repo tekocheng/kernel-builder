@@ -1,6 +1,6 @@
 {
-  "name": "Kaku - Automated Android Kernel Releases",
-  "short_name": "Kaku",
+  "name": "Bootkit - Automated Android Kernel Releases",
+  "short_name": "Bootkit",
   "description": "Automated Android kernel releases with SHA-256, FKM OTA JSON, Guided Install Wizard, and Tools Directory.",
   "start_url": "./",
   "scope": "./",

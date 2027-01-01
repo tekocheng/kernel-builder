@@ -8,7 +8,7 @@
 
 GitHub Actions workflows that build, check, and publish Android kernels and OTA metadata for Poco F5 / Redmi Note 12 Turbo (`marble` / `marblein`, SM8450 / SM7475).
 
-The Web Hub (Kaku PWA) at [`docs/index.html`](docs/index.html) includes the `uname -r` Install Wizard, Release Compare, Build Stats, Tools & APKs, and CLI Composer. Companion Android releases live in [`tekocheng/kaku`](https://github.com/tekocheng/kaku) (A/B flasher, backup, and GitHub Actions runner), alongside [`tekocheng/nagi`](https://github.com/tekocheng/nagi) and [`tekocheng/togi`](https://github.com/tekocheng/togi). The Telegram bot and news feed live in [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact).
+The Web Hub (Bootkit PWA) at [`docs/index.html`](docs/index.html) includes the `uname -r` Install Wizard, Release Compare, Build Stats, Tools & APKs, and CLI Composer. Companion Android releases live in [`tekocheng/bootkit`](https://github.com/tekocheng/bootkit) (A/B flasher, backup, and GitHub Actions runner), alongside [`tekocheng/nagi`](https://github.com/tekocheng/nagi) and [`tekocheng/hone`](https://github.com/tekocheng/hone). The Telegram bot and news feed live in [`tekocheng/telegram-artifact`](https://github.com/tekocheng/telegram-artifact).
 
 ## Supported ROMs
 
