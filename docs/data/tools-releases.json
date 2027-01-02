@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "updated_at": "2027-01-01T13:49:43Z",
+  "updated_at": "2027-01-02T12:27:35Z",
   "items": [
     {
       "id": "bootkit",
@@ -41,15 +41,15 @@
       "name": "hone",
       "repo": "tekocheng/hone",
       "category": "Tools",
-      "tag": "v1.0.2",
-      "published_at": "2027-01-01T13:11:35Z",
-      "html_url": "https://github.com/tekocheng/hone/releases/tag/v1.0.2",
+      "tag": "v1.0.3",
+      "published_at": "2027-01-02T05:24:57Z",
+      "html_url": "https://github.com/tekocheng/hone/releases/tag/v1.0.3",
       "prerelease": false,
       "assets": [
         {
-          "name": "hone-v1.0.2-release.apk",
-          "url": "https://github.com/tekocheng/hone/releases/download/v1.0.2/hone-v1.0.2-release.apk",
-          "size": 1372922
+          "name": "hone-v1.0.3-release.apk",
+          "url": "https://github.com/tekocheng/hone/releases/download/v1.0.3/hone-v1.0.3-release.apk",
+          "size": 1685830
         }
       ]
     },
@@ -189,15 +189,15 @@
       "name": "Droidspaces-OSS",
       "repo": "ravindu644/Droidspaces-OSS",
       "category": "Tools",
-      "tag": "v8.0.0",
-      "published_at": "2026-12-30T19:22:26Z",
-      "html_url": "https://github.com/ravindu644/Droidspaces-OSS/releases/tag/v8.0.0",
+      "tag": "v8.1.0",
+      "published_at": "2027-01-01T19:33:59Z",
+      "html_url": "https://github.com/ravindu644/Droidspaces-OSS/releases/tag/v8.1.0",
       "prerelease": false,
       "assets": [
         {
-          "name": "Droidspaces-universal-v8.0.0.apk",
-          "url": "https://github.com/ravindu644/Droidspaces-OSS/releases/download/v8.0.0/Droidspaces-universal-v8.0.0.apk",
-          "size": 9666432
+          "name": "Droidspaces-universal-v8.1.0.apk",
+          "url": "https://github.com/ravindu644/Droidspaces-OSS/releases/download/v8.1.0/Droidspaces-universal-v8.1.0.apk",
+          "size": 9675476
         }
       ]
     },
@@ -301,15 +301,15 @@
       "name": "BRENE",
       "repo": "rrr333nnn333/BRENE",
       "category": "Tools",
-      "tag": "v0.0.79",
-      "published_at": "2026-12-21T14:37:10Z",
-      "html_url": "https://github.com/rrr333nnn333/BRENE/releases/tag/v0.0.79",
+      "tag": "v0.0.80",
+      "published_at": "2027-01-02T06:16:45Z",
+      "html_url": "https://github.com/rrr333nnn333/BRENE/releases/tag/v0.0.80",
       "prerelease": false,
       "assets": [
         {
-          "name": "BRENE-v0.0.79.zip",
-          "url": "https://github.com/rrr333nnn333/BRENE/releases/download/v0.0.79/BRENE-v0.0.79.zip",
-          "size": 122813
+          "name": "BRENE-v0.0.80.zip",
+          "url": "https://github.com/rrr333nnn333/BRENE/releases/download/v0.0.80/BRENE-v0.0.80.zip",
+          "size": 122228
         }
       ]
     },
@@ -318,15 +318,15 @@
       "name": "morphe-manager",
       "repo": "morpheapp/morphe-manager",
       "category": "Tools",
-      "tag": "v2.13.0",
-      "published_at": "2026-12-27T12:44:37Z",
-      "html_url": "https://github.com/MorpheApp/morphe-manager/releases/tag/v2.13.0",
+      "tag": "v2.14.0",
+      "published_at": "2027-01-02T07:49:56Z",
+      "html_url": "https://github.com/MorpheApp/morphe-manager/releases/tag/v2.14.0",
       "prerelease": false,
       "assets": [
         {
-          "name": "morphe-manager-2.13.0.apk",
-          "url": "https://github.com/MorpheApp/morphe-manager/releases/download/v2.13.0/morphe-manager-2.13.0.apk",
-          "size": 48301546
+          "name": "morphe-manager-2.14.0.apk",
+          "url": "https://github.com/MorpheApp/morphe-manager/releases/download/v2.14.0/morphe-manager-2.14.0.apk",
+          "size": 49416991
         }
       ]
     },
@@ -335,9 +335,9 @@
       "name": "morphe-patches",
       "repo": "morpheapp/morphe-patches",
       "category": "Tools",
-      "tag": "v2.8.0",
-      "published_at": "2026-12-25T12:28:12Z",
-      "html_url": "https://github.com/MorpheApp/morphe-patches/releases/tag/v2.8.0",
+      "tag": "v2.9.0",
+      "published_at": "2027-01-02T11:19:34Z",
+      "html_url": "https://github.com/MorpheApp/morphe-patches/releases/tag/v2.9.0",
       "prerelease": false,
       "assets": []
     },
@@ -346,30 +346,30 @@
       "name": "MicroG-RE",
       "repo": "morpheapp/MicroG-RE",
       "category": "Tools",
-      "tag": "8.0.2",
-      "published_at": "2026-12-30T08:25:23Z",
-      "html_url": "https://github.com/MorpheApp/morphe-microg/releases/tag/8.0.2",
+      "tag": "8.1.0",
+      "published_at": "2027-01-02T12:06:42Z",
+      "html_url": "https://github.com/MorpheApp/morphe-microg/releases/tag/8.1.0",
       "prerelease": false,
       "assets": [
         {
-          "name": "microg-8.0.2-icon-arm64-v8a.apk",
-          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.2/microg-8.0.2-icon-arm64-v8a.apk",
-          "size": 47485681
+          "name": "microg-8.1.0-icon-arm64-v8a.apk",
+          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.1.0/microg-8.1.0-icon-arm64-v8a.apk",
+          "size": 47604465
         },
         {
-          "name": "microg-8.0.2-icon-armeabi-v7a.apk",
-          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.2/microg-8.0.2-icon-armeabi-v7a.apk",
-          "size": 45253377
+          "name": "microg-8.1.0-icon-armeabi-v7a.apk",
+          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.1.0/microg-8.1.0-icon-armeabi-v7a.apk",
+          "size": 45372161
         },
         {
-          "name": "microg-8.0.2-noicon-arm64-v8a.apk",
-          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.2/microg-8.0.2-noicon-arm64-v8a.apk",
-          "size": 47485681
+          "name": "microg-8.1.0-noicon-arm64-v8a.apk",
+          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.1.0/microg-8.1.0-noicon-arm64-v8a.apk",
+          "size": 47604465
         },
         {
-          "name": "microg-8.0.2-noicon-armeabi-v7a.apk",
-          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.0.2/microg-8.0.2-noicon-armeabi-v7a.apk",
-          "size": 45253377
+          "name": "microg-8.1.0-noicon-armeabi-v7a.apk",
+          "url": "https://github.com/MorpheApp/morphe-microg/releases/download/8.1.0/microg-8.1.0-noicon-armeabi-v7a.apk",
+          "size": 45372161
         }
       ]
     }
